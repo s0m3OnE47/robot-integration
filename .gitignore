@@ -1,0 +1,32 @@
+# Runtime / local outputs
+outputs/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Virtualenvs
+.venv/
+venv/
+.env/
+
+# Model weights and checkpoints (keep local only)
+**/*.pth
+**/*.pt
+**/*.onnx
+**/checkpoints/
+**/weights/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Compiled extensions / TF ops rebuilds
+*.so
+*.o
+*.pyc

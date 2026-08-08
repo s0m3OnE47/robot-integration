@@ -1,0 +1,16 @@
+[submodule "CREStereo-Pytorch"]
+	path = CREStereo-Pytorch
+	url = git@github.com:s0m3OnE47/CREStereo-Pytorch.git
+	branch = main
+[submodule "contact_graspnet"]
+	path = contact_graspnet
+	url = git@github.com:s0m3OnE47/contact_graspnet.git
+	branch = main
+[submodule "GroundingDINO"]
+	path = GroundingDINO
+	url = git@github.com:s0m3OnE47/GroundingDINO.git
+	branch = desktop-demo
+[submodule "Grounded-SAM-2"]
+	path = Grounded-SAM-2
+	url = git@github.com:s0m3OnE47/Grounded-SAM-2.git
+	branch = desktop-demo

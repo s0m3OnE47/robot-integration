@@ -1,0 +1,240 @@
+"""On-demand grasp orchestration for robot intelligence."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
+
+import cv2
+import numpy as np
+
+from . import calib as calib_mod
+from .export_cgn import export_scene_npy, refine_grasps_on_mask, run_contact_graspnet
+from .save_stage_outputs import save_crestereo, save_grounding_dino, save_sam2
+from .segment import Segmenter
+from .stereo_depth import CREStereoDepth
+from .stereo_source import DEFAULT_JETSON_IP, StereoFrame, StereoSource
+from .viz_grasps import save_grasp_maps
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_OUT = ROOT / "outputs" / "grasp_runs"
+
+
+@dataclass
+class GraspResult:
+    run_dir: Path
+    prompt: str
+    labels: List[str]
+    scene_npy: Path
+    grasps: Dict[str, Any]
+    depth_path: Path
+    segmap_path: Path
+    left_path: Path
+    meta: Dict[str, Any] = field(default_factory=dict)
+
+
+class GraspPipeline:
+    """Load models once; call compute_grasp(prompt) when robot intelligence decides."""
+
+    def __init__(
+        self,
+        *,
+        jetson: str = DEFAULT_JETSON_IP,
+        port: int = 5000,
+        matrix_port: int = 5001,
+        cgn_python: Optional[Union[str, Path]] = None,
+        cgn_ckpt: Optional[Union[str, Path]] = None,
+        ssh_calib: bool = False,
+        calib_yaml: Optional[str] = None,
+        skip_tcp_matrices: bool = False,
+        device: Optional[str] = None,
+        start_stream: bool = True,
+        out_root: Optional[Union[str, Path]] = None,
+    ):
+        self.cgn_python = Path(cgn_python) if cgn_python else None
+        self.cgn_ckpt = cgn_ckpt
+        self.out_root = Path(out_root or DEFAULT_OUT)
+        self.device = device
+
+        self.source = StereoSource(
+            jetson=jetson,
+            port=port,
+            matrix_port=matrix_port,
+            skip_tcp_matrices=skip_tcp_matrices,
+            ssh_calib=ssh_calib,
+            calib_yaml=calib_yaml,
+        )
+        self.segmenter: Optional[Segmenter] = None
+        self.depth_model: Optional[CREStereoDepth] = None
+        self._started = False
+        if start_stream:
+            self.start()
+
+    def start(self) -> None:
+        if self._started:
+            return
+        self.source.start()
+        # Warm a frame so params match eye size when loaded from YAML.
+        try:
+            self.source.get_latest(timeout=10.0)
+        except TimeoutError:
+            pass
+        self.segmenter = Segmenter(device=self.device)
+        self.depth_model = CREStereoDepth(device=self.device)
+        self._started = True
+
+    def stop(self) -> None:
+        self.source.stop()
+        self._started = False
+
+    def __enter__(self) -> "GraspPipeline":
+        self.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.stop()
+
+    def compute_grasp(
+        self,
+        prompt: str,
+        *,
+        frame: Optional[StereoFrame] = None,
+        run_cgn: bool = True,
+        visualize_cgn: bool = False,
+        z_range: Optional[List[float]] = None,
+        forward_passes: int = 1,
+        local_regions: bool = True,
+        filter_grasps: bool = True,
+    ) -> GraspResult:
+        if not self._started:
+            self.start()
+        assert self.segmenter is not None and self.depth_model is not None
+
+        stereo = frame or self.source.get_latest(timeout=10.0)
+        params = self.source.params
+        if not params or "K1" not in params:
+            raise RuntimeError(
+                "Camera matrices unavailable. Start Jetson stream (TCP :5001) "
+                "or pass --ssh-calib / --calib-yaml."
+            )
+
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        run_dir = self.out_root / stamp
+        run_dir.mkdir(parents=True, exist_ok=True)
+
+        left, right = stereo.left_bgr, stereo.right_bgr
+        segmap, labels, boxes, masks, confidences = self.segmenter.run(left, prompt)
+        if len(labels) == 0:
+            raise RuntimeError(f"No detections for prompt {prompt!r}")
+
+        depth, disp = self.depth_model.depth(left, right, params)
+        K = calib_mod.get_K1(params)
+
+        # Stage outputs (GroundingDINO / SAM2 / CREStereo)
+        save_grounding_dino(
+            run_dir,
+            image_bgr=left,
+            prompt=prompt,
+            boxes_xyxy=boxes,
+            labels=labels,
+            confidences=confidences,
+        )
+        save_sam2(
+            run_dir,
+            image_bgr=left,
+            masks=masks,
+            segmap=segmap,
+            boxes_xyxy=boxes,
+            labels=labels,
+            confidences=confidences,
+            annotate_fn=self.segmenter.annotate,
+        )
+        save_crestereo(
+            run_dir,
+            left_bgr=left,
+            right_bgr=right,
+            disp=disp,
+            depth=depth,
+        )
+
+        # Root-level convenience copies (backward compatible)
+        left_path = run_dir / "left.png"
+        right_path = run_dir / "right.png"
+        depth_path = run_dir / "depth.npy"
+        disp_path = run_dir / "disp.npy"
+        segmap_path = run_dir / "sam2" / "segmap.png"
+        overlay_path = run_dir / "sam2" / "overlay.png"
+        params_path = run_dir / "params.json"
+        scene_npy = run_dir / "scene.npz"
+
+        cv2.imwrite(str(left_path), left)
+        cv2.imwrite(str(right_path), right)
+        np.save(str(depth_path), depth)
+        np.save(str(disp_path), disp)
+        with params_path.open("w", encoding="utf-8") as f:
+            json.dump(params, f, indent=2, default=lambda x: np.asarray(x).tolist())
+
+        export_scene_npy(scene_npy, depth=depth, K=K, segmap=segmap, rgb_bgr=left)
+
+        grasps: Dict[str, Any] = {}
+        if run_cgn:
+            if self.cgn_python is None:
+                raise ValueError("cgn_python is required when run_cgn=True")
+            grasps = run_contact_graspnet(
+                scene_npy,
+                cgn_python=self.cgn_python,
+                ckpt_dir=self.cgn_ckpt,
+                out_dir=run_dir,
+                visualize=visualize_cgn,
+                z_range=z_range,
+                forward_passes=forward_passes,
+                local_regions=local_regions,
+                filter_grasps=filter_grasps,
+            )
+            grasps = refine_grasps_on_mask(
+                grasps, K=K, masks=masks, segmap=segmap, erode_px=2
+            )
+            with (run_dir / "grasps.json").open("w", encoding="utf-8") as f:
+                json.dump(grasps, f, indent=2)
+            maps = save_grasp_maps(
+                run_dir,
+                rgb_bgr=left,
+                K=K,
+                grasps=grasps,
+                depth=depth,
+                top_k=40,
+            )
+            print(f"Grasp map: {maps['grasp_map']}")
+
+        meta = {
+            "prompt": prompt,
+            "labels": labels,
+            "confidences": np.asarray(confidences).tolist(),
+            "boxes_xyxy": np.asarray(boxes).tolist(),
+            "eye_size": [int(left.shape[1]), int(left.shape[0])],
+            "baseline_m": calib_mod.get_baseline_m(params),
+            "timestamp": stereo.timestamp,
+            "stages": {
+                "grounding_dino": "grounding_dino/",
+                "sam2": "sam2/",
+                "crestereo": "crestereo/",
+                "grasp_map": "grasp_map.png",
+            },
+        }
+        with (run_dir / "meta.json").open("w", encoding="utf-8") as f:
+            json.dump(meta, f, indent=2)
+
+        return GraspResult(
+            run_dir=run_dir,
+            prompt=prompt,
+            labels=labels,
+            scene_npy=scene_npy,
+            grasps=grasps,
+            depth_path=depth_path,
+            segmap_path=segmap_path,
+            left_path=left_path,
+            meta=meta,
+        )
