@@ -1,11 +1,10 @@
 #!/usr/bin/env zsh
-# Bring up OpenArm (same flow as ~/Projects/Work/demo/movearm.zsh), then print
-# how to run a Contact-GraspNet pick.
+# Bring up OpenArm bimanual (v10) + MoveIt move_group, then print how to run a pick.
 #
 # Usage:
 #   zsh scripts/openarm_pick.zsh
 #   zsh scripts/openarm_pick.zsh --run-dir outputs/grasp_runs/<ts>
-#   zsh scripts/openarm_pick.zsh --run-dir outputs/grasp_runs/<ts> --execute
+#   zsh scripts/openarm_pick.zsh --run-dir outputs/grasp_runs/<ts> --execute --arm auto
 
 set -euo pipefail
 
@@ -17,43 +16,55 @@ openarm-can-configure-socketcan can0 || true
 openarm-can-configure-socketcan can1 || true
 
 # shellcheck disable=SC1091
+source /opt/ros/jazzy/setup.zsh
+# shellcheck disable=SC1091
 source "$OPENARM_ROS2/install/setup.zsh"
 cd "$OPENARM_ROS2"
 
-echo "Launching openarm_bringup (v10, can_fd:=false)..."
-ros2 launch openarm_bringup openarm.launch.py arm_type:=v10 can_fd:=false &
-launch_pid=$!
+echo "Launching openarm_bringup bimanual (v10, can_fd:=false)..."
+ros2 launch openarm_bringup openarm.bimanual.launch.py arm_type:=v10 can_fd:=false &
+bringup_pid=$!
+
+echo "Launching MoveIt move_group..."
+ros2 launch openarm_bimanual_moveit_config move_group.launch.py &
+moveit_pid=$!
 
 cleanup() {
-  if kill -0 "$launch_pid" 2>/dev/null; then
-    kill "$launch_pid" 2>/dev/null || true
-  fi
+  for pid in "$moveit_pid" "$bringup_pid"; do
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
 }
 trap cleanup EXIT INT TERM
 
-echo "Waiting for joint_trajectory_controller..."
-for i in {1..60}; do
-  if ros2 action list 2>/dev/null | grep -q follow_joint_trajectory; then
-    echo "Controllers ready."
-    break
+echo "Waiting for move_action / joint trajectory controllers..."
+for i in {1..90}; do
+  if ros2 action list 2>/dev/null | grep -q move_action; then
+    if ros2 action list 2>/dev/null | grep -q left_joint_trajectory_controller; then
+      echo "Controllers + MoveIt ready."
+      break
+    fi
   fi
   sleep 1
-  if [[ "$i" -eq 60 ]]; then
-    echo "Timed out waiting for FollowJointTrajectory action." >&2
+  if [[ "$i" -eq 90 ]]; then
+    echo "Timed out waiting for MoveIt / controllers." >&2
     exit 1
   fi
 done
 
 echo
-echo "Fill hand-eye (set placeholder: false) before --execute:"
-echo "  $REPO_ROOT/pipeline/calib/hand_eye.yaml"
+echo "Measure camera mount, then sync hand-eye:"
+echo "  edit $OPENARM_ROS2/openarm_description/config/camera/camera_mount.yaml"
+echo "  cd $REPO_ROOT && python3 -m pipeline.sync_camera_mount"
+echo "  (set placeholder: false before --execute)"
 echo
 echo "Dry-run pick plan (no motion):"
 echo "  cd $REPO_ROOT"
-echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir>"
+echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --arm auto"
 echo
 echo "Execute on hardware:"
-echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --execute"
+echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --arm auto --execute"
 echo
 
 if [[ "$#" -gt 0 ]]; then
@@ -63,6 +74,6 @@ if [[ "$#" -gt 0 ]]; then
   echo "Press Enter to tear down bringup..."
   read -r
 else
-  echo "Bringup running (pid $launch_pid). Press Enter to stop..."
+  echo "Bringup running (bringup=$bringup_pid move_group=$moveit_pid). Press Enter to stop..."
   read -r
 fi

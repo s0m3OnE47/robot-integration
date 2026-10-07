@@ -1,0 +1,36 @@
+# Stereo camera head mount on the OpenArm bimanual body.
+# Parent: openarm_body_link0. CAD STLs share one millimeter frame; URDF scales 0.001.
+#
+# STEREO: hand-eye / CGN / depth use the LEFT eye only (child_frame: left_camera).
+# The RIGHT eye is attached to left via right_from_left_* from stereo_params.yaml
+# (OpenCV stereo T,R). Do NOT measure the midpoint between lenses for optical_*.
+#
+# Measure the real neck-to-body offset on the robot, then set:
+#   assembly_xyz / assembly_rpy  — CAD origin in body frame
+#   optical_xyz / optical_rpy    — LEFT-eye OpenCV frame in CAD frame
+#                                  (x right, y down, z forward)
+# Set placeholder: false only after values are measured.
+
+placeholder: true
+
+parent_frame: openarm_body_link0
+child_frame: left_camera
+
+# Approximate: CAD origin on shoulder midline (arm base height 0.698 m).
+assembly_xyz: [0.0, 0.0, 0.698]
+assembly_rpy: [0.0, 0.0, 0.0]
+
+# Approximate LEFT-eye optical frame near faceplate (CAD mm → m).
+# Measure the LEFT lens center, not the stereo midpoint.
+optical_xyz: [-0.115, 0.055, -0.090]
+optical_rpy: [0.0, 0.0, 0.0]
+
+# Right eye relative to left (from pipeline/calib/stereo_params.yaml OpenCV T,R).
+# baseline ≈ 0.07916 m. Refresh if you re-calibrate stereo.
+right_from_left_xyz: [-0.07913, -0.00074, -0.00208]
+right_from_left_rpy: [0.00314, -0.00767, -0.00159]
+
+# Table drop (place) pose of hand_tcp in openarm_body_link0.
+place:
+  xyz: [0.35, 0.0, 0.20]
+  rpy: [3.14159, 0.0, 0.0]

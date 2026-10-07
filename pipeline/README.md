@@ -42,10 +42,20 @@ with GraspPipeline(cgn_python="/path/to/cgn/bin/python") as pipe:
     # result.grasps, result.run_dir, result.scene_npy
 ```
 
-## OpenArm pick
+## OpenArm bimanual pick-and-place
 
-1. Fill [`pipeline/calib/hand_eye.yaml`](calib/hand_eye.yaml) with camera→`openarm_link0` xyz/rpy and set `placeholder: false`.
-2. Bring up the arm (CAN + controllers):
+1. Measure the camera head mount (detailed guide: [`calib/MEASURE.md`](calib/MEASURE.md)) and edit
+   `~/Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml`
+   (`assembly_*`, `optical_*`, `place`), then:
+
+```bash
+python3 -m pipeline.sync_camera_mount
+```
+
+   Set `placeholder: false` only after values are real. This refreshes
+   [`pipeline/calib/hand_eye.yaml`](calib/hand_eye.yaml) (`T_body_cam` for `left_camera`).
+
+2. Bring up both arms + MoveIt:
 
 ```bash
 zsh scripts/openarm_pick.zsh
@@ -54,19 +64,18 @@ zsh scripts/openarm_pick.zsh
 3. Plan a pick from an existing CGN run (dry-run writes `pick_plan.json`):
 
 ```bash
-# Needs ROS 2 + openarm_description sourced for IK URDF
 source ~/Projects/Work/openarm_ros2/install/setup.zsh
-python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<timestamp>
+python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<timestamp> --arm auto
 ```
 
-4. Execute on hardware (after hand-eye is real):
+4. Execute on hardware (after placeholders are false):
 
 ```bash
-python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<timestamp> --execute
+python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<timestamp> --arm auto --execute
 ```
 
-Sequence: open gripper → pregrasp → grasp → close → lift. Uses the same
-`FollowJointTrajectory` / `GripperCommand` actions as `~/Projects/Work/demo/wave_hi.py`.
+Sequence: open gripper → pregrasp → grasp → close → lift → place → open.
+`--arm auto` plans both `left_arm` and `right_arm` in MoveIt and keeps the shorter successful plan.
 
 Or chain after a live grasp:
 
@@ -86,3 +95,7 @@ Grounded-SAM-2/.venv/bin/python -m pipeline.compute_grasp \
 ## Outputs
 
 `outputs/grasp_runs/<timestamp>/` contains `left.png`, `right.png`, `depth.npy`, `segmap.png`, `overlay.png`, `scene.npy`, `params.json`, and (if CGN ran) `grasps.json`.
+
+## Isaac Sim / Lab
+
+See [`ISAAC.md`](ISAAC.md) for the pinned Isaac Sim 5.1 + Isaac Lab 2.3 + OpenArm lift smoke-test commands (separate from the real-arm pick path).

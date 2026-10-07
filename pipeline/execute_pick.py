@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""Plan (and optionally execute) an OpenArm pick from Contact-GraspNet output.
+"""Plan (and optionally execute) an OpenArm bimanual pick-and-place via MoveIt.
 
-Dry-run by default. Pass --execute only after filling pipeline/calib/hand_eye.yaml
-(placeholder: false) and bringing up the arm (scripts/openarm_pick.zsh).
+Dry-run by default. Pass --execute only after filling camera_mount.yaml /
+hand_eye.yaml (placeholder: false) and bringing up the arms + move_group
+(scripts/openarm_pick.zsh).
 
 Examples:
-  # Plan from an existing run
-  python -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts>
+  # Plan from an existing run (Cartesian + MoveIt if available)
+  python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts>
+
+  # Prefer left arm
+  python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts> --arm left
 
   # Plan + move
-  python -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts> --execute
-
-  # Run grasp pipeline then plan
-  Grounded-SAM-2/.venv/bin/python -m pipeline.execute_pick \\
-    --prompt "mobile." --jetson 192.168.50.168 \\
-    --cgn-python "$HOME/miniconda3/envs/cgn/bin/python"
+  python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts> --execute
 """
 
 from __future__ import annotations
@@ -31,12 +30,16 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
+from pipeline.camera_mount import load_camera_mount  # noqa: E402
 from pipeline.grasp_select import (  # noqa: E402
     build_pick_waypoints,
     load_grasps_json,
 )
 from pipeline.hand_eye import assert_executable, load_hand_eye  # noqa: E402
-from pipeline.openarm_ik import ARM_JOINTS, OpenArmIK  # noqa: E402
+from pipeline.moveit_client import (  # noqa: E402
+    T_to_pose,
+    choose_arm,
+)
 
 
 def _write_json(path: Path, obj: Any) -> None:
@@ -49,54 +52,38 @@ def plan_pick(
     *,
     run_dir: Path,
     hand_eye_path: Optional[Path] = None,
+    mount_path: Optional[Path] = None,
     standoff_m: float = 0.08,
     lift_m: float = 0.08,
-    seed: Optional[List[float]] = None,
-    move_duration_sec: float = 4.0,
-    max_joint_jump: float = 1.5,
+    arm: str = "auto",
+    use_moveit: bool = True,
+    planning_time: float = 5.0,
 ) -> Dict[str, Any]:
-    """Build pick_plan.json (poses + IK joints). Does not talk to ROS."""
+    """Build pick_plan.json (poses + optional MoveIt trajectories)."""
     run_dir = Path(run_dir)
     grasps_path = run_dir / "grasps.json"
     if not grasps_path.is_file():
         raise FileNotFoundError(f"missing {grasps_path}")
 
     he = load_hand_eye(hand_eye_path)
+    mount = load_camera_mount(mount_path)
     grasps = load_grasps_json(grasps_path)
     waypoints = build_pick_waypoints(
         grasps,
         he["T_base_cam"],
         standoff_m=standoff_m,
         lift_m=lift_m,
+        T_base_place=mount["T_base_place"],
     )
 
-    ik = OpenArmIK()
-    from pipeline.openarm_ik import DEFAULT_SEED
-
-    q_seed = (
-        np.asarray(seed, dtype=np.float64).reshape(7)
-        if seed is not None
-        else DEFAULT_SEED.copy()
-    )
-
-    named = {
+    named_T = {
         "pregrasp": waypoints.T_base_pregrasp,
         "grasp": waypoints.T_base_grasp,
         "lift": waypoints.T_base_lift,
+        "place": waypoints.T_base_place,
     }
-    joints: Dict[str, Any] = {}
-    ik_errors: Dict[str, str] = {}
-    q_cur = q_seed.copy()
-    for name, T in named.items():
-        try:
-            q = ik.ik(T, seed=q_cur, max_joint_jump=max_joint_jump)
-            joints[name] = [float(x) for x in q]
-            q_cur = q
-        except Exception as e:
-            joints[name] = None
-            ik_errors[name] = str(e)
 
-    plan = {
+    plan: Dict[str, Any] = {
         "run_dir": str(run_dir.resolve()),
         "hand_eye": {
             "path": he["path"],
@@ -108,105 +95,203 @@ def plan_pick(
             "T_base_cam": he["T_base_cam"].tolist(),
             "gripper": he["gripper"],
         },
+        "camera_mount": {
+            "path": mount["path"],
+            "placeholder": mount["placeholder"],
+            "place_xyz": mount["place_xyz"].tolist(),
+            "place_rpy": mount["place_rpy"].tolist(),
+        },
         "waypoints": waypoints.to_dict(),
-        "joint_names": list(ARM_JOINTS),
-        "joints": joints,
-        "ik_errors": ik_errors,
-        "move_duration_sec": float(move_duration_sec),
+        "arm_choice": arm,
+        "selected_arm": None,
+        "moveit": None,
         "sequence": [
             "open_gripper",
             "pregrasp",
             "grasp",
             "close_gripper",
             "lift",
+            "place",
+            "open_gripper",
         ],
     }
+
+    if use_moveit:
+        try:
+            import rclpy
+
+            from pipeline.moveit_client import MoveItPickClient
+
+            if not rclpy.ok():
+                rclpy.init()
+            client = MoveItPickClient(
+                planning_frame=he["parent_frame"],
+                planning_time=planning_time,
+            )
+            try:
+                if not client.wait_for_servers(timeout_sec=10.0):
+                    plan["moveit"] = {"error": "move_action not available"}
+                else:
+                    named_poses = {
+                        name: T_to_pose(T) for name, T in named_T.items() if T is not None
+                    }
+                    choice = choose_arm(client, arm, named_poses)
+                    plan["moveit"] = {
+                        "choice": choice["choice"],
+                        "selected": choice["selected"],
+                        "candidates": {
+                            k: {
+                                "ok": v["ok"],
+                                "length": v["length"] if np.isfinite(v["length"]) else None,
+                                "errors": v["errors"],
+                                "trajectories": v["trajectories"],
+                            }
+                            for k, v in choice["candidates"].items()
+                        },
+                    }
+                    plan["selected_arm"] = choice["selected"]
+                    if choice["best"] is not None:
+                        plan["moveit"]["best"] = {
+                            "arm": choice["best"]["arm"],
+                            "length": choice["best"]["length"],
+                            "trajectories": choice["best"]["trajectories"],
+                        }
+            finally:
+                client.destroy_node()
+        except Exception as e:
+            plan["moveit"] = {"error": str(e)}
+
     out = run_dir / "pick_plan.json"
     _write_json(out, plan)
     return plan
 
 
 def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
-    """Optionally send the planned joint/gripper sequence to OpenArm."""
-    missing = [k for k, v in plan["joints"].items() if v is None]
-    if missing:
-        errs = plan.get("ik_errors") or {}
-        detail = "; ".join(f"{k}: {errs.get(k, 'failed')}" for k in missing)
-        msg = f"IK incomplete for {missing} ({detail})"
-        if not execute:
-            print(f"WARNING: {msg}")
-            if plan["hand_eye"].get("placeholder"):
-                print("  (expected with placeholder hand_eye — fill xyz/rpy first)")
+    """Optionally send the planned MoveIt sequence to OpenArm."""
+    moveit = plan.get("moveit") or {}
+    selected = plan.get("selected_arm") or moveit.get("selected")
+    best = (moveit.get("best") or {}) if isinstance(moveit, dict) else {}
 
     if not execute:
         print("Dry-run only (pass --execute to move the arm).")
-        for name in ("pregrasp", "grasp", "lift"):
-            q = plan["joints"].get(name)
-            if q is None:
-                print(f"  {name}: IK failed")
-            else:
-                print(f"  {name} q: {np.round(q, 3).tolist()}")
+        print(f"  arm_choice={plan.get('arm_choice')} selected={selected}")
+        if isinstance(moveit, dict) and moveit.get("error"):
+            print(f"  MoveIt: {moveit['error']}")
+            print("  (Cartesian waypoints still written; start move_group to plan)")
+        elif selected and best:
+            for name in ("pregrasp", "grasp", "lift", "place"):
+                traj = (best.get("trajectories") or {}).get(name)
+                if traj is None:
+                    print(f"  {name}: plan failed")
+                else:
+                    n = len(traj.get("points") or [])
+                    print(f"  {name}: {n} waypoints, arm={selected}")
+        else:
+            print("  No successful MoveIt plan for either arm.")
         return
 
     assert_executable(plan["hand_eye"])
-    if missing:
-        errs = plan.get("ik_errors") or {}
-        detail = "; ".join(f"{k}: {errs.get(k, 'failed')}" for k in missing)
-        raise RuntimeError(f"IK incomplete for {missing} ({detail})")
+    if plan.get("camera_mount", {}).get("placeholder"):
+        raise RuntimeError(
+            "camera_mount still marked placeholder: true. "
+            "Measure assembly/optical, set placeholder: false, "
+            "run python3 -m pipeline.sync_camera_mount, then --execute."
+        )
+    if not selected or not best.get("trajectories"):
+        raise RuntimeError("no MoveIt plan to execute; re-run with move_group up")
 
     import rclpy
+    from moveit_msgs.action import ExecuteTrajectory
+    from moveit_msgs.msg import RobotTrajectory
+    from rclpy.action import ActionClient
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+    from builtin_interfaces.msg import Duration
 
-    from pipeline.openarm_client import OpenArmClient
+    from pipeline.moveit_client import MoveItPickClient
 
-    rclpy.init()
-    client = OpenArmClient()
+    if not rclpy.ok():
+        rclpy.init()
+    client = MoveItPickClient(planning_frame=plan["hand_eye"]["parent_frame"])
+    exec_client = ActionClient(client, ExecuteTrajectory, "execute_trajectory")
     try:
         if not client.wait_for_servers(timeout_sec=30.0):
-            raise RuntimeError("OpenArm action servers not available")
-        arm0, _ = client.read_joint_state(wait_sec=3.0)
-        # Re-check jump from live state for first move
-        pre = np.asarray(plan["joints"]["pregrasp"], dtype=np.float64)
-        if float(np.max(np.abs(pre - np.asarray(arm0)))) > 1.5:
-            raise RuntimeError(
-                "pregrasp joint jump from live state exceeds 1.5 rad; aborting"
-            )
+            raise RuntimeError("MoveGroup action server not available")
+        if not exec_client.wait_for_server(timeout_sec=10.0):
+            raise RuntimeError("execute_trajectory action not available")
 
         grip = plan["hand_eye"]["gripper"]
-        dur = float(plan["move_duration_sec"])
+        arm = selected
 
-        client.set_gripper(grip["open"], grip["max_effort"])
-        if not client.move_arm(plan["joints"]["pregrasp"], dur):
-            raise RuntimeError("pregrasp move failed")
-        if not client.move_arm(plan["joints"]["grasp"], max(dur * 0.6, 2.0)):
-            raise RuntimeError("grasp move failed")
-        client.set_gripper(grip["closed"], grip["max_effort"])
-        if not client.move_arm(plan["joints"]["lift"], dur):
-            raise RuntimeError("lift move failed")
-        print("Pick sequence finished.")
+        def _run_traj(name: str) -> None:
+            data = best["trajectories"].get(name)
+            if not data:
+                raise RuntimeError(f"missing trajectory for {name}")
+            traj = JointTrajectory()
+            traj.joint_names = list(data["joint_names"])
+            for pt in data["points"]:
+                jp = JointTrajectoryPoint()
+                jp.positions = [float(x) for x in pt["positions"]]
+                t = float(pt["time_from_start"])
+                jp.time_from_start = Duration(
+                    sec=int(t), nanosec=int(round((t - int(t)) * 1e9))
+                )
+                traj.points.append(jp)
+            goal = ExecuteTrajectory.Goal()
+            rt = RobotTrajectory()
+            rt.joint_trajectory = traj
+            goal.trajectory = rt
+            send = exec_client.send_goal_async(goal)
+            rclpy.spin_until_future_complete(client, send)
+            handle = send.result()
+            if handle is None or not handle.accepted:
+                raise RuntimeError(f"{name} trajectory rejected")
+            result_fut = handle.get_result_async()
+            rclpy.spin_until_future_complete(client, result_fut)
+            result = result_fut.result().result
+            if int(result.error_code.val) != 1:
+                raise RuntimeError(
+                    f"{name} execute failed error_code={result.error_code.val}"
+                )
+
+        client.set_gripper(arm, grip["open"], grip["max_effort"])
+        _run_traj("pregrasp")
+        _run_traj("grasp")
+        client.set_gripper(arm, grip["closed"], grip["max_effort"])
+        _run_traj("lift")
+        _run_traj("place")
+        client.set_gripper(arm, grip["open"], grip["max_effort"])
+        print(f"Pick-and-place finished ({arm} arm).")
     finally:
         client.destroy_node()
-        rclpy.shutdown()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run-dir", type=str, default=None, help="Existing grasp run directory")
     p.add_argument("--hand-eye", type=str, default=None, help="Path to hand_eye.yaml")
+    p.add_argument("--mount", type=str, default=None, help="Path to camera_mount.yaml")
     p.add_argument("--standoff", type=float, default=0.08, help="Pregrasp retreat [m]")
-    p.add_argument("--lift", type=float, default=0.08, help="Post-grasp lift along base +Z [m]")
-    p.add_argument("--move-duration", type=float, default=4.0, help="Seconds per arm segment")
+    p.add_argument("--lift", type=float, default=0.08, help="Post-grasp lift along body +Z [m]")
     p.add_argument(
-        "--max-joint-jump",
-        type=float,
-        default=1.5,
-        help="Abort IK/execute if any joint jumps more than this [rad]",
+        "--arm",
+        type=str,
+        default="auto",
+        choices=["left", "right", "auto"],
+        help="Planning group: left, right, or auto (shorter successful plan)",
+    )
+    p.add_argument("--planning-time", type=float, default=5.0, help="MoveIt planning time [s]")
+    p.add_argument(
+        "--no-moveit",
+        action="store_true",
+        help="Skip MoveIt planning (Cartesian waypoints only)",
     )
     p.add_argument(
         "--execute",
         action="store_true",
         help="Send trajectories to the robot (requires placeholder: false)",
     )
-    # Optional live grasp
     p.add_argument("--prompt", type=str, default=None, help="If set, run compute_grasp first")
     p.add_argument("--jetson", type=str, default=None)
     p.add_argument("--cgn-python", type=str, default=None)
@@ -252,15 +337,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     plan = plan_pick(
         run_dir=run_dir,
         hand_eye_path=Path(args.hand_eye) if args.hand_eye else None,
+        mount_path=Path(args.mount) if args.mount else None,
         standoff_m=args.standoff,
         lift_m=args.lift,
-        move_duration_sec=args.move_duration,
-        max_joint_jump=args.max_joint_jump,
+        arm=args.arm,
+        use_moveit=not args.no_moveit,
+        planning_time=args.planning_time,
     )
     print(f"Wrote {run_dir / 'pick_plan.json'}")
     print(
         f"best seg={plan['waypoints']['seg_id']} score={plan['waypoints']['score']:.3f} "
-        f"placeholder={plan['hand_eye']['placeholder']}"
+        f"placeholder={plan['hand_eye']['placeholder']} arm={plan.get('selected_arm')}"
     )
     try:
         execute_plan(plan, execute=args.execute)

@@ -82,6 +82,7 @@ class PickWaypoints:
     T_base_grasp: np.ndarray
     T_base_pregrasp: np.ndarray
     T_base_lift: np.ndarray
+    T_base_place: Optional[np.ndarray]
     standoff_m: float
     lift_m: float
 
@@ -99,6 +100,7 @@ class PickWaypoints:
             "T_base_pregrasp": flat(self.T_base_pregrasp),
             "T_base_grasp": flat(self.T_base_grasp),
             "T_base_lift": flat(self.T_base_lift),
+            "T_base_place": None if self.T_base_place is None else flat(self.T_base_place),
         }
 
 
@@ -108,16 +110,19 @@ def build_pick_waypoints(
     *,
     standoff_m: float = 0.08,
     lift_m: float = 0.08,
+    T_base_place: Optional[np.ndarray] = None,
 ) -> PickWaypoints:
-    """Best grasp → base-frame pregrasp / grasp / lift poses.
+    """Best grasp → base-frame pregrasp / grasp / lift [/ place] poses.
 
     Pregrasp retreats along gripper -Z (away from object along approach).
     Lift raises the grasp pose along base +Z after closing.
+    Place is an optional fixed table-drop pose in the body frame.
     """
     seg_id, T_cam, score, contact = select_best_grasp(grasps)
     T_base_grasp = cam_grasp_to_base(T_cam, T_base_cam)
     T_base_pre = translate_in_frame(T_base_grasp, [0.0, 0.0, -float(standoff_m)])
     T_base_lift = translate_in_world(T_base_grasp, [0.0, 0.0, float(lift_m)])
+    place = None if T_base_place is None else _as_T(T_base_place)
     return PickWaypoints(
         seg_id=seg_id,
         score=score,
@@ -126,6 +131,7 @@ def build_pick_waypoints(
         T_base_grasp=T_base_grasp,
         T_base_pregrasp=T_base_pre,
         T_base_lift=T_base_lift,
+        T_base_place=place,
         standoff_m=float(standoff_m),
         lift_m=float(lift_m),
     )
