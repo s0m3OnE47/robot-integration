@@ -9,7 +9,8 @@ On-demand stereo grasp stack for robot intelligence:
 Use the Grounded-SAM-2 venv (PyTorch + SAM2). System `/usr/bin/python3` is used automatically for GStreamer frame grab.
 
 ```bash
-# Jetson must be streaming: scripts/stream_to_pc.py --host <THIS_PC_IP>
+# Jetson must be streaming:
+#   python3 /opt/robot-integration/scripts/stream_to_pc.py --host <THIS_PC_IP>
 
 cd /home/aniket/Projects/Work/robot-integration
 Grounded-SAM-2/.venv/bin/python -m pipeline.compute_grasp \
@@ -81,7 +82,7 @@ Grounded-SAM-2/.venv/bin/python -m pipeline.compute_grasp \
 
 1. Prefer live TCP matrices from Jetson `:5001` (already scaled to 640×400 eyes)
 2. Else local cache [`pipeline/calib/stereo_params.yaml`](calib/stereo_params.yaml)
-3. Else `scp` from `aniket@kaioken-jetson.local:/opt/sentience/camera-calibration/data/calibration/stereo_params.yaml` (`--ssh-calib`)
+3. Else `scp` from `aniket@kaioken-jetson.local:/opt/camera-calibration/data/calibration/stereo_params.yaml` (`--ssh-calib`)
 
 ## Outputs
 

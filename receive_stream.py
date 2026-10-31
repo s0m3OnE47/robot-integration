@@ -16,7 +16,7 @@ Usage:
   python3 receive_stream.py --save-params stereo_scaled.json
 
 On the Jetson, run:
-  python3 scripts/stream_to_pc.py --host <THIS_PC_IP>
+  python3 /opt/robot-integration/scripts/stream_to_pc.py --host <THIS_PC_IP>
 """
 
 from __future__ import annotations
