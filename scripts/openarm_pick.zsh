@@ -25,7 +25,12 @@ set -u
 cd "$OPENARM_ROS2"
 
 echo "Launching openarm_bringup bimanual (v10, can_fd:=false)..."
-ros2 launch openarm_bringup openarm.bimanual.launch.py arm_type:=v10 can_fd:=false &
+# The stock launch defaults are right_can_interface:=can0 / left:=can1, which is
+# inverted on this robot: verified 2026-11-01 by nudging the can1 arm, the
+# robot's RIGHT arm moved. So can0 = robot left, can1 = robot right.
+ros2 launch openarm_bringup openarm.bimanual.launch.py \
+  arm_type:=v10 can_fd:=false \
+  left_can_interface:=can0 right_can_interface:=can1 &
 bringup_pid=$!
 
 echo "Launching MoveIt move_group..."
