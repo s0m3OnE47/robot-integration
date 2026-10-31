@@ -132,7 +132,7 @@ def process_openarm_urdf(
     except ImportError as e:
         raise ImportError(
             "OpenArm IK needs ROS 2 + openarm_description (xacro). Source first:\n"
-            "  source /opt/ros/jazzy/setup.zsh\n"
+            "  source /opt/ros/lyrical/setup.zsh\n"
             "  source ~/Projects/Work/openarm_ros2/install/setup.zsh\n"
             f"Original error: {e}"
         ) from e

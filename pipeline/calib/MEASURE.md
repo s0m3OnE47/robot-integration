@@ -34,9 +34,9 @@ faceplate ───────┤
 Your Jetson calib already has:
 
 - `baseline_measured_m: 0.07916`
-- OpenCV `T ≈ [-0.07913, -0.00074, -0.00208]` (right origin in the **left** camera frame)
+- OpenCV `T ≈ [-0.07913, -0.00074, -0.00208]`
 
-That is copied into `right_from_left_xyz` / `right_from_left_rpy` in `camera_mount.yaml`. If you re-run stereo calibration, refresh those fields from the new `T`/`R`.
+`stereoCalibrate` returns `R`, `T` for the **left → right** transform (`X_right = R X_left + T`). The right camera's origin in the left frame is therefore `-Rᵀ T ≈ [+0.07914, +0.00087, +0.00147]`, not `T`. `camera_mount.yaml` stores that inverse (with `Rᵀ`) as `right_from_left_xyz` / `right_from_left_rpy`. If you re-run stereo calibration, refresh those fields from the new `T`/`R`.
 
 **Common mistake:** measuring to the point halfway between the two lenses. That breaks grasp XYZ by ~half baseline (~4 cm). Always use the **left** optical center.
 
@@ -64,6 +64,15 @@ T_body_cam = T_body_assembly × T_assembly_optical_LEFT
 ```
 
 That maps a **point in the left camera frame** into **`openarm_body_link0`**.
+
+Measured result (2026-10-29, mirrored in `hand_eye.yaml`):
+
+```text
+T_body_link0_left_camera:
+  xyz: [0.118467, 0.040, 0.781770] m
+  rpy: [-2.3722516, 0.0, -1.5707963] rad   # camera looks 45.92° down
+  |xyz|: 0.79171 m
+```
 
 ### Who is source? Who is destination?
 
@@ -97,14 +106,20 @@ That maps a **point in the left camera frame** into **`openarm_body_link0`**.
 - Child: `camera_mount`  
 - Units: **meters** and **radians**
 
-Find a repeatable feature that matches the CAD origin (neck bolt, faceplate plane, FreeCAD origin mark). Measure its pose in the body frame (calipers, or snap enclosure to body in FreeCAD/Blender).
+The neck axle is **centred on the body’s vertical structure rod**. The neck outside, neck inside, round plate and bearing stay **aligned in their original vertical pose**; the neck leaf is rotated ~15° from the clamp line so it is perpendicular to the body top. The neck bearing’s flat end is glued to the head; its other end sits on the neck at **45.91°**, so the head can only rotate on it: the face/optical axis points **45.92° below horizontal**. The head shell clears the torso top by ~4 mm; the faceplate sits forward of the torso upper structure.
 
-Default placeholder (shoulder height only):
+Measured from the STLs + `body_link0` mesh (2026-10-29, vertical aligned neck):
 
 ```yaml
-assembly_xyz: [0.0, 0.0, 0.698]
-assembly_rpy: [0.0, 0.0, 0.0]
+assembly_xyz: [-0.010709, -0.090, 0.752728]
+assembly_rpy: [-1.5707963, 0.769341, 3.1415927]
 ```
+
+The `camera_mount` frame is the head CAD origin. The stand and neck-axle links carry their assembled offsets in `openarm_camera_head.xacro`; the bearing is now part of the `camera_head` link because it is glued to the head face.
+
+The faceplate is glued to the **outside** of the head shell: its rear face is at CAD `Y = 45 mm`, 15 mm forward of the raw STL rear (`Y = 30 mm`). The URDF faceplate joint carries that `+0.015 m` offset.
+
+The non-zero `rpy` is required: the STL faceplate normal is **+Y** (body +X forward), the stereo baseline is **Z** (body lateral), and the head "up" is **−X** (body +Z). With `rpy = 0` the head renders sideways and 90 mm off-centre.
 
 ### Measure 2 — `optical_xyz` / `optical_rpy` (**LEFT lens only**)
 
@@ -114,20 +129,24 @@ assembly_rpy: [0.0, 0.0, 0.0]
 - Child: `left_camera`  
 - Units: **meters** and **radians**
 
-In FreeCAD, mark the **left** lens optical center (not right, not midpoint), OpenCV axes (z out of that lens), read pose in the shared STL mm frame → ÷1000.
+In the shared STL frame the two lens axes are at `X = -113 mm` and `Z = -130 mm` / `Z = -50 mm`; their midpoint is `Z = -90 mm`. The **left** eye is the `Z = -130 mm` lens (it maps to body `+Y`), so do not use the midpoint.
+
+Measured LEFT lens (raw front face at `Y = 54 mm`, plus the 15 mm faceplate offset → `Y = 69 mm`):
 
 ```yaml
-optical_xyz: [-0.115, 0.055, -0.090]
-optical_rpy: [0.0, 0.0, 0.0]
+optical_xyz: [-0.113, 0.069, -0.130]
+optical_rpy: [0.0, -1.5707963, -1.5707963]
 ```
+
+OpenCV axes: `+Z` = mount `+Y` (forward), `+X` = mount `+Z` (image right), `+Y` = mount `+X` (image down).
 
 ### Do not measure — `right_from_left_*`
 
-Filled from [`stereo_params.yaml`](stereo_params.yaml):
+Filled from [`stereo_params.yaml`](stereo_params.yaml), inverting the OpenCV left→right convention:
 
 ```yaml
-right_from_left_xyz: [-0.07913, -0.00074, -0.00208]
-right_from_left_rpy: [0.00314, -0.00767, -0.00159]
+right_from_left_xyz: [0.0791422, 0.00087432, 0.00146811]
+right_from_left_rpy: [-0.00312499, 0.00767966, 0.00156633]
 ```
 
 Update only after a new stereo calibration.
@@ -149,13 +168,25 @@ python3 -m pipeline.sync_camera_mount
 
 Set `placeholder: false` only when measures are trusted, then `--execute` is allowed.
 
+Reproduce the CAD measurement and rebuild the combined body:
+
+```bash
+uv run --with numpy python scripts/measure_camera_hand_eye.py
+uv run --with trimesh --with numpy --with scipy --with lxml \
+  python scripts/build_openarm_body_complete.py
+```
+
+The combined body is written to `outputs/openarm_body_complete.{glb,stl,3mf}`; the
+review copy `outputs/openarm_body_complete_with_eyes.glb` adds red/green lens markers
+and the yellow `camera_mount` origin.
+
 ---
 
 ## Validation
 
 1. RViz: head between shoulders; left/right cameras ~79 mm apart.  
 2. `tf2_echo openarm_body_link0 left_camera` matches composed xyz/rpy.  
-3. `tf2_echo left_camera right_camera` ≈ stereo `T`.  
+3. `tf2_echo left_camera right_camera` ≈ `-RᵀT` (the right origin in the left frame, ≈ 79 mm along +X), not the raw OpenCV `T`.  
 4. Dry-run pick looks plausible over the real object.  
 5. Then `placeholder: false` + `--execute`.
 

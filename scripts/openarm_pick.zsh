@@ -15,10 +15,13 @@ echo "Configuring SocketCAN..."
 openarm-can-configure-socketcan can0 || true
 openarm-can-configure-socketcan can1 || true
 
+# ROS/colcon setup scripts reference unset TRACE vars; nounset must be off while sourcing.
+set +u
 # shellcheck disable=SC1091
-source /opt/ros/jazzy/setup.zsh
+source /opt/ros/lyrical/setup.zsh
 # shellcheck disable=SC1091
 source "$OPENARM_ROS2/install/setup.zsh"
+set -u
 cd "$OPENARM_ROS2"
 
 echo "Launching openarm_bringup bimanual (v10, can_fd:=false)..."
