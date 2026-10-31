@@ -58,6 +58,8 @@ def plan_pick(
     arm: str = "auto",
     use_moveit: bool = True,
     planning_time: float = 5.0,
+    velocity_scale: float = 0.3,
+    acceleration_scale: float = 0.3,
 ) -> Dict[str, Any]:
     """Build pick_plan.json (poses + optional MoveIt trajectories)."""
     run_dir = Path(run_dir)
@@ -103,6 +105,10 @@ def plan_pick(
         },
         "waypoints": waypoints.to_dict(),
         "arm_choice": arm,
+        "speed_scale": {
+            "velocity": velocity_scale,
+            "acceleration": acceleration_scale,
+        },
         "selected_arm": None,
         "moveit": None,
         "sequence": [
@@ -127,6 +133,8 @@ def plan_pick(
             client = MoveItPickClient(
                 planning_frame=he["parent_frame"],
                 planning_time=planning_time,
+                velocity_scale=velocity_scale,
+                acceleration_scale=acceleration_scale,
             )
             try:
                 if not client.wait_for_servers(timeout_sec=10.0):
@@ -211,7 +219,11 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
 
     if not rclpy.ok():
         rclpy.init()
-    client = MoveItPickClient(planning_frame=plan["hand_eye"]["parent_frame"])
+    client = MoveItPickClient(
+        planning_frame=plan["hand_eye"]["parent_frame"],
+        velocity_scale=(plan.get("speed_scale") or {}).get("velocity", 0.3),
+        acceleration_scale=(plan.get("speed_scale") or {}).get("acceleration", 0.3),
+    )
     exec_client = ActionClient(client, ExecuteTrajectory, "execute_trajectory")
     try:
         if not client.wait_for_servers(timeout_sec=30.0):
@@ -283,6 +295,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument("--planning-time", type=float, default=5.0, help="MoveIt planning time [s]")
     p.add_argument(
+        "--speed",
+        type=float,
+        default=0.3,
+        help="Max velocity/acceleration scaling factor, 0..1 (default 0.3; use 0.05-0.1 while testing)",
+    )
+    p.add_argument(
+        "--accel",
+        type=float,
+        default=None,
+        help="Max acceleration scaling factor; defaults to --speed",
+    )
+    p.add_argument(
         "--no-moveit",
         action="store_true",
         help="Skip MoveIt planning (Cartesian waypoints only)",
@@ -326,6 +350,12 @@ def _maybe_compute_grasp(args: argparse.Namespace) -> Path:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
+    if not (0.0 < args.speed <= 1.0):
+        print(f"--speed must be in (0, 1], got {args.speed}", file=sys.stderr)
+        return 2
+    if args.accel is not None and not (0.0 < args.accel <= 1.0):
+        print(f"--accel must be in (0, 1], got {args.accel}", file=sys.stderr)
+        return 2
     if args.prompt:
         run_dir = _maybe_compute_grasp(args)
     elif args.run_dir:
@@ -343,6 +373,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         arm=args.arm,
         use_moveit=not args.no_moveit,
         planning_time=args.planning_time,
+        velocity_scale=args.speed,
+        acceleration_scale=args.accel if args.accel is not None else args.speed,
     )
     print(f"Wrote {run_dir / 'pick_plan.json'}")
     print(

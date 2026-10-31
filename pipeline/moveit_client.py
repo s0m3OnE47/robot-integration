@@ -118,10 +118,14 @@ class MoveItPickClient(Node):
         *,
         planning_frame: str = "openarm_body_link0",
         planning_time: float = 5.0,
+        velocity_scale: float = 0.3,
+        acceleration_scale: float = 0.3,
     ) -> None:
         super().__init__(node_name)
         self.planning_frame = planning_frame
         self.planning_time = float(planning_time)
+        self.velocity_scale = float(velocity_scale)
+        self.acceleration_scale = float(acceleration_scale)
         self._move_client = ActionClient(self, MoveGroup, "move_action")
         self._gripper_clients: Dict[str, ActionClient] = {
             side: ActionClient(self, GripperCommand, cfg["gripper_action"])
@@ -197,8 +201,8 @@ class MoveItPickClient(Node):
         req.group_name = cfg["group"]
         req.num_planning_attempts = 5
         req.allowed_planning_time = self.planning_time
-        req.max_velocity_scaling_factor = 0.3
-        req.max_acceleration_scaling_factor = 0.3
+        req.max_velocity_scaling_factor = self.velocity_scale
+        req.max_acceleration_scaling_factor = self.acceleration_scale
         req.goal_constraints.append(
             self._pose_constraints(
                 group=cfg["group"],
