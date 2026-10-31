@@ -115,7 +115,7 @@ class GraspPipeline:
 
         stereo = frame or self.source.get_latest(timeout=10.0)
         params = self.source.params
-        if not params or "K1" not in params:
+        if not params or not any(k in params for k in ("P1", "Q", "K1")):
             raise RuntimeError(
                 "Camera matrices unavailable. Start Jetson stream (TCP :5001) "
                 "or pass --ssh-calib / --calib-yaml."
@@ -131,7 +131,9 @@ class GraspPipeline:
             raise RuntimeError(f"No detections for prompt {prompt!r}")
 
         depth, disp = self.depth_model.depth(left, right, params)
-        K = calib_mod.get_K1(params)
+        # Rectified intrinsics: the stream is already rectified and the depth
+        # came from Q, so CGN and every back-projection must use P1, not K1.
+        K_rect = calib_mod.get_rectified_K(params)
 
         # Stage outputs (GroundingDINO / SAM2 / CREStereo)
         save_grounding_dino(
@@ -177,7 +179,7 @@ class GraspPipeline:
         with params_path.open("w", encoding="utf-8") as f:
             json.dump(params, f, indent=2, default=lambda x: np.asarray(x).tolist())
 
-        export_scene_npy(scene_npy, depth=depth, K=K, segmap=segmap, rgb_bgr=left)
+        export_scene_npy(scene_npy, depth=depth, K=K_rect, segmap=segmap, rgb_bgr=left)
 
         grasps: Dict[str, Any] = {}
         if run_cgn:
@@ -195,14 +197,14 @@ class GraspPipeline:
                 filter_grasps=filter_grasps,
             )
             grasps = refine_grasps_on_mask(
-                grasps, K=K, masks=masks, segmap=segmap, erode_px=2
+                grasps, K=K_rect, masks=masks, segmap=segmap, erode_px=2
             )
             with (run_dir / "grasps.json").open("w", encoding="utf-8") as f:
                 json.dump(grasps, f, indent=2)
             maps = save_grasp_maps(
                 run_dir,
                 rgb_bgr=left,
-                K=K,
+                K=K_rect,
                 grasps=grasps,
                 depth=depth,
                 top_k=40,

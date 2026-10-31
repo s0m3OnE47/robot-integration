@@ -167,7 +167,47 @@ def load_calib(
 
 
 def get_K1(params: Dict[str, Any]) -> np.ndarray:
+    """Raw (undistorted-but-unrectified) left intrinsics — NOT what the stream carries."""
     return _as_np(params["K1"]).reshape(3, 3)
+
+
+def get_P1(params: Dict[str, Any]) -> np.ndarray:
+    """Rectified left projection matrix (3x4). Depth and CGN live in this frame."""
+    return _as_np(params["P1"]).reshape(3, 4)
+
+
+def get_rectified_K(params: Dict[str, Any]) -> np.ndarray:
+    """3x3 intrinsics of the RECTIFIED left image.
+
+    The Jetson sends frames that are already rectified (scripts/stream_to_pc.py,
+    ``StereoRectifier.rectify_sbs``), and Q — and therefore every depth value —
+    is built for that rectified image. Back-projecting with ``K1`` instead puts
+    a lateral scale error of ``P1.fx / K1.fx - 1`` on every 3D point, which is
+    ~4.9 % on this rig.
+
+    Order: P1 -> derive from Q -> K1 (last resort, warns: unrectified).
+    """
+    if params.get("P1") is not None:
+        return get_P1(params)[:3, :3].copy()
+    if params.get("Q") is not None:
+        Q = get_Q(params)
+        # cv2.stereoRectify Q: [1,0,0,-cx; 0,1,0,-cy; 0,0,0,f; 0,0,-1/Tx,(cx-cx')/Tx]
+        K = np.eye(3, dtype=np.float64)
+        K[0, 0] = K[1, 1] = float(Q[2, 3])
+        K[0, 2] = -float(Q[0, 3])
+        K[1, 2] = -float(Q[1, 3])
+        return K
+    if params.get("K1") is not None:
+        import warnings
+
+        warnings.warn(
+            "stereo params have neither P1 nor Q; falling back to the UNRECTIFIED "
+            "K1. 3D points will be laterally scaled by P1.fx/K1.fx.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return get_K1(params)
+    raise KeyError("stereo params have no P1, Q or K1 (no usable left intrinsics)")
 
 
 def get_Q(params: Dict[str, Any]) -> np.ndarray:

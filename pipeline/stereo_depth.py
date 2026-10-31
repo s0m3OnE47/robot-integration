@@ -54,7 +54,9 @@ def disparity_to_depth(
         depth[depth < 0] = 0.0
         return depth
 
-    K = calib_mod.get_K1(params)
+    # disparity is measured on the RECTIFIED pair, so f must be the rectified
+    # focal (P1), not the raw K1.
+    K = calib_mod.get_rectified_K(params)
     fx = float(K[0, 0])
     baseline = calib_mod.get_baseline_m(params)
     depth[valid] = (fx * baseline) / disp[valid]
