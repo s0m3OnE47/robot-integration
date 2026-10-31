@@ -12,7 +12,7 @@ import numpy as np
 
 DEFAULT_SSH_HOST = "aniket@kaioken-jetson.local"
 DEFAULT_REMOTE_YAML = (
-    "/opt/sentience/camera-calibration/data/calibration/stereo_params.yaml"
+    "/opt/camera-calibration/data/calibration/stereo_params.yaml"
 )
 DEFAULT_LOCAL_CACHE = Path(__file__).resolve().parent / "calib" / "stereo_params.yaml"
 
