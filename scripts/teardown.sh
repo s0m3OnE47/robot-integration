@@ -71,7 +71,7 @@ if [[ -n "$pids" ]]; then
 fi
 
 # 3) Whatever is left (RViz and rsp orphans) gets TERM then KILL.
-for p in robot_state_publisher move_group rviz2 spawner; do
+for p in robot_state_publisher move_group rviz2; do
   pids=$(pgrep -f "$p" 2>/dev/null | grep -v "zsh -c")
   [[ -z "$pids" ]] && continue
   log "TERM $p -> $pids"
