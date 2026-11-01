@@ -29,8 +29,14 @@
 # removes it, and a table-plane fit independently saw an 11.2 deg normal error -
 # a translation cannot rotate a normal, a rotation must. Depression is therefore
 # 56.17 deg, i.e. assembly pitch 33.83 deg from vertical, not 44.08.
-# placeholder stays true until a fresh capture confirms it.
-placeholder: true
+# Validated 2026-11-01 against three ground-truth points and one symmetric
+# object:
+#   remote at 0.40 m fwd, 0.15 m left  -> dx +2.5 mm
+#   remote at 0.60 m fwd, 0.15 m left  -> dx -2.2 / +3.5 mm (two captures)
+#   round speaker at 0.30, 0.30        -> radial error 7.7 mm in x,y
+# All land within the 12 mm per-side jaw margin. placeholder is now false, so
+# --execute is unblocked. Re-set it to true if the head is ever re-fitted.
+placeholder: false
 
 parent_frame: openarm_body_link0
 child_frame: left_camera
