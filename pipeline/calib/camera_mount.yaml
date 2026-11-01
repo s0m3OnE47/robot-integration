@@ -22,9 +22,14 @@
 # Its OpenCV frame is +Z = mount +Y (forward), +X = mount +Z (image right),
 # +Y = mount +X (image down), hence rpy = (0, -pi/2, -pi/2).
 
-# Set true 2026-11-01: head unbolted for joint calibration and re-fitted, so the
-# measured assembly/optical values are stale until Test 0b (table plane + lens
-# height) passes. --execute is gated on this flag.
+# Set true 2026-11-01: head unbolted for joint calibration and re-fitted.
+# The 45.92 deg depression from the STLs is wrong for the re-fitted head.
+# Two known points (remote centre at 0.40 and 0.60 m forward, 0.15 m left of the
+# body frame) were both reported ~110 mm too far forward. A ~9 deg pitch fix
+# removes it, and a table-plane fit independently saw an 11.2 deg normal error -
+# a translation cannot rotate a normal, a rotation must. Depression is therefore
+# 56.17 deg, i.e. assembly pitch 33.83 deg from vertical, not 44.08.
+# placeholder stays true until a fresh capture confirms it.
 placeholder: true
 
 parent_frame: openarm_body_link0
@@ -34,7 +39,7 @@ child_frame: left_camera
 # Face forward = (0.6957, 0, -0.7184), i.e. 45.92 deg down.
 # The bearing is glued to the head; its other end rests on the neck (~45.91 deg).
 assembly_xyz: [-0.010709, -0.090, 0.752728]
-assembly_rpy: [-1.5707963, 0.747001, 3.1415927]
+assembly_rpy: [-1.5707963, 0.590445, 3.1415927]
 
 # camera_mount -> left_camera (OpenCV optical), metres / radians.
 optical_xyz: [-0.113, 0.069, -0.130]
