@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 import time
 import warnings
 from dataclasses import dataclass
@@ -619,8 +620,15 @@ def process(
     support_plane: str = "auto",
     device: str = "auto",
     robot: Optional[RobotModel] = None,
+    exclude_mask: Optional[np.ndarray] = None,
 ) -> Result:
-    """One frame -> collision objects, with per-stage timings."""
+    """One frame -> collision objects, with per-stage timings.
+
+    ``exclude_mask`` is a 2-D boolean image mask of pixels to IGNORE. Pass the
+    segmentation mask of the object being grasped: the target must not be
+    published as an obstacle, or the planner refuses to reach it. Everything
+    else in the scene is still treated as solid.
+    """
     t: Dict[str, float] = {}
 
     def tick(name: str, t0: float) -> float:
@@ -637,11 +645,22 @@ def process(
         except Exception:          # noqa: BLE001 - torch missing/broken -> CPU
             use_torch = False
 
+    depth = run.depth
+    n_excluded = 0
+    if exclude_mask is not None:
+        m = np.asarray(exclude_mask, dtype=bool)
+        if m.shape != depth.shape:
+            raise ValueError(
+                f"exclude_mask shape {m.shape} does not match depth {depth.shape}")
+        depth = depth.copy()
+        n_excluded = int(((depth > 0) & m).sum())
+        depth[m] = 0.0
+
     t0 = time.perf_counter()
     if use_torch:
-        pts, _ = backproject_body_torch(run.depth, run.K, run.T_body_cam, "cuda")
+        pts, _ = backproject_body_torch(depth, run.K, run.T_body_cam, "cuda")
     else:
-        pts = backproject_body(run.depth, run.K, run.T_body_cam)
+        pts = backproject_body(depth, run.K, run.T_body_cam)
     t0 = tick("backproject", t0)
 
     m = workspace_mask(pts, ws)
@@ -905,6 +924,11 @@ def parse_args(argv=None):
     p.add_argument("--support-plane", choices=("auto", "off"), default="auto")
     p.add_argument("--no-self-filter", action="store_true")
     p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    p.add_argument("--exclude-segment", type=int, default=None,
+                   help="exclude this segment id from sam2/segmap.npy - the object being "
+                        "grasped must not become an obstacle, or the planner cannot reach it")
+    p.add_argument("--exclude-segment-all", action="store_true",
+                   help="exclude every nonzero segment in sam2/segmap.npy (all detected objects)")
     p.add_argument("--viz", action="store_true")
     p.add_argument("--write-json", action="store_true")
     p.add_argument("--publish", action="store_true", help="publish to /collision_object (needs move_group)")
@@ -945,6 +969,22 @@ def main(argv=None) -> int:
                 return 2
 
             run = load_run(run_dir, args.hand_eye)
+            exclude = None
+            if args.exclude_segment is not None or args.exclude_segment_all:
+                seg_path = run_dir / "sam2" / "segmap.npy"
+                if not seg_path.is_file():
+                    print(f"{seg_path} missing; cannot exclude a segment", file=sys.stderr)
+                    return 2
+                seg = np.load(seg_path)
+                if args.exclude_segment_all:
+                    exclude = seg > 0
+                else:
+                    exclude = seg == args.exclude_segment
+                if exclude.shape != run.depth.shape:
+                    print(f"segmap {exclude.shape} != depth {run.depth.shape}", file=sys.stderr)
+                    return 2
+                print(f"excluding {int(exclude.sum())} px "
+                      f"({'all segments' if args.exclude_segment_all else f'segment {args.exclude_segment}'})")
             best: Optional[Result] = None
             for _ in range(max(1, args.repeat)):
                 res = process(
@@ -953,6 +993,7 @@ def main(argv=None) -> int:
                     max_box_extent=args.max_box_extent, max_boxes=args.max_boxes,
                     self_filter=not args.no_self_filter,
                     support_plane=args.support_plane, device=args.device,
+                    exclude_mask=exclude,
                 )
                 best = res if best is None else _merge_timings(best, res)
             res = best

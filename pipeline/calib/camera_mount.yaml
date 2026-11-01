@@ -59,8 +59,8 @@ right_from_left_rpy: [-0.00312499, 0.00767966, 0.00156633]
 
 # Table drop (place) pose of hand_tcp in openarm_body_link0.
 place:
-  # Was [0.35, 0, 0.20]; IK from the URDF puts that 12.7 mm beyond reach
-  # (position-only and full pose). Brought in to 0.33 so a place step can
-  # actually be planned.
-  xyz: [0.33, 0.0, 0.20]
+  # Was [0.35, 0, 0.20], then [0.33, 0, 0.20]; both are unreachable - IK returns
+  # NO_IK_SOLUTION with the gripper pointing down. [0.32, 0.15, 0.25] solves and
+  # sits just clear of the box top, so the object drops beside the remote.
+  xyz: [0.32, 0.15, 0.25]
   rpy: [3.14159, 0.0, 0.0]
