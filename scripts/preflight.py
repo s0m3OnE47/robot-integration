@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Refuse to plan or move unless the stack is actually healthy.
+
+Written after three failures that a check would have caught:
+
+  * CAN interfaces went DOWN and the hardware interface happily reported
+    all-zero joint states. MoveIt planned from a pose the robot was not in.
+  * move_group had no robot model because the description include pointed at a
+    deleted file. Every plan returned 99999 and nobody noticed the cause.
+  * A plan was executed against a planning scene containing no obstacles.
+
+Exit code 0 = safe to proceed. Anything else = do not move the arm.
+
+    python3 scripts/preflight.py
+    python3 scripts/preflight.py --for-plan     # also require move_group
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+FAIL: list[str] = []
+WARN: list[str] = []
+
+
+def ok(msg: str) -> None:
+    print(f"  ok    {msg}")
+
+
+def fail(msg: str) -> None:
+    print(f"  FAIL  {msg}")
+    FAIL.append(msg)
+
+
+def warn(msg: str) -> None:
+    print(f"  warn  {msg}")
+    WARN.append(msg)
+
+
+def check_can() -> None:
+    print("CAN interfaces")
+    try:
+        out = subprocess.run(["ip", "-br", "link"], capture_output=True, text=True, timeout=5).stdout
+    except Exception as e:  # noqa: BLE001
+        fail(f"cannot read interfaces: {e}")
+        return
+    for name in ("can0", "can1"):
+        line = next((l for l in out.splitlines() if l.split()[:1] == [name]), None)
+        if line is None:
+            fail(f"{name} missing")
+        elif "UP" not in line:
+            fail(f"{name} is DOWN (the hardware interface will report fake joint states)")
+        else:
+            ok(f"{name} UP")
+
+
+def check_joint_states(timeout: float = 8.0) -> dict[str, float]:
+    print("joint states")
+    try:
+        import rclpy
+        from rclpy.node import Node
+        from sensor_msgs.msg import JointState
+    except ImportError:
+        fail("rclpy not importable - source ROS first")
+        return {}
+
+    rclpy.init()
+    node = Node("openarm_preflight")
+    latest: dict = {}
+
+    def cb(msg):
+        latest["stamp"] = time.time()
+        latest["name"] = list(msg.name)
+        latest["position"] = list(msg.position)
+
+    node.create_subscription(JointState, "/joint_states", cb, 10)
+    t0 = time.time()
+    while time.time() - t0 < timeout and not latest:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    node.destroy_node()
+    if rclpy.ok():
+        rclpy.shutdown()
+
+    if not latest:
+        fail("/joint_states is silent")
+        return {}
+
+    pos = dict(zip(latest["name"], latest["position"]))
+    arm = {k: v for k, v in pos.items() if k.startswith("openarm_") and "finger" not in k}
+    if not arm:
+        fail("no arm joints in /joint_states")
+        return pos
+
+    if all(abs(v) < 1e-6 for v in arm.values()):
+        fail("every arm joint reads exactly 0.00 - this is the CAN-down signature, "
+             "not a real pose. The hardware interface is reporting nothing.")
+    else:
+        ok(f"{len(arm)} arm joints, non-zero")
+    age = time.time() - latest.get("stamp", time.time())
+    if age > 2.0:
+        warn(f"last /joint_states is {age:.1f} s old")
+    return pos
+
+
+def check_ros_nodes(need_move_group: bool) -> None:
+    print("ROS graph")
+    try:
+        out = subprocess.run(["ros2", "node", "list"], capture_output=True, text=True, timeout=15).stdout
+    except Exception as e:  # noqa: BLE001
+        fail(f"ros2 node list failed: {e}")
+        return
+    nodes = out.split()
+    for need, label in (
+        ("/joint_state_broadcaster", "joint_state_broadcaster"),
+        ("/controller_manager", "controller_manager"),
+    ):
+        if need in nodes:
+            ok(label)
+        else:
+            fail(f"{label} not running")
+    if need_move_group:
+        if "/move_group" in nodes:
+            ok("move_group")
+        else:
+            fail("move_group not running - nothing can be planned")
+
+    # more than one move_group means duplicate action servers
+    dup = nodes.count("/move_group")
+    if dup > 1:
+        fail(f"{dup} move_group nodes - duplicate /move_action servers, plans will be dropped")
+
+
+def check_hand_eye() -> None:
+    print("calibration")
+    root = Path(__file__).resolve().parents[1]
+    p = root / "pipeline" / "calib" / "hand_eye.yaml"
+    try:
+        import yaml
+        he = yaml.safe_load(p.read_text())
+    except Exception as e:  # noqa: BLE001
+        fail(f"cannot read {p}: {e}")
+        return
+    if bool(he.get("placeholder", True)):
+        fail("hand_eye.yaml is placeholder: true - the transform is not trusted")
+    else:
+        ok("hand_eye not placeholder")
+
+
+def check_collision_world() -> None:
+    print("planning scene")
+    try:
+        out = subprocess.run(
+            ["ros2", "service", "call", "/get_planning_scene",
+             "moveit_msgs/srv/GetPlanningScene", "{components: {components: 0}}"],
+            capture_output=True, text=True, timeout=20).stdout
+    except Exception as e:  # noqa: BLE001
+        warn(f"could not query /get_planning_scene: {e}")
+        return
+    if "collision_objects=[]" in out:
+        fail("planning scene has NO collision objects - MoveIt will plan straight "
+             "through real obstacles. Run the obstacle layer first.")
+    elif "collision_objects=[" in out:
+        ok("collision objects present in the planning scene")
+    else:
+        warn("unexpected /get_planning_scene response")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--for-plan", action="store_true", help="also require move_group")
+    ap.add_argument("--skip-scene", action="store_true", help="do not require collision objects")
+    args = ap.parse_args()
+
+    print("=== OpenArm preflight ===")
+    check_can()
+    check_joint_states()
+    check_ros_nodes(args.for_plan)
+    check_hand_eye()
+    if not args.skip_scene:
+        check_collision_world()
+
+    print()
+    for w in WARN:
+        print(f"WARN: {w}")
+    if FAIL:
+        print(f"REFUSING: {len(FAIL)} blocker(s)")
+        for f in FAIL:
+            print(f"  - {f}")
+        return 1
+    print("All checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
