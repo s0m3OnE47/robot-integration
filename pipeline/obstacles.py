@@ -1,0 +1,1014 @@
+#!/usr/bin/env python3
+"""Dynamic obstacle layer for MoveIt, built from the stereo head.
+
+The 2026-11-01 incident: MoveIt planned a path straight through a cardboard box
+because the planning scene was empty — no table, no box, no occupancy map, and
+the DepthImageOctomapUpdater plugins are not installed. This module supplies the
+missing layer: it turns one stereo frame into collision objects that the planner
+knows about, and it expires them when the scene changes.
+
+Pipeline
+    depth (m) + rectified K  ->  points in openarm_body_link0
+        -> workspace box          (configurable, body frame)
+        -> voxel downsample       (2 cm; everything after this is O(voxels))
+        -> robot self-filter      (URDF FK at the CURRENT joint state; without
+                                   this the arms are the biggest "obstacle")
+        -> support-plane removal  (the table/box lid is a real obstacle, but it
+                                   must not merge with the things standing on it;
+                                   each plane is re-published as a thin slab)
+        -> Euclidean clustering   (26-connected occupied voxels)
+        -> box / vertical-cylinder fit
+        -> moveit_msgs/CollisionObject on /collision_object, ADD + TTL REMOVE
+
+The intrinsics are the RECTIFIED ones (``calib_mod.get_rectified_K``): the
+stream is already rectified and the depth came from Q, so K1 is the wrong
+matrix and would put a ~5 % lateral scale error on every obstacle.
+
+GPU: torch (CUDA) is used for back-projection and voxelisation when available
+and meaningfully faster; everything else is CPU with a numpy fallback.
+
+CLI
+    # offline: one recorded run -> JSON + a review PNG, no ROS at all
+    python3 -m pipeline.obstacles --run-dir outputs/grasp_runs/20261101_075536 \
+        --out-dir /tmp/obst --viz --write-json
+
+    # publish once to a running move_group (needs ROS 2 + moveit_msgs)
+    python3 -m pipeline.obstacles --run-dir <run> --publish --ttl 2.0
+
+    # live: re-read the newest run directory every 0.5 s, expire after 2 s
+    python3 -m pipeline.obstacles --watch-dir outputs/grasp_runs --publish --ttl 2.0
+
+Joint state matters: the self-filter needs the arm pose that produced the
+frame. Recorded runs do not save it, so pass ``--joints`` / ``--joints-file``
+(e.g. dumped from ``ros2 topic echo /joint_states``); the default is the URDF
+zero pose (arms hanging straight down), which is only correct for a frame
+captured in that pose.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+import warnings
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from . import calib as calib_mod
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_HAND_EYE = Path(__file__).resolve().parent / "calib" / "hand_eye.yaml"
+
+# ------------------------------------------------------------------ defaults
+# Body-frame workspace: everything the arm can reach plus a margin, and low
+# enough to keep the head itself out of it (torso top is z = 0.773).
+WORKSPACE = {
+    "x": (0.02, 1.10),
+    "y": (-0.55, 0.55),
+    "z": (0.00, 1.05),
+}
+VOXEL_M = 0.02
+SELF_MARGIN_M = 0.02        # extra clearance on top of each link radius
+MIN_CLUSTER_VOXELS = 8      # < this many voxels is sensor noise, not an object
+MAX_CLUSTER_POINTS = 200_000
+SUPPORT_PLANE_TOL_M = 0.012
+
+# ---------------------------------------------------- OpenArm v10 kinematics
+# Transcribed from the generated bimanual URDF (branch `test`, 2026-11-01):
+#   xacro openarm_description/urdf/robot/v10.urdf.xacro bimanual:=true
+# Only the body and the two arm chains; the camera/neck/stand links are not
+# part of the swept volume.  ``tests/test_obstacles.py`` re-derives this table
+# from the installed URDF and checks the forward kinematics agree.
+JOINTS: Tuple[Tuple[str, str, str, str, Tuple[float, float, float],
+                Tuple[float, float, float], Optional[Tuple[float, float, float]]], ...] = (
+    ("body_world", "world", "openarm_body_link0", "fixed", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
+    ("left_body", "openarm_body_link0", "openarm_left_link0", "fixed", (0.0, 0.031, 0.698), (-1.5708, 0.0, 0.0), None),
+    ("openarm_left_joint1", "openarm_left_link0", "openarm_left_link1", "revolute", (0.0, 0.0, 0.0625), (0.0, 0.0, -0.878), (0.0, 0.0, 1.0)),
+    ("openarm_left_joint2", "openarm_left_link1", "openarm_left_link2", "revolute", (-0.0301, 0.0, 0.06), (-1.57079632679, 0.0, 0.0), (-1.0, 0.0, 0.0)),
+    ("openarm_left_joint3", "openarm_left_link2", "openarm_left_link3", "revolute", (0.0301, 0.0, 0.06625), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    ("openarm_left_joint4", "openarm_left_link3", "openarm_left_link4", "revolute", (-0.0, 0.0315, 0.15375), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ("openarm_left_joint5", "openarm_left_link4", "openarm_left_link5", "revolute", (0.0, -0.0315, 0.0955), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    ("openarm_left_joint6", "openarm_left_link5", "openarm_left_link6", "revolute", (0.0375, 0.0, 0.1205), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+    ("openarm_left_joint7", "openarm_left_link6", "openarm_left_link7", "revolute", (-0.0375, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
+    ("left_hand", "openarm_left_link7", "openarm_left_hand", "fixed", (0.0, 0.0, 0.1001), (0.0, 0.0, 0.0), None),
+    ("left_tcp", "openarm_left_hand", "openarm_left_hand_tcp", "fixed", (0.0, 0.0, 0.08), (0.0, 0.0, 0.0), None),
+    ("left_finger1", "openarm_left_hand", "openarm_left_right_finger", "prismatic", (0.0, -0.006, 0.015), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
+    ("left_finger2", "openarm_left_hand", "openarm_left_left_finger", "prismatic", (0.0, 0.006, 0.015), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ("right_body", "openarm_body_link0", "openarm_right_link0", "fixed", (0.0, -0.031, 0.698), (1.5708, 0.0, 0.0), None),
+    ("openarm_right_joint1", "openarm_right_link0", "openarm_right_link1", "revolute", (0.0, 0.0, 0.0625), (0.0, 0.0, 0.878), (0.0, 0.0, 1.0)),
+    ("openarm_right_joint2", "openarm_right_link1", "openarm_right_link2", "revolute", (-0.0301, 0.0, 0.06), (1.57079632679, 0.0, 0.0), (-1.0, 0.0, 0.0)),
+    ("openarm_right_joint3", "openarm_right_link2", "openarm_right_link3", "revolute", (0.0301, 0.0, 0.06625), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    ("openarm_right_joint4", "openarm_right_link3", "openarm_right_link4", "revolute", (-0.0, 0.0315, 0.15375), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ("openarm_right_joint5", "openarm_right_link4", "openarm_right_link5", "revolute", (0.0, -0.0315, 0.0955), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+    ("openarm_right_joint6", "openarm_right_link5", "openarm_right_link6", "revolute", (0.0375, 0.0, 0.1205), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+    ("openarm_right_joint7", "openarm_right_link6", "openarm_right_link7", "revolute", (-0.0375, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+    ("right_hand", "openarm_right_link7", "openarm_right_hand", "fixed", (0.0, 0.0, 0.1001), (0.0, 0.0, 0.0), None),
+    ("right_tcp", "openarm_right_hand", "openarm_right_hand_tcp", "fixed", (0.0, 0.0, 0.08), (0.0, 0.0, 0.0), None),
+    ("right_finger1", "openarm_right_hand", "openarm_right_right_finger", "prismatic", (0.0, -0.006, 0.015), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
+    ("right_finger2", "openarm_right_hand", "openarm_right_left_finger", "prismatic", (0.0, 0.006, 0.015), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
+)
+
+# Chained capsules: (start link, end link, radius). The link between them is
+# approximated by the segment joining their frames — good enough for a 2 cm
+# soft margin, and cheap.
+ARM_SEGMENTS: Tuple[Tuple[str, str, float], ...] = (
+    ("openarm_left_link0", "openarm_left_link1", 0.050),
+    ("openarm_left_link1", "openarm_left_link2", 0.050),
+    ("openarm_left_link2", "openarm_left_link3", 0.045),
+    ("openarm_left_link3", "openarm_left_link4", 0.055),
+    ("openarm_left_link4", "openarm_left_link5", 0.050),
+    ("openarm_left_link5", "openarm_left_link6", 0.045),
+    ("openarm_left_link6", "openarm_left_link7", 0.040),
+    ("openarm_left_link7", "openarm_left_hand", 0.040),
+    ("openarm_left_hand", "openarm_left_hand_tcp", 0.055),
+    ("openarm_right_link0", "openarm_right_link1", 0.050),
+    ("openarm_right_link1", "openarm_right_link2", 0.050),
+    ("openarm_right_link2", "openarm_right_link3", 0.045),
+    ("openarm_right_link3", "openarm_right_link4", 0.055),
+    ("openarm_right_link4", "openarm_right_link5", 0.050),
+    ("openarm_right_link5", "openarm_right_link6", 0.045),
+    ("openarm_right_link6", "openarm_right_link7", 0.040),
+    ("openarm_right_link7", "openarm_right_hand", 0.040),
+    ("openarm_right_hand", "openarm_right_hand_tcp", 0.055),
+)
+
+# Static body volumes in openarm_body_link0 (STL bounding boxes, metres):
+# torso from body_link0.stl, head shell from Head3-BodyChamfer.stl measured in
+# the mounted pose (scripts/measure_camera_hand_eye.py).
+BODY_BOX = ((-0.155, -0.095, 0.0), (0.095, 0.095, 0.773))
+HEAD_BOX = ((-0.049, -0.088, 0.777), (0.135, 0.088, 0.941))
+
+
+# ------------------------------------------------------------------ geometry
+def rpy_to_R(rpy: Sequence[float]) -> np.ndarray:
+    """Fixed-axis R = Rz(yaw) @ Ry(pitch) @ Rx(roll) — same as pipeline.hand_eye."""
+    r, p, y = [float(v) for v in rpy]
+    cr, sr = math.cos(r), math.sin(r)
+    cp, sp = math.cos(p), math.sin(p)
+    cy, sy = math.cos(y), math.sin(y)
+    Rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]], dtype=np.float64)
+    Ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]], dtype=np.float64)
+    Rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]], dtype=np.float64)
+    return Rz @ Ry @ Rx
+
+
+def load_T_body_cam(path: Optional[Path] = None) -> np.ndarray:
+    import yaml
+
+    with Path(path or DEFAULT_HAND_EYE).open("r", encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    T = np.eye(4)
+    T[:3, :3] = rpy_to_R(raw["rpy"])
+    T[:3, 3] = [float(v) for v in raw["xyz"]]
+    return T
+
+
+# ------------------------------------------------------------------ robot FK
+class RobotModel:
+    """Forward kinematics + swept-volume test for the OpenArm v10 bimanual."""
+
+    def __init__(
+        self,
+        joints: Sequence = JOINTS,
+        *,
+        margin: float = SELF_MARGIN_M,
+    ) -> None:
+        self.joints = list(joints)
+        self.margin = float(margin)
+        self._by_parent: Dict[str, List[Any]] = {}
+        for j in self.joints:
+            self._by_parent.setdefault(j[1], []).append(j)
+        self.movable = [j[0] for j in self.joints if j[3] in ("revolute", "prismatic")]
+
+    def forward(self, q: Optional[Dict[str, float]] = None) -> Dict[str, np.ndarray]:
+        """Link name -> 4x4 pose in openarm_body_link0 at joint state ``q``."""
+        q = q or {}
+        frames: Dict[str, np.ndarray] = {"openarm_body_link0": np.eye(4)}
+        frontier = ["openarm_body_link0"]
+        while frontier:
+            parent = frontier.pop()
+            for name, p, child, typ, xyz, rpy, axis in self._by_parent.get(parent, ()):
+                T = np.eye(4)
+                T[:3, :3] = rpy_to_R(rpy)
+                T[:3, 3] = xyz
+                if typ == "revolute":
+                    v = float(q.get(name, 0.0))
+                    a = np.asarray(axis, dtype=np.float64)
+                    a = a / np.linalg.norm(a)
+                    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+                    M = np.eye(4)
+                    M[:3, :3] = np.eye(3) + math.sin(v) * K + (1 - math.cos(v)) * (K @ K)
+                    T = T @ M
+                elif typ == "prismatic":
+                    v = float(q.get(name, 0.0))
+                    a = np.asarray(axis, dtype=np.float64)
+                    a = a / np.linalg.norm(a)
+                    T[:3, 3] = T[:3, 3] + a * v
+                frames[child] = frames[parent] @ T
+                frontier.append(child)
+        return frames
+
+    def capsules(self, q=None) -> List[Tuple[np.ndarray, np.ndarray, float]]:
+        fr = self.forward(q)
+        out = []
+        for a, b, r in ARM_SEGMENTS:
+            if a in fr and b in fr:
+                out.append((fr[a][:3, 3], fr[b][:3, 3], r + self.margin))
+        return out
+
+    def self_mask(self, points: np.ndarray, q=None) -> np.ndarray:
+        """True where a point sits inside the robot's own swept volume."""
+        p = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+        keep = np.zeros(len(p), dtype=bool)
+        for start, end, radius in self.capsules(q):
+            keep |= _point_segment_dist(p, start, end) < radius
+        for lo, hi in (BODY_BOX, HEAD_BOX):
+            lo = np.asarray(lo) - self.margin
+            hi = np.asarray(hi) + self.margin
+            keep |= np.all((p >= lo) & (p <= hi), axis=1)
+        return keep
+
+
+def _point_segment_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    ab = b - a
+    denom = float(ab @ ab)
+    if denom < 1e-12:
+        return np.linalg.norm(p - a, axis=1)
+    t = np.clip(((p - a) @ ab) / denom, 0.0, 1.0)
+    return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+
+
+# ------------------------------------------------------------------ shapes
+@dataclass
+class Obstacle:
+    """One fitted collision object, in openarm_body_link0."""
+
+    object_id: str
+    kind: str                       # "box" | "cylinder"
+    centre: Tuple[float, float, float]
+    size: Tuple[float, float, float] = (0.0, 0.0, 0.0)   # box: full extents
+    radius: float = 0.0                                  # cylinder
+    height: float = 0.0
+    n_points: int = 0
+    n_voxels: int = 0
+    rms_m: float = 0.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "id": self.object_id,
+            "kind": self.kind,
+            "frame": "openarm_body_link0",
+            "centre": [round(float(v), 4) for v in self.centre],
+            "size": [round(float(v), 4) for v in self.size] if self.kind == "box" else None,
+            "radius": round(float(self.radius), 4) if self.kind == "cylinder" else None,
+            "height": round(float(self.height), 4) if self.kind == "cylinder" else None,
+            "n_points": self.n_points,
+            "n_voxels": self.n_voxels,
+            "rms_mm": round(self.rms_m * 1000.0, 1),
+        }
+
+
+def fit_box(points: np.ndarray) -> Obstacle:
+    points = np.asarray(points, dtype=np.float64)
+    lo, hi = points.min(0), points.max(0)
+    centre = (lo + hi) / 2.0
+    size = hi - lo
+    # residual = distance to the box surface, as a stand-in for fit quality
+    d = np.abs(points - centre) - (size / 2.0)
+    rms = float(np.sqrt(np.mean(np.clip(d, 0, None) ** 2)))
+    return Obstacle("", "box", tuple(centre), tuple(size), rms_m=rms)
+
+
+def fit_cylinder(points: np.ndarray) -> Obstacle:
+    """Vertical cylinder: Kasa circle in XY + z extent."""
+    points = np.asarray(points, dtype=np.float64)
+    xy = points[:, :2]
+    A = np.c_[2 * xy[:, 0], 2 * xy[:, 1], np.ones(len(xy))]
+    b = (xy ** 2).sum(1)
+    cx, cy, c = np.linalg.lstsq(A, b, rcond=None)[0]
+    r = math.sqrt(max(c + cx * cx + cy * cy, 1e-9))
+    zlo, zhi = float(points[:, 2].min()), float(points[:, 2].max())
+    rms = float(np.sqrt(np.mean((np.linalg.norm(xy - [cx, cy], axis=1) - r) ** 2)))
+    return Obstacle(
+        "", "cylinder", (float(cx), float(cy), (zlo + zhi) / 2.0),
+        radius=float(r), height=float(zhi - zlo), rms_m=rms,
+    )
+
+
+def choose_fit(points: np.ndarray, mode: str = "auto") -> Obstacle:
+    if mode == "box":
+        return fit_box(points)
+    if mode == "cylinder":
+        return fit_cylinder(points)
+    cyl = fit_cylinder(points)
+    box = fit_box(points)
+    extent_xy = max(box.size[0], box.size[1])
+    # a cylinder wins when a circle explains the footprint about as well as a
+    # box does (radius residual small) and the footprint is roughly round
+    if (
+        cyl.radius > 0
+        and cyl.rms_m < 0.12 * max(cyl.radius, 1e-6)
+        and extent_xy < 2.6 * cyl.radius
+    ):
+        return cyl
+    return box
+
+
+def _snap_to_support(ob: Obstacle, planes: Sequence[Dict[str, Any]],
+                     reach_m: float = 0.05) -> None:
+    """Grow a box down to the support surface it stands on.
+
+    Removing the support plane also deletes the bottom few centimetres of every
+    object standing on it, so the fitted box would float above the table by a
+    voxel or two. Snapping the floor of the box to the surface makes the
+    collision object touch it, which is what the planner needs.
+    """
+    if ob.kind != "box":
+        return
+    bottom = ob.centre[2] - ob.size[2] / 2.0
+    for p in planes:
+        z = float(p["height_m"])
+        if 0.0 <= bottom - z <= reach_m:
+            top = ob.centre[2] + ob.size[2] / 2.0
+            ob.centre = (ob.centre[0], ob.centre[1], (z + top) / 2.0)
+            ob.size = (ob.size[0], ob.size[1], top - z)
+            return
+
+
+def split_boxes(
+    points: np.ndarray,
+    *,
+    max_extent: float = 0.30,
+    max_boxes: int = 24,
+    min_points: int = MIN_CLUSTER_VOXELS,
+) -> List[Obstacle]:
+    """Decompose one cluster into axis-aligned boxes no larger than max_extent.
+
+    A single AABB around a connected scene (box side + table edge + wall) is
+    metres wide and swallows the grasp target, which is worse than useless for
+    the planner. Splitting at the median along the longest axis until every box
+    is below ``max_extent`` keeps the boxes hugging the observed surface. It
+    over-covers concave shapes — an octomap would not — but it is bounded,
+    cheap and safe.
+    """
+    points = np.asarray(points, dtype=np.float64)
+    out: List[Tuple[np.ndarray, Obstacle]] = []
+    stack = [points]
+    while stack:
+        pts = stack.pop()
+        if len(pts) < min_points:
+            continue
+        ob = fit_box(pts)
+        if max(ob.size) <= max_extent or len(out) + len(stack) + 1 >= max_boxes:
+            out.append((pts, ob))
+            continue
+        axis = int(np.argmax(ob.size))
+        cut = float(np.median(pts[:, axis]))
+        lo = pts[pts[:, axis] <= cut]
+        hi = pts[pts[:, axis] > cut]
+        if len(lo) < min_points or len(hi) < min_points:
+            out.append((pts, ob))
+            continue
+        stack.extend((lo, hi))
+    for pts, ob in out:
+        ob.n_points = int(len(pts))
+    return [ob for _, ob in out]
+
+
+def obstacle_id(centre: Sequence[float]) -> str:
+    """Stable id from a 5 cm quantised centroid, so TTL updates keep identity."""
+    q = [int(round(c / 0.05)) for c in centre]
+    return f"obs_{q[0]}_{q[1]}_{q[2]}"
+
+
+# ------------------------------------------------------------------ filters
+def workspace_mask(points: np.ndarray, workspace: Dict[str, Tuple[float, float]]) -> np.ndarray:
+    m = np.ones(len(points), dtype=bool)
+    for i, axis in enumerate("xyz"):
+        lo, hi = workspace[axis]
+        m &= (points[:, i] >= lo) & (points[:, i] <= hi)
+    return m
+
+
+def voxel_downsample(points: np.ndarray, voxel: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Return (voxel centres, integer voxel coordinates) — numpy/CPU path."""
+    idx = np.floor(points / voxel).astype(np.int64)
+    uniq, inv = np.unique(idx, axis=0, return_inverse=True)
+    counts = np.bincount(inv.ravel(), minlength=len(uniq))
+    sums = np.zeros((len(uniq), 3), dtype=np.float64)
+    np.add.at(sums, inv.ravel(), points)
+    return sums / counts[:, None], uniq
+
+
+def cluster_voxels(vox: np.ndarray, min_voxels: int) -> np.ndarray:
+    """26-connected components over occupied voxels; labels start at 1, 0 = noise."""
+    labels = np.zeros(len(vox), dtype=np.int32)
+    grid = {tuple(v): i for i, v in enumerate(vox)}
+    nxt = 0
+    neigh = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)
+             if (dx, dy, dz) != (0, 0, 0)]
+    for i in range(len(vox)):
+        if labels[i]:
+            continue
+        nxt += 1
+        stack = [i]
+        labels[i] = nxt
+        size = 0
+        members = [i]
+        while stack:
+            cur = stack.pop()
+            size += 1
+            base = vox[cur]
+            for d in neigh:
+                k = grid.get((base[0] + d[0], base[1] + d[1], base[2] + d[2]))
+                if k is not None and not labels[k]:
+                    labels[k] = nxt
+                    stack.append(k)
+                    members.append(k)
+        if size < min_voxels:
+            for idx in members:
+                labels[idx] = 0
+            nxt -= 1
+    return labels
+
+
+def find_support_planes(
+    points: np.ndarray,
+    *,
+    tol: float = SUPPORT_PLANE_TOL_M,
+    max_planes: int = 3,
+    min_frac: float = 0.08,
+    min_extent_m: float = 0.20,
+    max_horizontal_deg: float = 12.0,
+    bin_m: float = 0.03,
+) -> Tuple[np.ndarray, List[Dict[str, Any]], np.ndarray]:
+    """Find near-horizontal support surfaces (floor / table / box lid).
+
+    Horizontal candidates are found by a 1-D height histogram rather than by
+    RANSAC: a support surface covers a lot of Z-bins' worth of nothing, so a
+    random 3-point sample only lands inside a 12 %-inlier plane once in ~600
+    tries. The histogram finds it deterministically in one pass; the plane is
+    then least-squares refined and re-thresholded over the full cloud.
+
+    Returns (remaining points, plane descriptions, keep-mask over the input).
+    Each removed plane still has to be published as an obstacle — the planner
+    must know about the table even though it is not something to grasp.
+    """
+    points = np.asarray(points, dtype=np.float64)
+    keep = np.ones(len(points), dtype=bool)
+    planes: List[Dict[str, Any]] = []
+    floor_cos = math.cos(math.radians(max_horizontal_deg))
+
+    for _ in range(max_planes):
+        live = np.flatnonzero(keep)
+        if len(live) < 500:
+            break
+        pts = points[live]
+        z = pts[:, 2]
+        lo, hi = float(z.min()), float(z.max())
+        if hi - lo < bin_m * 2:
+            break
+        edges = np.arange(lo, hi + bin_m, bin_m)
+        counts, edges = np.histogram(z, bins=edges)
+        found = False
+        for i in np.argsort(counts)[::-1]:
+            if counts[i] < min_frac * len(pts):
+                break
+            in_bin = (z >= edges[i]) & (z < edges[i + 1])
+            if not in_bin.any():
+                continue
+            # the bin median, not the bin centre: data piled up at the array
+            # minimum (a surface at z=0) sits on the first edge, not mid-bin
+            centre_z = float(np.median(z[in_bin]))
+            if _try_plane(pts, live, keep, centre_z, tol, floor_cos,
+                          min_frac, min_extent_m, planes):
+                found = True
+                break
+        if not found:
+            break
+
+    return points[keep], planes, keep
+
+
+def _try_plane(pts, live, keep, centre_z, tol, floor_cos,
+               min_frac, min_extent_m, planes) -> bool:
+    """Refine one histogram candidate into a plane; append it if it holds up."""
+    z = pts[:, 2]
+    slab = np.abs(z - centre_z) < tol
+    if slab.sum() < 20:
+        return False
+    sub = pts[slab]
+    mu = sub.mean(0)
+    _, _, Vt = np.linalg.svd(sub - mu, full_matrices=False)
+    n = Vt[2] / np.linalg.norm(Vt[2])
+    if n[2] < 0:
+        n = -n
+    if n[2] < floor_cos:
+        return False
+    d = -float(n @ mu)
+    inl = np.abs(pts @ n + d) < tol
+    frac = float(inl.mean())
+    if frac < min_frac:
+        return False
+    in_plane = pts[inl]
+    lo_xy = in_plane[:, :2].min(0)
+    hi_xy = in_plane[:, :2].max(0)
+    if float(np.hypot(*(hi_xy - lo_xy))) < min_extent_m:
+        return False
+    planes.append({
+        "height_m": float(mu[2]),
+        "normal": [round(float(v), 4) for v in n],
+        "inlier_fraction": round(frac, 3),
+        "extent_xy": [[round(float(a), 3) for a in lo_xy],
+                      [round(float(b), 3) for b in hi_xy]],
+        "n_points": int(inl.sum()),
+        "rms_mm": round(float(np.sqrt(np.mean(((in_plane - mu) @ n) ** 2))) * 1000.0, 1),
+    })
+    keep[live[inl]] = False
+    return True
+
+
+# ------------------------------------------------------------------ run input
+@dataclass
+class RunData:
+    run_dir: Path
+    depth: np.ndarray
+    params: Dict[str, Any]
+    K: np.ndarray
+    T_body_cam: np.ndarray
+
+
+def load_run(run_dir: Path, hand_eye: Optional[Path] = None) -> RunData:
+    run_dir = Path(run_dir)
+    depth = np.load(run_dir / "depth.npy").astype(np.float64)
+    params = json.loads((run_dir / "params.json").read_text())
+    K = calib_mod.get_rectified_K(params)
+    return RunData(run_dir, depth, params, K, load_T_body_cam(hand_eye))
+
+
+def backproject_body(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray) -> np.ndarray:
+    """Depth map -> points in openarm_body_link0 (numpy, CPU)."""
+    h, w = depth.shape
+    u, v = np.meshgrid(np.arange(w), np.arange(h))
+    Z = depth.reshape(-1)
+    ok = Z > 0
+    X = (u.reshape(-1)[ok] - K[0, 2]) * Z[ok] / K[0, 0]
+    Y = (v.reshape(-1)[ok] - K[1, 2]) * Z[ok] / K[1, 1]
+    P = np.stack([X, Y, Z[ok]], -1)
+    return P @ T_body_cam[:3, :3].T + T_body_cam[:3, 3]
+
+
+def backproject_body_torch(depth, K, T_body_cam, device="cuda"):
+    """Same as backproject_body on the GPU. Returns (points, keep_mask)."""
+    import torch
+
+    h, w = depth.shape
+    dev = torch.device(device)
+    Z = torch.as_tensor(depth, dtype=torch.float32, device=dev).reshape(-1)
+    ok = Z > 0
+    u = torch.arange(w, dtype=torch.float32, device=dev).repeat(h)
+    v = torch.arange(h, dtype=torch.float32, device=dev).repeat_interleave(w)
+    X = (u[ok] - float(K[0, 2])) * Z[ok] / float(K[0, 0])
+    Y = (v[ok] - float(K[1, 2])) * Z[ok] / float(K[1, 1])
+    P = torch.stack([X, Y, Z[ok]], 1)
+    R = torch.as_tensor(T_body_cam[:3, :3], dtype=torch.float32, device=dev)
+    t = torch.as_tensor(T_body_cam[:3, 3], dtype=torch.float32, device=dev)
+    return (P @ R.T + t).cpu().numpy(), ok.cpu().numpy()
+
+
+def voxel_downsample_torch(points, voxel):
+    import torch
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    p = torch.as_tensor(points, dtype=torch.float32, device=dev)
+    idx = torch.floor(p / voxel).to(torch.int64)
+    uniq, inv, counts = torch.unique(idx, dim=0, return_inverse=True, return_counts=True)
+    sums = torch.zeros((len(uniq), 3), dtype=torch.float32, device=dev)
+    sums.index_add_(0, inv, p)
+    return (sums / counts[:, None]).cpu().numpy(), uniq.cpu().numpy()
+
+
+# ------------------------------------------------------------------ pipeline
+@dataclass
+class Result:
+    obstacles: List[Obstacle]
+    timings_ms: Dict[str, float]
+    stats: Dict[str, Any]
+    points_body: Optional[np.ndarray] = None
+    self_points: Optional[np.ndarray] = None
+    keep_mask: Optional[np.ndarray] = None
+    plane: Optional[Dict[str, Any]] = None
+    planes: Optional[List[Dict[str, Any]]] = None
+
+
+def process(
+    run: RunData,
+    *,
+    joints: Optional[Dict[str, float]] = None,
+    workspace: Optional[Dict[str, Tuple[float, float]]] = None,
+    voxel: float = VOXEL_M,
+    min_cluster_voxels: int = MIN_CLUSTER_VOXELS,
+    fit: str = "auto",
+    max_box_extent: float = 0.30,
+    max_boxes: int = 24,
+    self_filter: bool = True,
+    support_plane: str = "auto",
+    device: str = "auto",
+    robot: Optional[RobotModel] = None,
+) -> Result:
+    """One frame -> collision objects, with per-stage timings."""
+    t: Dict[str, float] = {}
+
+    def tick(name: str, t0: float) -> float:
+        t[name] = (time.perf_counter() - t0) * 1000.0
+        return time.perf_counter()
+
+    ws = workspace or WORKSPACE
+    use_torch = device != "cpu"
+    if use_torch:
+        try:
+            import torch
+
+            use_torch = torch.cuda.is_available()
+        except Exception:          # noqa: BLE001 - torch missing/broken -> CPU
+            use_torch = False
+
+    t0 = time.perf_counter()
+    if use_torch:
+        pts, _ = backproject_body_torch(run.depth, run.K, run.T_body_cam, "cuda")
+    else:
+        pts = backproject_body(run.depth, run.K, run.T_body_cam)
+    t0 = tick("backproject", t0)
+
+    m = workspace_mask(pts, ws)
+    pts = pts[m]
+    t0 = tick("workspace", t0)
+
+    # Voxelise first: every later stage is O(voxels), not O(pixels). At a 2 cm
+    # voxel the centres are still finer than the 5 cm link radius + 2 cm margin
+    # used by the self-filter, so nothing leaks through the arms.
+    if len(pts):
+        if use_torch:
+            centres, vox = voxel_downsample_torch(pts, voxel)
+        else:
+            centres, vox = voxel_downsample(pts, voxel)
+    else:
+        centres, vox = np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64)
+    t0 = tick("voxel", t0)
+
+    if self_filter and len(centres):
+        model = robot or RobotModel()
+        own = model.self_mask(centres, joints)
+        self_pts = centres[own]
+        centres = centres[~own]
+        vox = vox[~own]
+    else:
+        self_pts = np.zeros((0, 3))
+    t0 = tick("self_filter", t0)
+
+    planes: List[Dict[str, Any]] = []
+    if support_plane != "off" and len(centres):
+        centres, planes, keep = find_support_planes(centres)
+        vox = vox[keep]
+    t0 = tick("support_plane", t0)
+
+    if len(centres) == 0:
+        return Result([], t, {"points_in_workspace": int(len(pts)), "voxels": int(len(vox))},
+                      centres, self_pts, None, planes[0] if planes else None, planes)
+
+    labels = cluster_voxels(vox, min_cluster_voxels)
+    t0 = tick("cluster", t0)
+
+    obstacles: List[Obstacle] = []
+    # The support surfaces are still obstacles: publish each as a thin slab
+    # clipped to the workspace so the planner cannot plan through the table.
+    for i, p in enumerate(planes):
+        (x0, y0), (x1, y1) = p["extent_xy"]
+        x0, x1 = max(x0, ws["x"][0]), min(x1, ws["x"][1])
+        y0, y1 = max(y0, ws["y"][0]), min(y1, ws["y"][1])
+        if x1 <= x0 or y1 <= y0:
+            continue
+        obstacles.append(Obstacle(
+            object_id=f"support_{i}",
+            kind="box",
+            centre=(float((x0 + x1) / 2), float((y0 + y1) / 2), float(p["height_m"])),
+            size=(float(x1 - x0), float(y1 - y0), SUPPORT_PLANE_TOL_M * 2),
+            n_points=int(p.get("n_points", 0)),
+        ))
+    # points of each occupied voxel are represented by its centre; that is all
+    # the fit needs at 2 cm resolution and keeps the cost flat.
+    for lab in sorted(set(labels.tolist()) - {0}):
+        sel = labels == lab
+        cluster = centres[sel]
+        if len(cluster) < min_cluster_voxels:
+            continue
+        if fit == "box" or (fit == "auto" and max(cluster.max(0) - cluster.min(0)) > max_box_extent):
+            parts = split_boxes(cluster, max_extent=max_box_extent, max_boxes=max_boxes)
+        else:
+            parts = [choose_fit(cluster, fit)]
+        for i, ob in enumerate(parts):
+            _snap_to_support(ob, planes)
+            if len(parts) == 1:
+                ob.n_points = int(sel.sum())
+                ob.n_voxels = int(sel.sum())
+            else:
+                ob.n_voxels = ob.n_points
+            ob.object_id = (
+                obstacle_id(ob.centre) if len(parts) == 1
+                else f"{obstacle_id(ob.centre)}_{i}"
+            )
+            obstacles.append(ob)
+    obstacles.sort(key=lambda o: -o.n_voxels)
+    t0 = tick("fit", t0)
+
+    stats = {
+        "points_in_workspace": int(len(pts)),
+        "voxels_after_filters": int(len(vox)),
+        "robot_voxels_removed": int(len(self_pts)),
+        "clusters": len(obstacles),
+        "device": "cuda" if use_torch else "cpu",
+    }
+    return Result(obstacles, t, stats, centres, self_pts, None,
+                  planes[0] if planes else None, planes)
+
+
+# ------------------------------------------------------------------ MoveIt
+def to_collision_object(ob: Obstacle, *, operation: int = 0):
+    """Build a moveit_msgs/CollisionObject. Import is lazy (needs ROS 2)."""
+    from geometry_msgs.msg import Pose
+    from moveit_msgs.msg import CollisionObject
+    from shape_msgs.msg import SolidPrimitive
+
+    msg = CollisionObject()
+    msg.header.frame_id = "openarm_body_link0"
+    msg.id = ob.object_id
+    msg.operation = operation
+
+    pose = Pose()
+    pose.orientation.w = 1.0
+    pose.position.x, pose.position.y, pose.position.z = [float(v) for v in ob.centre]
+
+    primitive = SolidPrimitive()
+    if ob.kind == "box":
+        primitive.type = SolidPrimitive.BOX
+        primitive.dimensions = [max(float(v), 1e-3) for v in ob.size]
+    else:
+        primitive.type = SolidPrimitive.CYLINDER
+        primitive.dimensions = [max(float(ob.height), 1e-3), max(float(ob.radius), 1e-3)]
+    msg.primitives = [primitive]
+    msg.primitive_poses = [pose]
+    return msg
+
+
+class ObstaclePublisher:
+    """Publish collision objects and expire the ones that are no longer seen."""
+
+    def __init__(self, node, topic: str = "/collision_object", ttl: float = 2.0) -> None:
+        from moveit_msgs.msg import CollisionObject
+
+        self._add = CollisionObject.ADD
+        self._remove = CollisionObject.REMOVE
+        self._pub = node.create_publisher(CollisionObject, topic, 10)
+        self.ttl = float(ttl)
+        self.seen: Dict[str, float] = {}
+
+    def update(self, obstacles: Iterable[Obstacle], now: Optional[float] = None) -> Dict[str, int]:
+        now = time.monotonic() if now is None else now
+        added = 0
+        for ob in obstacles:
+            self._pub.publish(to_collision_object(ob, operation=self._add))
+            self.seen[ob.object_id] = now
+            added += 1
+        removed = 0
+        for oid, stamp in list(self.seen.items()):
+            if now - stamp > self.ttl:
+                msg = to_collision_object(
+                    Obstacle(oid, "box", (0.0, 0.0, 0.0)), operation=self._remove
+                )
+                self._pub.publish(msg)
+                del self.seen[oid]
+                removed += 1
+        return {"added": added, "removed": removed, "tracked": len(self.seen)}
+
+
+# ------------------------------------------------------------------ visuals
+def render_review(
+    run: RunData,
+    result: Result,
+    out_png: Path,
+    *,
+    joints: Optional[Dict[str, float]] = None,
+) -> Path:
+    """2x2 review sheet: depth + kept/robot masks, and two orthographic views."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    depth = run.depth
+    h, w = depth.shape
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8))
+
+    ax = axes[0, 0]
+    im = ax.imshow(np.where(depth > 0, depth, np.nan), cmap="turbo", vmin=0.2, vmax=2.0)
+    ax.set_title(f"{run.run_dir.name}: depth (m)")
+    fig.colorbar(im, ax=ax, fraction=0.04)
+    ax.set_xticks([]), ax.set_yticks([])
+
+    ax = axes[0, 1]
+    ax.imshow(np.zeros((h, w, 3)), vmin=0, vmax=1)
+    kept = result.points_body if result.points_body is not None else np.zeros((0, 3))
+    selfp = result.self_points if result.self_points is not None else np.zeros((0, 3))
+    for pts, colour, label in ((selfp, (1, 0.2, 0.2), "robot (removed)"),
+                               (kept, (0.2, 1, 0.3), "obstacles (kept)")):
+        if len(pts):
+            uv = (pts - run.T_body_cam[:3, 3]) @ run.T_body_cam[:3, :3]
+            z = uv[:, 2]
+            ok = z > 0.05
+            u = (uv[ok, 0] * run.K[0, 0] / z[ok] + run.K[0, 2]).astype(int)
+            v = (uv[ok, 1] * run.K[1, 1] / z[ok] + run.K[1, 2]).astype(int)
+            inside = (u >= 0) & (u < w) & (v >= 0) & (v < h)
+            ax.scatter(u[inside], v[inside], s=1, c=[colour], label=label)
+    ax.set_xlim(0, w)
+    ax.set_ylim(h, 0)
+    ax.set_title("points by class")
+    ax.legend(loc="lower left", markerscale=6, fontsize=7)
+
+    for ax, (i, j, name) in zip(axes[1], ((0, 1, "X (fwd) / Y (left)"),
+                                          (0, 2, "X (fwd) / Z (up)"))):
+        if len(kept):
+            ax.scatter(kept[:, i], kept[:, j], s=1, c="0.6", label="kept")
+        if len(selfp):
+            ax.scatter(selfp[:, i], selfp[:, j], s=1, c="tab:red", label="robot")
+        for ob in result.obstacles:
+            c = ob.centre
+            if ob.kind == "box":
+                x0 = c[i] - ob.size[i] / 2
+                y0 = c[j] - ob.size[j] / 2
+                ax.add_patch(plt.Rectangle((x0, y0), ob.size[i], ob.size[j],
+                                           fill=False, ec="tab:blue", lw=1.2))
+            else:
+                ax.add_patch(plt.Rectangle((c[i] - ob.radius, c[j] - ob.radius),
+                                           2 * ob.radius, 2 * ob.radius,
+                                           fill=False, ec="tab:blue", lw=1.2))
+            ax.text(c[i], c[j], ob.object_id.replace("obs_", ""), fontsize=6,
+                    color="tab:blue")
+        ax.set_xlabel(name.split(" / ")[0])
+        ax.set_ylabel(name.split(" / ")[1])
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=7)
+    axes[1, 0].set_title(f"{len(result.obstacles)} collision objects (top view)")
+    axes[1, 1].set_title("side view")
+
+    fig.tight_layout()
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=110)
+    plt.close(fig)
+    return out_png
+
+
+# ------------------------------------------------------------------ CLI
+def _parse_kv(s: Optional[str]) -> Optional[Dict[str, float]]:
+    if not s:
+        return None
+    return {k: float(v) for k, v in json.loads(s).items()}
+
+
+def _load_joints(args) -> Optional[Dict[str, float]]:
+    if args.joints_file:
+        data = json.loads(Path(args.joints_file).read_text())
+        if isinstance(data, dict) and "position" in data and "name" in data:
+            return dict(zip(data["name"], data["position"]))
+        return {k: float(v) for k, v in data.items()}
+    return _parse_kv(args.joints)
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--run-dir", type=Path, help="recorded run with depth.npy + params.json")
+    p.add_argument("--watch-dir", type=Path, help="root of grasp runs; use the newest each tick")
+    p.add_argument("--out-dir", type=Path, default=Path("/tmp/obstacles"))
+    p.add_argument("--hand-eye", type=Path, default=None)
+    p.add_argument("--joints", type=str, default=None, help='JSON dict, e.g. \'{"openarm_left_joint1": 0.2}\'')
+    p.add_argument("--joints-file", type=Path, default=None, help="JSON dict or /joint_states message dump")
+    p.add_argument("--voxel", type=float, default=VOXEL_M)
+    p.add_argument("--min-cluster-voxels", type=int, default=MIN_CLUSTER_VOXELS)
+    p.add_argument("--fit", choices=("auto", "box", "cylinder"), default="auto")
+    p.add_argument("--max-box-extent", type=float, default=0.30,
+                   help="split bigger clusters into boxes no larger than this [m]")
+    p.add_argument("--max-boxes", type=int, default=24)
+    p.add_argument("--support-plane", choices=("auto", "off"), default="auto")
+    p.add_argument("--no-self-filter", action="store_true")
+    p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    p.add_argument("--viz", action="store_true")
+    p.add_argument("--write-json", action="store_true")
+    p.add_argument("--publish", action="store_true", help="publish to /collision_object (needs move_group)")
+    p.add_argument("--ttl", type=float, default=2.0)
+    p.add_argument("--hz", type=float, default=2.0)
+    p.add_argument("--ticks", type=int, default=1)
+    p.add_argument("--repeat", type=int, default=1, help="median timing over N runs")
+    return p.parse_args(argv)
+
+
+def _newest_run(root: Path) -> Optional[Path]:
+    runs = [d for d in root.iterdir() if (d / "depth.npy").is_file()]
+    return max(runs, key=lambda d: d.stat().st_mtime) if runs else None
+
+
+def main(argv=None) -> int:
+    args = parse_args(argv)
+    joints = _load_joints(args)
+
+    node = publisher = None
+    if args.publish:
+        import rclpy
+
+        rclpy.init()
+        node = rclpy.create_node("openarm_obstacles")
+        publisher = ObstaclePublisher(node, ttl=args.ttl)
+
+    try:
+        for tick in range(args.ticks):
+            run_dir = args.run_dir
+            if args.watch_dir:
+                run_dir = _newest_run(args.watch_dir)
+                if run_dir is None:
+                    print(f"no run directories under {args.watch_dir}")
+                    return 1
+            if run_dir is None:
+                print("need --run-dir or --watch-dir")
+                return 2
+
+            run = load_run(run_dir, args.hand_eye)
+            best: Optional[Result] = None
+            for _ in range(max(1, args.repeat)):
+                res = process(
+                    run, joints=joints, voxel=args.voxel,
+                    min_cluster_voxels=args.min_cluster_voxels, fit=args.fit,
+                    max_box_extent=args.max_box_extent, max_boxes=args.max_boxes,
+                    self_filter=not args.no_self_filter,
+                    support_plane=args.support_plane, device=args.device,
+                )
+                best = res if best is None else _merge_timings(best, res)
+            res = best
+
+            print(f"[{run.run_dir.name}] {len(res.obstacles)} objects  "
+                  + "  ".join(f"{k}={v:.1f}ms" for k, v in res.timings_ms.items()))
+            for ob in res.obstacles:
+                d = ob.to_dict()
+                print(f"  {d['id']:<18} {d['kind']:<8} centre={d['centre']} "
+                      f"{'size=' + str(d['size']) if d['kind'] == 'box' else 'r=' + str(d['radius']) + ' h=' + str(d['height'])}"
+                      f"  voxels={d['n_voxels']}")
+            if res.plane:
+                print(f"  support plane z={res.plane['height_m']:.3f} m "
+                      f"(inliers {res.plane['inlier_fraction']:.0%})")
+
+            if args.write_json:
+                out = Path(args.out_dir) / f"{run.run_dir.name}_obstacles.json"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(json.dumps({
+                    "run_dir": str(run.run_dir),
+                    "frame": "openarm_body_link0",
+                    "timings_ms": {k: round(v, 2) for k, v in res.timings_ms.items()},
+                    "stats": res.stats,
+                    "support_planes": res.planes or [],
+                    "obstacles": [o.to_dict() for o in res.obstacles],
+                }, indent=2))
+                print(f"  wrote {out}")
+
+            if args.viz:
+                png = render_review(run, res, Path(args.out_dir) / f"{run.run_dir.name}_obstacles.png",
+                                    joints=joints)
+                print(f"  wrote {png}")
+
+            if publisher is not None:
+                counts = publisher.update(res.obstacles)
+                print(f"  published added={counts['added']} removed={counts['removed']} "
+                      f"tracked={counts['tracked']}")
+                rclpy.spin_once(node, timeout_sec=0.0)
+
+            if args.ticks > 1:
+                time.sleep(max(0.0, 1.0 / max(args.hz, 1e-3)))
+    finally:
+        if node is not None:
+            node.destroy_node()
+            rclpy.shutdown()
+    return 0
+
+
+def _merge_timings(a: Result, b: Result) -> Result:
+    """Keep the minimum per stage across repeats (best-case timing)."""
+    merged = dict(a.timings_ms)
+    for k, v in b.timings_ms.items():
+        merged[k] = min(merged.get(k, v), v)
+    a.timings_ms = merged
+    return a
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
