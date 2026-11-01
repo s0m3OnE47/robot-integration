@@ -34,7 +34,7 @@ child_frame: left_camera
 # Face forward = (0.6957, 0, -0.7184), i.e. 45.92 deg down.
 # The bearing is glued to the head; its other end rests on the neck (~45.91 deg).
 assembly_xyz: [-0.010709, -0.090, 0.752728]
-assembly_rpy: [-1.5707963, 0.769341, 3.1415927]
+assembly_rpy: [-1.5707963, 0.747001, 3.1415927]
 
 # camera_mount -> left_camera (OpenCV optical), metres / radians.
 optical_xyz: [-0.113, 0.069, -0.130]
@@ -48,5 +48,8 @@ right_from_left_rpy: [-0.00312499, 0.00767966, 0.00156633]
 
 # Table drop (place) pose of hand_tcp in openarm_body_link0.
 place:
-  xyz: [0.35, 0.0, 0.20]
+  # Was [0.35, 0, 0.20]; IK from the URDF puts that 12.7 mm beyond reach
+  # (position-only and full pose). Brought in to 0.33 so a place step can
+  # actually be planned.
+  xyz: [0.33, 0.0, 0.20]
   rpy: [3.14159, 0.0, 0.0]
