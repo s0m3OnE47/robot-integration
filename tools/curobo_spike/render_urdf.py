@@ -25,6 +25,8 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "robot"
 BASE = "openarm_body_link0"
@@ -70,11 +72,26 @@ def chain_joint_names(root: ET.Element) -> list[str]:
     return list(reversed(names))
 
 
-def prune(xml: str) -> str:
+def prune(xml: str, finger_open_m: float = 0.02) -> str:
+    """Keep the left arm chain plus the gripper fingers, welded open.
+
+    The fingers are not ancestors of ``hand_tcp``, so a pure chain walk drops
+    them -- and then the collision model is a gripper with no fingers, which
+    will happily put its TCP inside a 46 mm-thick box because nothing is there
+    to collide. They are kept as **fixed** joints at ``finger_open_m`` so the
+    end effector that reaches the target has the right shape.
+    """
     root = ET.fromstring(xml)
     keep_joints = set(chain_joint_names(root))
 
-    keep_links = {BASE, TIP}
+    hand = "openarm_left_hand"
+    finger_joints = [
+        j for j in root.findall("joint")
+        if j.find("parent") is not None and j.find("parent").get("link") == hand
+    ]
+    keep_joints |= {j.get("name") for j in finger_joints}
+
+    keep_links = {BASE, TIP, hand}
     for j in root.findall("joint"):
         if j.get("name") in keep_joints:
             keep_links.add(j.find("child").get("link"))
@@ -83,6 +100,21 @@ def prune(xml: str) -> str:
     for j in list(root.findall("joint")):
         if j.get("name") not in keep_joints:
             root.remove(j)
+
+    # weld the fingers at the requested opening
+    for j in finger_joints:
+        axis = j.find("axis")
+        origin = j.find("origin")
+        if axis is not None and origin is not None:
+            a = np.asarray([float(v) for v in axis.get("xyz").split()], dtype=float)
+            o = np.asarray([float(v) for v in (origin.get("xyz") or "0 0 0").split()], dtype=float)
+            origin.set("xyz", " ".join(f"{v:.6f}" for v in (o + a * finger_open_m)))
+        for tag in ("axis", "limit", "mimic"):
+            el = j.find(tag)
+            if el is not None:
+                j.remove(el)
+        j.set("type", "fixed")
+
     for link in list(root.findall("link")):
         if link.get("name") not in keep_links:
             root.remove(link)
@@ -91,8 +123,8 @@ def prune(xml: str) -> str:
     for sc in list(root.findall("ros2_control")):
         root.remove(sc)
 
-    print(f"  kept {len(keep_links)} links, {len(keep_joints)} joints: "
-          f"{sorted(keep_joints)}")
+    print(f"  kept {len(keep_links)} links, {len(keep_joints)} joints "
+          f"({len(finger_joints)} fingers welded at {finger_open_m*1000:.0f} mm)")
     return ET.tostring(root, encoding="unicode")
 
 

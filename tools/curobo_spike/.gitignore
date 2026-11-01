@@ -1,0 +1,6 @@
+# Large / generated artifacts: reproducible from render_urdf.py + spike.py.
+.venv/
+vendor/
+robot/
+__pycache__/
+*.log

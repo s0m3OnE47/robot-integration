@@ -1,0 +1,297 @@
+{
+  "gpu": "NVIDIA GeForce RTX 3080",
+  "torch": "2.11.0+cu128",
+  "robot": "/home/aniket/Projects/Work/robot-integration/tools/curobo_spike/robot/openarm_left_arm.yml",
+  "obstacle_box": {
+    "min": [
+      0.24,
+      0.116,
+      0.0
+    ],
+    "max": [
+      0.373,
+      0.162,
+      0.208
+    ]
+  },
+  "cpu_backend": "not offered: cuRoboV2 kernels are CUDA/Warp only",
+  "ik": {
+    "rows": [
+      {
+        "case": "kdl_ok_0.30_0.20_0.20",
+        "no_obstacle": {
+          "target": [
+            0.3,
+            0.2,
+            0.2
+          ],
+          "with_obstacle": false,
+          "success": true,
+          "solve_ms": 1804.22,
+          "position_error_mm": 0.0,
+          "q_deg": [
+            13.4,
+            -3.7,
+            -19.8,
+            15.9,
+            18.1,
+            -8.9,
+            52.0
+          ],
+          "target_to_box_mm": 38.0
+        },
+        "with_obstacle": {
+          "target": [
+            0.3,
+            0.2,
+            0.2
+          ],
+          "with_obstacle": true,
+          "success": true,
+          "solve_ms": 3.64,
+          "position_error_mm": 0.0,
+          "q_deg": [
+            12.3,
+            -1.5,
+            -37.3,
+            15.9,
+            35.9,
+            -11.1,
+            50.9
+          ],
+          "target_to_box_mm": 38.0
+        }
+      },
+      {
+        "case": "kdl_fail_0.30_0.20_0.03",
+        "no_obstacle": {
+          "target": [
+            0.3,
+            0.2,
+            0.03
+          ],
+          "with_obstacle": false,
+          "success": false,
+          "solve_ms": 834.17
+        },
+        "with_obstacle": {
+          "target": [
+            0.3,
+            0.2,
+            0.03
+          ],
+          "with_obstacle": true,
+          "success": false,
+          "solve_ms": 28.79
+        }
+      },
+      {
+        "case": "kdl_fail_0.33_0.00_0.20",
+        "no_obstacle": {
+          "target": [
+            0.33,
+            0.0,
+            0.2
+          ],
+          "with_obstacle": false,
+          "success": false,
+          "solve_ms": 28.03
+        },
+        "with_obstacle": {
+          "target": [
+            0.33,
+            0.0,
+            0.2
+          ],
+          "with_obstacle": true,
+          "success": false,
+          "solve_ms": 24.81
+        }
+      },
+      {
+        "case": "inside_box_0.30_0.14_0.20",
+        "no_obstacle": {
+          "target": [
+            0.3,
+            0.14,
+            0.2
+          ],
+          "with_obstacle": false,
+          "success": true,
+          "solve_ms": 4.07,
+          "position_error_mm": 0.0,
+          "q_deg": [
+            12.5,
+            9.1,
+            -48.4,
+            20.0,
+            48.7,
+            -6.0,
+            51.0
+          ],
+          "target_to_box_mm": 0.0
+        },
+        "with_obstacle": {
+          "target": [
+            0.3,
+            0.14,
+            0.2
+          ],
+          "with_obstacle": true,
+          "success": false,
+          "solve_ms": 27.72
+        }
+      },
+      {
+        "case": "inside_box_0.3065_0.139_0.15",
+        "no_obstacle": {
+          "target": [
+            0.3065,
+            0.139,
+            0.15
+          ],
+          "with_obstacle": false,
+          "success": false,
+          "solve_ms": 15.44
+        },
+        "with_obstacle": {
+          "target": [
+            0.3065,
+            0.139,
+            0.15
+          ],
+          "with_obstacle": true,
+          "success": false,
+          "solve_ms": 22.7
+        }
+      }
+    ]
+  },
+  "benchmark": {
+    "n_poses": 100,
+    "fk_free": {
+      "mode": "FK targets, no obstacle",
+      "batch_ms": 760.0,
+      "per_pose_ms_batched": 7.6,
+      "single_pose_ms_median": 15.0,
+      "success_rate": 0.68,
+      "n_success": 68,
+      "n": 100,
+      "mean_position_error_mm": 0.205,
+      "max_position_error_mm": 4.99
+    },
+    "fk_boxed": {
+      "mode": "FK targets, with box",
+      "batch_ms": 730.0,
+      "per_pose_ms_batched": 7.3,
+      "single_pose_ms_median": 18.9,
+      "success_rate": 0.68,
+      "n_success": 68,
+      "n": 100,
+      "mean_position_error_mm": 0.205,
+      "max_position_error_mm": 4.99
+    },
+    "fk_noself": {
+      "mode": "FK targets, self-collision off",
+      "batch_ms": 649.5,
+      "per_pose_ms_batched": 6.495,
+      "single_pose_ms_median": 15.3,
+      "success_rate": 0.63,
+      "n_success": 63,
+      "n": 100,
+      "mean_position_error_mm": 0.0,
+      "max_position_error_mm": 0.029
+    },
+    "fk_128": {
+      "mode": "FK targets, 128 seeds",
+      "batch_ms": 1577.7,
+      "per_pose_ms_batched": 15.777,
+      "single_pose_ms_median": 19.1,
+      "success_rate": 0.69,
+      "n_success": 69,
+      "n": 100,
+      "mean_position_error_mm": 0.275,
+      "max_position_error_mm": 4.99
+    },
+    "n_targets_inside_box": 6,
+    "down_free": {
+      "mode": "straight-down, no obstacle",
+      "batch_ms": 171.1,
+      "per_pose_ms_batched": 1.711,
+      "single_pose_ms_median": 27.9,
+      "success_rate": 0.08,
+      "n_success": 8,
+      "n": 100,
+      "success_rate_outside_box": 0.074,
+      "mean_position_error_mm": 0.342,
+      "max_position_error_mm": 2.737
+    },
+    "down_boxed": {
+      "mode": "straight-down, with box",
+      "batch_ms": 186.6,
+      "per_pose_ms_batched": 1.866,
+      "single_pose_ms_median": 28.6,
+      "success_rate": 0.04,
+      "n_success": 4,
+      "n": 100,
+      "success_rate_outside_box": 0.043,
+      "mean_position_error_mm": 0.702,
+      "max_position_error_mm": 2.737
+    }
+  },
+  "planning": {
+    "start": [
+      0.25,
+      0.05,
+      0.17
+    ],
+    "goal": [
+      0.25,
+      0.25,
+      0.17
+    ],
+    "success": true,
+    "no_obstacle": {
+      "plan_ms": 1381.0,
+      "success": true,
+      "waypoints": 1000,
+      "duration_s": 50.0,
+      "min_tcp_to_box_mm": 0.0,
+      "tcp_y_range_mm": [
+        50.0,
+        250.0
+      ],
+      "tcp_z_range_mm": [
+        159.7,
+        170.0
+      ],
+      "tcp_end": [
+        0.25,
+        0.25,
+        0.17
+      ],
+      "tcp_end_error_mm": 0.0
+    },
+    "with_obstacle": {
+      "plan_ms": 96.0,
+      "success": true,
+      "waypoints": 1000,
+      "duration_s": 50.0,
+      "min_tcp_to_box_mm": 20.4,
+      "tcp_y_range_mm": [
+        50.0,
+        250.0
+      ],
+      "tcp_z_range_mm": [
+        170.0,
+        230.0
+      ],
+      "tcp_end": [
+        0.25,
+        0.25,
+        0.17
+      ],
+      "tcp_end_error_mm": 0.0
+    }
+  }
+}
