@@ -22,7 +22,10 @@
 # Its OpenCV frame is +Z = mount +Y (forward), +X = mount +Z (image right),
 # +Y = mount +X (image down), hence rpy = (0, -pi/2, -pi/2).
 
-placeholder: false
+# Set true 2026-11-01: head unbolted for joint calibration and re-fitted, so the
+# measured assembly/optical values are stale until Test 0b (table plane + lens
+# height) passes. --execute is gated on this flag.
+placeholder: true
 
 parent_frame: openarm_body_link0
 child_frame: left_camera
