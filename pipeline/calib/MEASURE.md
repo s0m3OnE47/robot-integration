@@ -1,7 +1,7 @@
 # How to measure the OpenArm camera mount (stereo)
 
 This guide tells you **what is the source**, **what is the destination**, and **exactly what numbers to put** in
-`~/Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml`
+`~/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml`
 (then sync into `hand_eye.yaml`).
 
 Your physical setup: **bimanual OpenArm v1**, **stereo** camera head **fixed between the shoulders** using the enclosure STLs:
@@ -157,7 +157,7 @@ Update only after a new stereo calibration.
 
 | File | Edit? | Contents |
 |------|-------|----------|
-| `openarm_description/config/camera/camera_mount.yaml` | **Yes** | `assembly_*`, left `optical_*`, `right_from_left_*`, `place` |
+| `openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml` | **Yes** | `assembly_*`, left `optical_*`, `right_from_left_*`, `place` |
 | `pipeline/calib/stereo_params.yaml` | Stereo calib only | Intrinsics, `T`/`R`, baseline |
 | `pipeline/calib/hand_eye.yaml` | Sync only | Composed `T_body → left_camera` |
 

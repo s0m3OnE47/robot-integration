@@ -2,7 +2,7 @@
 """Sync camera_mount.yaml → hand_eye.yaml (and optional openarm_description copy).
 
 Source of truth for the URDF is:
-  ~/Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml
+  ~/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml
 
 This script:
   1. Loads that YAML (or --mount path)
@@ -26,7 +26,7 @@ from pipeline.hand_eye import rpy_to_rotation, xyz_rpy_to_T
 _ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DESC_MOUNT = (
     Path.home()
-    / "Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml"
+    / "Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml"
 )
 DEFAULT_PIPE_MOUNT = _ROOT / "pipeline" / "calib" / "camera_mount.yaml"
 DEFAULT_HAND_EYE = _ROOT / "pipeline" / "calib" / "hand_eye.yaml"

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MOUNT = Path(__file__).resolve().parent / "calib" / "camera_mount.yaml"
 DESC_MOUNT = (
     Path.home()
-    / "Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml"
+    / "Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml"
 )
 
 

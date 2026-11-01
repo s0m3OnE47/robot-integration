@@ -46,7 +46,7 @@ with GraspPipeline(cgn_python="/path/to/cgn/bin/python") as pipe:
 ## OpenArm bimanual pick-and-place
 
 1. Measure the camera head mount (detailed guide: [`calib/MEASURE.md`](calib/MEASURE.md)) and edit
-   `~/Projects/Work/openarm_ros2/openarm_description/config/camera/camera_mount.yaml`
+   `~/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml`
    (`assembly_*`, `optical_*`, `place`), then:
 
 ```bash

@@ -63,7 +63,7 @@ done
 
 echo
 echo "Measure camera mount, then sync hand-eye:"
-echo "  edit $OPENARM_ROS2/openarm_description/config/camera/camera_mount.yaml"
+echo "  edit $OPENARM_ROS2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml"
 echo "  cd $REPO_ROOT && python3 -m pipeline.sync_camera_mount"
 echo "  (set placeholder: false before --execute)"
 echo
