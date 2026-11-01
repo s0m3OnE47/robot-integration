@@ -265,13 +265,20 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
                     f"{name} execute failed error_code={result.error_code.val}"
                 )
 
-        client.set_gripper(arm, grip["open"], grip["max_effort"])
+        def _grip(label: str, position: float) -> None:
+            result = client.set_gripper(arm, position, grip["max_effort"])
+            q = "?" if result.position is None else f"{result.position:.4f}"
+            print(f"  gripper {label}: cmd {position:.4f} m -> {result.outcome} (q={q} m)")
+            if not result:
+                raise RuntimeError(f"{label} gripper command failed: {result.detail}")
+
+        _grip("open (pre)", grip["open"])
         _run_traj("pregrasp")
         _run_traj("grasp")
-        client.set_gripper(arm, grip["closed"], grip["max_effort"])
+        _grip("close (grasp)", grip["closed"])
         _run_traj("lift")
         _run_traj("place")
-        client.set_gripper(arm, grip["open"], grip["max_effort"])
+        _grip("open (release)", grip["open"])
         print(f"Pick-and-place finished ({arm} arm).")
     finally:
         client.destroy_node()

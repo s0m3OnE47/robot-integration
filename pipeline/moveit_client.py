@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from builtin_interfaces.msg import Duration
-from control_msgs.action import GripperCommand
+from control_msgs.action import ParallelGripperCommand
 from geometry_msgs.msg import Pose, PoseStamped
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import (
@@ -19,6 +20,7 @@ from moveit_msgs.msg import (
 )
 from rclpy.action import ActionClient
 from rclpy.node import Node
+from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from trajectory_msgs.msg import JointTrajectory
 
@@ -66,6 +68,37 @@ def _duration(sec: float) -> Duration:
     return Duration(sec=s, nanosec=ns)
 
 
+@dataclass(frozen=True)
+class GripperResult:
+    """Outcome of one gripper command.
+
+    ``ok`` is True only when the controller said the fingers settled: either
+    they reached the commanded position (``reached_goal``) or they stopped
+    against something (``stalled``). A close on an object legitimately stalls,
+    so ``ok`` does not mean "grasped" -- read ``stalled`` and ``position`` for
+    that. Every other path (server missing, goal rejected, aborted without
+    settling, no result before the deadline) sets ``ok=False`` and says why in
+    ``detail``.
+
+    Note: ``max_effort`` is advisory on this hardware. The effort command
+    interface is written by the controller but the OpenArm v10 hardware plugin
+    passes torque 0.0 to the finger motor (v10_simple_hardware.cpp:436-438), so
+    no effort value limits grip force.
+    """
+
+    ok: bool
+    arm: str
+    command: float
+    position: Optional[float]
+    reached_goal: bool
+    stalled: bool
+    outcome: str
+    detail: str
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
 def T_to_pose(T: np.ndarray) -> Pose:
     from scipy.spatial.transform import Rotation
 
@@ -110,7 +143,7 @@ def trajectory_length(traj: JointTrajectory) -> float:
 
 
 class MoveItPickClient(Node):
-    """Plan and execute TCP poses via /move_action; gripper via GripperCommand."""
+    """Plan and execute TCP poses via /move_action; gripper via ParallelGripperCommand."""
 
     def __init__(
         self,
@@ -128,7 +161,7 @@ class MoveItPickClient(Node):
         self.acceleration_scale = float(acceleration_scale)
         self._move_client = ActionClient(self, MoveGroup, "move_action")
         self._gripper_clients: Dict[str, ActionClient] = {
-            side: ActionClient(self, GripperCommand, cfg["gripper_action"])
+            side: ActionClient(self, ParallelGripperCommand, cfg["gripper_action"])
             for side, cfg in ARM_GROUPS.items()
         }
 
@@ -241,29 +274,106 @@ class MoveItPickClient(Node):
         self,
         arm: str,
         position: float,
-        max_effort: float = 10.0,
+        max_effort: Optional[float] = None,
         *,
-        wait_sec: float = 1.5,
-    ) -> bool:
+        timeout_sec: float = 5.0,
+    ) -> GripperResult:
+        """Command one gripper and wait for the controller's result.
+
+        Uses ``control_msgs/action/ParallelGripperCommand``, which is what
+        ``parallel_gripper_action_controller/GripperActionController`` serves on
+        Lyrical -- a ``control_msgs/GripperCommand`` client never matches that
+        server, so the goal is silently undeliverable.
+
+        Returns a :class:`GripperResult`; it is falsy on every failure path. On
+        timeout the outstanding goal is cancelled so the fingers are not left
+        squeezing an object after the caller has given up.
+        """
         import rclpy
 
+        if arm not in ARM_GROUPS:
+            raise ValueError(f"arm must be left|right, got {arm}")
+        cfg = ARM_GROUPS[arm]
         client = self._gripper_clients[arm]
-        if not client.server_is_ready():
-            self.get_logger().warn(f"{arm} gripper not ready; skipping")
-            return False
-        goal = GripperCommand.Goal()
-        goal.command.position = float(position)
-        goal.command.max_effort = float(max_effort)
+        command = float(position)
+
+        def _fail(outcome: str, detail: str) -> GripperResult:
+            self.get_logger().error(detail)
+            return GripperResult(
+                ok=False,
+                arm=arm,
+                command=command,
+                position=None,
+                reached_goal=False,
+                stalled=False,
+                outcome=outcome,
+                detail=detail,
+            )
+
+        if not client.wait_for_server(timeout_sec=2.0):
+            return _fail(
+                "not_ready",
+                f"{arm} gripper action {cfg['gripper_action']} not available",
+            )
+
+        goal = ParallelGripperCommand.Goal()
+        goal.command = JointState()
+        goal.command.name = [cfg["gripper_joint"]]
+        goal.command.position = [command]
+        if max_effort is not None:
+            goal.command.effort = [float(max_effort)]
+
         send_future = client.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self, send_future)
+        rclpy.spin_until_future_complete(self, send_future, timeout_sec=timeout_sec)
+        if not send_future.done():
+            return _fail(
+                "timeout",
+                f"{arm} gripper {command:.4f} m: goal was not sent within {timeout_sec:.1f} s",
+            )
         goal_handle = send_future.result()
         if goal_handle is None or not goal_handle.accepted:
-            return False
+            return _fail("rejected", f"{arm} gripper {command:.4f} m: goal rejected")
+
         result_future = goal_handle.get_result_async()
-        deadline = time.monotonic() + wait_sec
+        deadline = time.monotonic() + timeout_sec
         while not result_future.done() and time.monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.05)
-        return True
+        if not result_future.done():
+            cancel_future = goal_handle.cancel_goal_async()
+            rclpy.spin_until_future_complete(self, cancel_future, timeout_sec=1.0)
+            return _fail(
+                "timeout",
+                f"{arm} gripper {command:.4f} m: no result after {timeout_sec:.1f} s "
+                "(goal cancelled)",
+            )
+
+        wrapped = result_future.result()
+        result = wrapped.result
+        positions = list(result.state.position) if result is not None else []
+        position_seen = float(positions[0]) if positions else None
+        reached = bool(result is not None and result.reached_goal)
+        stalled = bool(result is not None and result.stalled)
+        settled = reached or stalled
+        outcome = "reached" if reached else ("stalled" if stalled else "aborted")
+        detail = (
+            f"{arm} gripper -> {command:.4f} m: {outcome} "
+            f"(q={position_seen if position_seen is None else round(position_seen, 4)}, "
+            f"status={int(wrapped.status)})"
+        )
+        if settled:
+            self.get_logger().info(detail)
+        else:
+            self.get_logger().error(detail)
+        return GripperResult(
+            ok=settled,
+            arm=arm,
+            command=command,
+            position=position_seen,
+            reached_goal=reached,
+            stalled=stalled,
+            outcome=outcome,
+            detail=detail,
+        )
 
 
 def plan_arm_sequence(
