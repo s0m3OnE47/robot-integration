@@ -30,3 +30,7 @@ venv/
 *.so
 *.o
 *.pyc
+
+# vendored / generated dependencies (never commit these)
+tools/curobo_spike/vendor/
+tools/curobo_spike/.venv/
