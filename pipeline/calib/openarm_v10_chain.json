@@ -1,0 +1,1117 @@
+{
+ "source": "/home/aniket/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/urdf/openarm_v10.urdf.xacro",
+ "source_sha256": "db32983f0541e60bd99fa00b528c249262a9309b49b9d882ec7a36ef12dd4f96",
+ "generated_by": "scripts/gen_kinematics_chain.py",
+ "mappings": {
+  "bimanual": "true",
+  "ros2_control": "false"
+ },
+ "frame": "openarm_body_link0",
+ "joints": [
+  {
+   "name": "openarm_body_world_joint",
+   "parent": "world",
+   "child": "openarm_body_link0",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_left_openarm_body_link0_joint",
+   "parent": "openarm_body_link0",
+   "child": "openarm_left_link0",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.03,
+    0.697
+   ],
+   "rpy": [
+    -1.5708,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_left_joint1",
+   "parent": "openarm_left_link0",
+   "child": "openarm_left_link1",
+   "type": "revolute",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0625
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    -0.878
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -3.490659,
+   "upper": 1.3962629999999998
+  },
+  {
+   "name": "openarm_left_joint2",
+   "parent": "openarm_left_link1",
+   "child": "openarm_left_link2",
+   "type": "revolute",
+   "xyz": [
+    -0.0301,
+    0.0,
+    0.06
+   ],
+   "rpy": [
+    -1.57079632679,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -3.3161253267948965,
+   "upper": 0.17453267320510335
+  },
+  {
+   "name": "openarm_left_joint3",
+   "parent": "openarm_left_link2",
+   "child": "openarm_left_link3",
+   "type": "revolute",
+   "xyz": [
+    0.0301,
+    0.0,
+    0.06625
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_left_joint4",
+   "parent": "openarm_left_link3",
+   "child": "openarm_left_link4",
+   "type": "revolute",
+   "xyz": [
+    -0.0,
+    0.0315,
+    0.15375
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 2.443461
+  },
+  {
+   "name": "openarm_left_joint5",
+   "parent": "openarm_left_link4",
+   "child": "openarm_left_link5",
+   "type": "revolute",
+   "xyz": [
+    0.0,
+    -0.0315,
+    0.0955
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_left_joint6",
+   "parent": "openarm_left_link5",
+   "child": "openarm_left_link6",
+   "type": "revolute",
+   "xyz": [
+    0.0375,
+    0.0,
+    0.1205
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -0.785398,
+   "upper": 0.785398
+  },
+  {
+   "name": "openarm_left_joint7",
+   "parent": "openarm_left_link6",
+   "child": "openarm_left_link7",
+   "type": "revolute",
+   "xyz": [
+    -0.0375,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_right_openarm_body_link0_joint",
+   "parent": "openarm_body_link0",
+   "child": "openarm_right_link0",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    -0.03,
+    0.697
+   ],
+   "rpy": [
+    1.5708,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_right_joint1",
+   "parent": "openarm_right_link0",
+   "child": "openarm_right_link1",
+   "type": "revolute",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0625
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.878
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.396263,
+   "upper": 3.490659
+  },
+  {
+   "name": "openarm_right_joint2",
+   "parent": "openarm_right_link1",
+   "child": "openarm_right_link2",
+   "type": "revolute",
+   "xyz": [
+    -0.0301,
+    0.0,
+    0.06
+   ],
+   "rpy": [
+    1.57079632679,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    -1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -0.17453267320510335,
+   "upper": 3.3161253267948965
+  },
+  {
+   "name": "openarm_right_joint3",
+   "parent": "openarm_right_link2",
+   "child": "openarm_right_link3",
+   "type": "revolute",
+   "xyz": [
+    0.0301,
+    0.0,
+    0.06625
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_right_joint4",
+   "parent": "openarm_right_link3",
+   "child": "openarm_right_link4",
+   "type": "revolute",
+   "xyz": [
+    -0.0,
+    0.0315,
+    0.15375
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 2.443461
+  },
+  {
+   "name": "openarm_right_joint5",
+   "parent": "openarm_right_link4",
+   "child": "openarm_right_link5",
+   "type": "revolute",
+   "xyz": [
+    0.0,
+    -0.0315,
+    0.0955
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_right_joint6",
+   "parent": "openarm_right_link5",
+   "child": "openarm_right_link6",
+   "type": "revolute",
+   "xyz": [
+    0.0375,
+    0.0,
+    0.1205
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "lower": -0.785398,
+   "upper": 0.785398
+  },
+  {
+   "name": "openarm_right_joint7",
+   "parent": "openarm_right_link6",
+   "child": "openarm_right_link7",
+   "type": "revolute",
+   "xyz": [
+    -0.0375,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": -1.570796,
+   "upper": 1.570796
+  },
+  {
+   "name": "openarm_left_hand_joint",
+   "parent": "openarm_left_link7",
+   "child": "openarm_left_hand",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.1001
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_left_hand_tcp_joint",
+   "parent": "openarm_left_hand",
+   "child": "openarm_left_hand_tcp",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.09
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_left_finger_joint1",
+   "parent": "openarm_left_hand",
+   "child": "openarm_left_right_finger",
+   "type": "prismatic",
+   "xyz": [
+    0.0,
+    -0.005,
+    0.015
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.044
+  },
+  {
+   "name": "openarm_left_finger_joint2",
+   "parent": "openarm_left_hand",
+   "child": "openarm_left_left_finger",
+   "type": "prismatic",
+   "xyz": [
+    0.0,
+    0.005,
+    0.015
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.044
+  },
+  {
+   "name": "openarm_right_hand_joint",
+   "parent": "openarm_right_link7",
+   "child": "openarm_right_hand",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.1001
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_right_hand_tcp_joint",
+   "parent": "openarm_right_hand",
+   "child": "openarm_right_hand_tcp",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.09
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "openarm_right_finger_joint1",
+   "parent": "openarm_right_hand",
+   "child": "openarm_right_right_finger",
+   "type": "prismatic",
+   "xyz": [
+    0.0,
+    -0.005,
+    0.015
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    -1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.044
+  },
+  {
+   "name": "openarm_right_finger_joint2",
+   "parent": "openarm_right_hand",
+   "child": "openarm_right_left_finger",
+   "type": "prismatic",
+   "xyz": [
+    0.0,
+    0.005,
+    0.015
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "lower": 0.0,
+   "upper": 0.044
+  },
+  {
+   "name": "openarm_body_to_camera_mount",
+   "parent": "openarm_body_link0",
+   "child": "camera_mount",
+   "type": "fixed",
+   "xyz": [
+    -0.010709,
+    -0.09,
+    0.752728
+   ],
+   "rpy": [
+    -1.5707963,
+    0.590445,
+    3.1415927
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_head",
+   "parent": "camera_mount",
+   "child": "camera_head",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_faceplate",
+   "parent": "camera_mount",
+   "child": "camera_faceplate",
+   "type": "fixed",
+   "xyz": [
+    0.0,
+    0.015,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_neck_l",
+   "parent": "camera_mount",
+   "child": "neck_axel_l",
+   "type": "fixed",
+   "xyz": [
+    0.031642,
+    0.012132,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.801455
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_neck_r",
+   "parent": "camera_mount",
+   "child": "neck_axel_r",
+   "type": "fixed",
+   "xyz": [
+    0.031642,
+    0.012132,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    0.801455
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_stand",
+   "parent": "camera_mount",
+   "child": "camera_mount_stand",
+   "type": "fixed",
+   "xyz": [
+    0.013177,
+    -0.032779,
+    0.0
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    -0.370272
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "camera_mount_to_left_camera",
+   "parent": "camera_mount",
+   "child": "left_camera",
+   "type": "fixed",
+   "xyz": [
+    -0.113,
+    0.069,
+    -0.13
+   ],
+   "rpy": [
+    0.0,
+    -1.5707963,
+    -1.5707963
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  },
+  {
+   "name": "left_camera_to_right_camera",
+   "parent": "left_camera",
+   "child": "right_camera",
+   "type": "fixed",
+   "xyz": [
+    0.0791422,
+    0.00087432,
+    0.00146811
+   ],
+   "rpy": [
+    -0.00312499,
+    0.00767966,
+    0.00156633
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "lower": null,
+   "upper": null
+  }
+ ],
+ "arm_link_pairs": [
+  [
+   "openarm_left_link0",
+   "openarm_left_link1"
+  ],
+  [
+   "openarm_left_link1",
+   "openarm_left_link2"
+  ],
+  [
+   "openarm_left_link2",
+   "openarm_left_link3"
+  ],
+  [
+   "openarm_left_link3",
+   "openarm_left_link4"
+  ],
+  [
+   "openarm_left_link4",
+   "openarm_left_link5"
+  ],
+  [
+   "openarm_left_link5",
+   "openarm_left_link6"
+  ],
+  [
+   "openarm_left_link6",
+   "openarm_left_link7"
+  ],
+  [
+   "openarm_left_link7",
+   "openarm_left_hand"
+  ],
+  [
+   "openarm_left_hand",
+   "openarm_left_hand_tcp"
+  ],
+  [
+   "openarm_right_link0",
+   "openarm_right_link1"
+  ],
+  [
+   "openarm_right_link1",
+   "openarm_right_link2"
+  ],
+  [
+   "openarm_right_link2",
+   "openarm_right_link3"
+  ],
+  [
+   "openarm_right_link3",
+   "openarm_right_link4"
+  ],
+  [
+   "openarm_right_link4",
+   "openarm_right_link5"
+  ],
+  [
+   "openarm_right_link5",
+   "openarm_right_link6"
+  ],
+  [
+   "openarm_right_link6",
+   "openarm_right_link7"
+  ],
+  [
+   "openarm_right_link7",
+   "openarm_right_hand"
+  ],
+  [
+   "openarm_right_hand",
+   "openarm_right_hand_tcp"
+  ]
+ ],
+ "capsules": [
+  {
+   "a": "openarm_left_link0",
+   "b": "openarm_left_link1",
+   "radius": 0.066,
+   "mesh_half_extents_a": [
+    0.049,
+    0.061,
+    0.0312
+   ],
+   "mesh_half_extents_b": [
+    0.0475,
+    0.047,
+    0.0532
+   ]
+  },
+  {
+   "a": "openarm_left_link1",
+   "b": "openarm_left_link2",
+   "radius": 0.054,
+   "mesh_half_extents_a": [
+    0.0475,
+    0.047,
+    0.0532
+   ],
+   "mesh_half_extents_b": [
+    0.0416,
+    0.049,
+    0.0583
+   ]
+  },
+  {
+   "a": "openarm_left_link2",
+   "b": "openarm_left_link3",
+   "radius": 0.054,
+   "mesh_half_extents_a": [
+    0.0416,
+    0.049,
+    0.0583
+   ],
+   "mesh_half_extents_b": [
+    0.0387,
+    0.0325,
+    0.067
+   ]
+  },
+  {
+   "a": "openarm_left_link3",
+   "b": "openarm_left_link4",
+   "radius": 0.0441,
+   "mesh_half_extents_a": [
+    0.0387,
+    0.0325,
+    0.067
+   ],
+   "mesh_half_extents_b": [
+    0.0312,
+    0.0391,
+    0.0625
+   ]
+  },
+  {
+   "a": "openarm_left_link4",
+   "b": "openarm_left_link5",
+   "radius": 0.0441,
+   "mesh_half_extents_a": [
+    0.0312,
+    0.0391,
+    0.0625
+   ],
+   "mesh_half_extents_b": [
+    0.0328,
+    0.038,
+    0.036
+   ]
+  },
+  {
+   "a": "openarm_left_link5",
+   "b": "openarm_left_link6",
+   "radius": 0.043,
+   "mesh_half_extents_a": [
+    0.0328,
+    0.038,
+    0.036
+   ],
+   "mesh_half_extents_b": [
+    0.0375,
+    0.033,
+    0.0285
+   ]
+  },
+  {
+   "a": "openarm_left_link6",
+   "b": "openarm_left_link7",
+   "radius": 0.0425,
+   "mesh_half_extents_a": [
+    0.0375,
+    0.033,
+    0.0285
+   ],
+   "mesh_half_extents_b": [
+    0.0285,
+    0.0315,
+    0.0565
+   ]
+  },
+  {
+   "a": "openarm_left_link7",
+   "b": "openarm_left_hand",
+   "radius": 0.0891,
+   "mesh_half_extents_a": [
+    0.0285,
+    0.0315,
+    0.0565
+   ],
+   "mesh_half_extents_b": [
+    0.0285,
+    0.0841,
+    0.0155
+   ]
+  },
+  {
+   "a": "openarm_left_hand",
+   "b": "openarm_left_hand_tcp",
+   "radius": 0.0891,
+   "mesh_half_extents_a": [
+    0.0285,
+    0.0841,
+    0.0155
+   ],
+   "mesh_half_extents_b": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "a": "openarm_right_link0",
+   "b": "openarm_right_link1",
+   "radius": 0.066,
+   "mesh_half_extents_a": [
+    0.049,
+    0.061,
+    0.0312
+   ],
+   "mesh_half_extents_b": [
+    0.0475,
+    0.047,
+    0.0532
+   ]
+  },
+  {
+   "a": "openarm_right_link1",
+   "b": "openarm_right_link2",
+   "radius": 0.054,
+   "mesh_half_extents_a": [
+    0.0475,
+    0.047,
+    0.0532
+   ],
+   "mesh_half_extents_b": [
+    0.0416,
+    0.049,
+    0.0583
+   ]
+  },
+  {
+   "a": "openarm_right_link2",
+   "b": "openarm_right_link3",
+   "radius": 0.054,
+   "mesh_half_extents_a": [
+    0.0416,
+    0.049,
+    0.0583
+   ],
+   "mesh_half_extents_b": [
+    0.0387,
+    0.0325,
+    0.067
+   ]
+  },
+  {
+   "a": "openarm_right_link3",
+   "b": "openarm_right_link4",
+   "radius": 0.0441,
+   "mesh_half_extents_a": [
+    0.0387,
+    0.0325,
+    0.067
+   ],
+   "mesh_half_extents_b": [
+    0.0312,
+    0.0391,
+    0.0625
+   ]
+  },
+  {
+   "a": "openarm_right_link4",
+   "b": "openarm_right_link5",
+   "radius": 0.0441,
+   "mesh_half_extents_a": [
+    0.0312,
+    0.0391,
+    0.0625
+   ],
+   "mesh_half_extents_b": [
+    0.0328,
+    0.038,
+    0.036
+   ]
+  },
+  {
+   "a": "openarm_right_link5",
+   "b": "openarm_right_link6",
+   "radius": 0.043,
+   "mesh_half_extents_a": [
+    0.0328,
+    0.038,
+    0.036
+   ],
+   "mesh_half_extents_b": [
+    0.0375,
+    0.033,
+    0.0285
+   ]
+  },
+  {
+   "a": "openarm_right_link6",
+   "b": "openarm_right_link7",
+   "radius": 0.0425,
+   "mesh_half_extents_a": [
+    0.0375,
+    0.033,
+    0.0285
+   ],
+   "mesh_half_extents_b": [
+    0.0285,
+    0.0315,
+    0.0565
+   ]
+  },
+  {
+   "a": "openarm_right_link7",
+   "b": "openarm_right_hand",
+   "radius": 0.0891,
+   "mesh_half_extents_a": [
+    0.0285,
+    0.0315,
+    0.0565
+   ],
+   "mesh_half_extents_b": [
+    0.0285,
+    0.0841,
+    0.0155
+   ]
+  },
+  {
+   "a": "openarm_right_hand",
+   "b": "openarm_right_hand_tcp",
+   "radius": 0.0891,
+   "mesh_half_extents_a": [
+    0.0285,
+    0.0841,
+    0.0155
+   ],
+   "mesh_half_extents_b": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ ]
+}

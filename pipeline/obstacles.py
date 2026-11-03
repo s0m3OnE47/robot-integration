@@ -79,63 +79,47 @@ MAX_CLUSTER_POINTS = 200_000
 SUPPORT_PLANE_TOL_M = 0.012
 
 # ---------------------------------------------------- OpenArm v10 kinematics
-# Transcribed from the generated bimanual URDF (branch `test`, 2026-11-01):
-#   xacro openarm_description/urdf/robot/v10.urdf.xacro bimanual:=true
-# Only the body and the two arm chains; the camera/neck/stand links are not
-# part of the swept volume.  ``tests/test_obstacles.py`` re-derives this table
-# from the installed URDF and checks the forward kinematics agree.
-JOINTS: Tuple[Tuple[str, str, str, str, Tuple[float, float, float],
-                Tuple[float, float, float], Optional[Tuple[float, float, float]]], ...] = (
-    ("body_world", "world", "openarm_body_link0", "fixed", (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), None),
-    ("left_body", "openarm_body_link0", "openarm_left_link0", "fixed", (0.0, 0.031, 0.698), (-1.5708, 0.0, 0.0), None),
-    ("openarm_left_joint1", "openarm_left_link0", "openarm_left_link1", "revolute", (0.0, 0.0, 0.0625), (0.0, 0.0, -0.878), (0.0, 0.0, 1.0)),
-    ("openarm_left_joint2", "openarm_left_link1", "openarm_left_link2", "revolute", (-0.0301, 0.0, 0.06), (-1.57079632679, 0.0, 0.0), (-1.0, 0.0, 0.0)),
-    ("openarm_left_joint3", "openarm_left_link2", "openarm_left_link3", "revolute", (0.0301, 0.0, 0.06625), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-    ("openarm_left_joint4", "openarm_left_link3", "openarm_left_link4", "revolute", (-0.0, 0.0315, 0.15375), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    ("openarm_left_joint5", "openarm_left_link4", "openarm_left_link5", "revolute", (0.0, -0.0315, 0.0955), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-    ("openarm_left_joint6", "openarm_left_link5", "openarm_left_link6", "revolute", (0.0375, 0.0, 0.1205), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
-    ("openarm_left_joint7", "openarm_left_link6", "openarm_left_link7", "revolute", (-0.0375, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
-    ("left_hand", "openarm_left_link7", "openarm_left_hand", "fixed", (0.0, 0.0, 0.1001), (0.0, 0.0, 0.0), None),
-    ("left_tcp", "openarm_left_hand", "openarm_left_hand_tcp", "fixed", (0.0, 0.0, 0.08), (0.0, 0.0, 0.0), None),
-    ("left_finger1", "openarm_left_hand", "openarm_left_right_finger", "prismatic", (0.0, -0.006, 0.015), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
-    ("left_finger2", "openarm_left_hand", "openarm_left_left_finger", "prismatic", (0.0, 0.006, 0.015), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    ("right_body", "openarm_body_link0", "openarm_right_link0", "fixed", (0.0, -0.031, 0.698), (1.5708, 0.0, 0.0), None),
-    ("openarm_right_joint1", "openarm_right_link0", "openarm_right_link1", "revolute", (0.0, 0.0, 0.0625), (0.0, 0.0, 0.878), (0.0, 0.0, 1.0)),
-    ("openarm_right_joint2", "openarm_right_link1", "openarm_right_link2", "revolute", (-0.0301, 0.0, 0.06), (1.57079632679, 0.0, 0.0), (-1.0, 0.0, 0.0)),
-    ("openarm_right_joint3", "openarm_right_link2", "openarm_right_link3", "revolute", (0.0301, 0.0, 0.06625), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-    ("openarm_right_joint4", "openarm_right_link3", "openarm_right_link4", "revolute", (-0.0, 0.0315, 0.15375), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    ("openarm_right_joint5", "openarm_right_link4", "openarm_right_link5", "revolute", (0.0, -0.0315, 0.0955), (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
-    ("openarm_right_joint6", "openarm_right_link5", "openarm_right_link6", "revolute", (0.0375, 0.0, 0.1205), (0.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
-    ("openarm_right_joint7", "openarm_right_link6", "openarm_right_link7", "revolute", (-0.0375, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-    ("right_hand", "openarm_right_link7", "openarm_right_hand", "fixed", (0.0, 0.0, 0.1001), (0.0, 0.0, 0.0), None),
-    ("right_tcp", "openarm_right_hand", "openarm_right_hand_tcp", "fixed", (0.0, 0.0, 0.08), (0.0, 0.0, 0.0), None),
-    ("right_finger1", "openarm_right_hand", "openarm_right_right_finger", "prismatic", (0.0, -0.006, 0.015), (0.0, 0.0, 0.0), (0.0, -1.0, 0.0)),
-    ("right_finger2", "openarm_right_hand", "openarm_right_left_finger", "prismatic", (0.0, 0.006, 0.015), (0.0, 0.0, 0.0), (0.0, 1.0, 0.0)),
-)
+# The chain is generated from the URDF by scripts/gen_kinematics_chain.py and
+# committed as JSON. It used to be a hand-copied table, which drifted ~10 mm
+# from the URDF at the TCP and made the self-filter mask the wrong volume.
+# tests/test_obstacles.py re-derives the forward kinematics from the rendered
+# URDF and fails if this file is stale, so the drift cannot come back.
+CHAIN_PATH = Path(__file__).resolve().parent / "calib" / "openarm_v10_chain.json"
 
-# Chained capsules: (start link, end link, radius). The link between them is
-# approximated by the segment joining their frames — good enough for a 2 cm
-# soft margin, and cheap.
-ARM_SEGMENTS: Tuple[Tuple[str, str, float], ...] = (
-    ("openarm_left_link0", "openarm_left_link1", 0.050),
-    ("openarm_left_link1", "openarm_left_link2", 0.050),
-    ("openarm_left_link2", "openarm_left_link3", 0.045),
-    ("openarm_left_link3", "openarm_left_link4", 0.055),
-    ("openarm_left_link4", "openarm_left_link5", 0.050),
-    ("openarm_left_link5", "openarm_left_link6", 0.045),
-    ("openarm_left_link6", "openarm_left_link7", 0.040),
-    ("openarm_left_link7", "openarm_left_hand", 0.040),
-    ("openarm_left_hand", "openarm_left_hand_tcp", 0.055),
-    ("openarm_right_link0", "openarm_right_link1", 0.050),
-    ("openarm_right_link1", "openarm_right_link2", 0.050),
-    ("openarm_right_link2", "openarm_right_link3", 0.045),
-    ("openarm_right_link3", "openarm_right_link4", 0.055),
-    ("openarm_right_link4", "openarm_right_link5", 0.050),
-    ("openarm_right_link5", "openarm_right_link6", 0.045),
-    ("openarm_right_link6", "openarm_right_link7", 0.040),
-    ("openarm_right_link7", "openarm_right_hand", 0.040),
-    ("openarm_right_hand", "openarm_right_hand_tcp", 0.055),
-)
+
+def load_chain(path: Optional[Path] = None) -> Dict[str, Any]:
+    with Path(path or CHAIN_PATH).open("r", encoding="utf-8") as f:
+        chain = json.load(f)
+    if not chain.get("joints"):
+        raise ValueError(f"{path or CHAIN_PATH} has no joints")
+    return chain
+
+
+def _chain_tuples(chain: Dict[str, Any]):
+    """(name, parent, child, type, xyz, rpy, axis) for the FK, plus capsules."""
+    joints = [
+        (j["name"], j["parent"], j["child"], j["type"],
+         tuple(j["xyz"]), tuple(j["rpy"]), tuple(j["axis"]))
+        for j in chain["joints"]
+    ]
+    capsules = [(c["a"], c["b"], float(c["radius"])) for c in chain.get("capsules", [])]
+    return joints, capsules
+
+
+_CHAIN = None
+
+
+def default_chain() -> Dict[str, Any]:
+    global _CHAIN
+    if _CHAIN is None:
+        _CHAIN = load_chain()
+    return _CHAIN
+
+
+# Back-compat names still imported by pipeline/path_check.py. Both are derived
+# from the chain above at import time; nothing here is hand-written any more.
+JOINTS, ARM_SEGMENTS = _chain_tuples(default_chain())
+
 
 # Static body volumes in openarm_body_link0 (STL bounding boxes, metres):
 # torso from body_link0.stl, head shell from Head3-BodyChamfer.stl measured in
@@ -174,11 +158,17 @@ class RobotModel:
 
     def __init__(
         self,
-        joints: Sequence = JOINTS,
+        chain: Optional[Dict[str, Any]] = None,
         *,
+        joints: Optional[Sequence] = None,
+        segments: Optional[Sequence] = None,
         margin: float = SELF_MARGIN_M,
     ) -> None:
-        self.joints = list(joints)
+        chain = chain if chain is not None else default_chain()
+        built_joints, built_segments = _chain_tuples(chain)
+        self.joints = list(joints if joints is not None else built_joints)
+        self.segments = list(segments if segments is not None else built_segments)
+        self.chain_source = chain.get("source", str(CHAIN_PATH))
         self.margin = float(margin)
         self._by_parent: Dict[str, List[Any]] = {}
         for j in self.joints:
@@ -216,7 +206,7 @@ class RobotModel:
     def capsules(self, q=None) -> List[Tuple[np.ndarray, np.ndarray, float]]:
         fr = self.forward(q)
         out = []
-        for a, b, r in ARM_SEGMENTS:
+        for a, b, r in self.segments:
             if a in fr and b in fr:
                 out.append((fr[a][:3, 3], fr[b][:3, 3], r + self.margin))
         return out

@@ -19,8 +19,10 @@ building the cloud with ``K1`` moves the box by tens of millimetres.
 
 from __future__ import annotations
 
+import json
 import math
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -260,6 +262,173 @@ def test_mask_grouping_frees_the_target_on_a_recorded_run():
     assert not [o for o in msk_cov if o.source == "geometry"], \
         "a geometric box still covers the grasp target"
     assert max(target[0].size) < 0.15, target[0].size
+
+
+# ---------------------------------------------------------------- chain drift
+FIXTURE = ROOT / "tests" / "data" / "openarm_v10_bimanual.urdf"
+
+
+def _urdf_chain(xml_path: Path):
+    """(joints by child link) straight out of the rendered URDF."""
+    root = ET.parse(xml_path).getroot()
+    by_child = {}
+    for e in root:
+        if not e.tag.endswith("joint"):
+            continue
+        o = e.find("origin")
+        ax = e.find("axis")
+        by_child[e.find("child").get("link")] = {
+            "name": e.get("name"),
+            "parent": e.find("parent").get("link"),
+            "type": e.get("type"),
+            "xyz": [float(v) for v in (o.get("xyz") if o is not None else "0 0 0").split()],
+            "rpy": [float(v) for v in (o.get("rpy") if o is not None else "0 0 0").split()],
+            "axis": [float(v) for v in (ax.get("xyz") if ax is not None else "0 0 1").split()],
+        }
+    return by_child
+
+
+def _urdf_fk(by_child, tip: str, q: dict) -> np.ndarray:
+    """Independent forward kinematics - plain numpy, no project code."""
+    chain = []
+    cur = tip
+    while cur in by_child:
+        chain.append(by_child[cur])
+        cur = by_child[cur]["parent"]
+    M = np.eye(4)
+    for j in reversed(chain):
+        T = np.eye(4)
+        T[:3, :3] = ob.rpy_to_R(j["rpy"])
+        T[:3, 3] = j["xyz"]
+        M = M @ T
+        if j["type"] in ("revolute", "prismatic"):
+            a = np.asarray(j["axis"], dtype=float)
+            a = a / np.linalg.norm(a)
+            v = float(q.get(j["name"], 0.0))
+            Mv = np.eye(4)
+            if j["type"] == "revolute":
+                K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+                Mv[:3, :3] = np.eye(3) + math.sin(v) * K + (1 - math.cos(v)) * (K @ K)
+            else:
+                Mv[:3, 3] = a * v
+            M = M @ Mv
+    return M
+
+
+def test_chain_matches_urdf_forward_kinematics():
+    """The self-filter's chain must BE the URDF's, at any joint state."""
+    assert FIXTURE.is_file(), f"missing {FIXTURE}; run scripts/gen_kinematics_chain.py"
+    by_child = _urdf_chain(FIXTURE)
+    model = ob.RobotModel()
+    chain = ob.default_chain()
+    limits = {(j["name"]): (j["lower"], j["upper"]) for j in chain["joints"]}
+
+    rng = np.random.default_rng(7)
+    poses = [{}]
+    for _ in range(5):
+        q = {}
+        for name, (lo, hi) in limits.items():
+            if lo is None or hi is None or not name.startswith("openarm_left_joint"):
+                continue
+            lo = max(float(lo), -2.5)
+            hi = min(float(hi), 2.5)
+            if hi > lo:
+                q[name] = float(rng.uniform(lo, hi))
+        poses.append(q)
+
+    worst = 0.0
+    for q in poses:
+        for tip in ("openarm_left_hand_tcp", "openarm_right_hand_tcp"):
+            want = _urdf_fk(by_child, tip, q)[:3, 3]
+            got = model.forward(q)[tip][:3, 3]
+            err = float(np.linalg.norm(got - want)) * 1000.0
+            worst = max(worst, err)
+    print(f"    worst TCP disagreement over {len(poses)} poses x 2 arms: {worst:.3f} mm")
+    assert worst < 1.0, f"chain is {worst:.1f} mm off the URDF"
+
+
+def test_chain_file_is_current():
+    """Re-render the xacro when ROS is importable; otherwise check the fixture."""
+    chain = ob.default_chain()
+    if not FIXTURE.is_file():
+        print("    (no fixture - skipped)")
+        return
+    source = Path(chain["source"])
+    joints = None
+    try:
+        import xacro  # type: ignore
+
+        if source.is_file():
+            xml = xacro.process_file(str(source),
+                                     mappings={"bimanual": "true",
+                                               "ros2_control": "false"}).toxml()
+            tmp = Path("/tmp/openarm_chain_check.urdf")
+            tmp.write_text(xml)
+            joints = _urdf_chain(tmp)
+            print("    re-rendered the xacro from", source)
+    except Exception as exc:  # noqa: BLE001
+        print(f"    (xacro unavailable: {type(exc).__name__}; comparing the fixture)")
+    if joints is None:
+        joints = _urdf_chain(FIXTURE)
+
+    mine = {j["child"]: j for j in chain["joints"]}
+    assert set(mine) == set(joints), (
+        f"chain has {len(mine)} links, URDF has {len(joints)}")
+    for child, j in joints.items():
+        assert np.allclose(mine[child]["xyz"], j["xyz"], atol=1e-9), child
+        assert np.allclose(mine[child]["rpy"], j["rpy"], atol=1e-9), child
+        assert np.allclose(mine[child]["axis"], j["axis"], atol=1e-9), child
+        assert mine[child]["type"] == j["type"], child
+
+
+def test_capsule_radii_cover_the_real_links():
+    """Every capsule radius must exceed the mesh half-width of both its links."""
+    chain = ob.default_chain()
+    rows = []
+    for c in chain["capsules"]:
+        ha, hb = c["mesh_half_extents_a"], c["mesh_half_extents_b"]
+        if not ha or not hb or max(ha) <= 0:
+            continue
+        # a capsule radius is perpendicular to the link axis (the mesh's z is
+        # the link's length, not its girth)
+        need = max(ha[0], ha[1], hb[0], hb[1])
+        rows.append((c["radius"] - need, c["a"], c["b"], need, c["radius"]))
+    assert rows, "no mesh extents in the chain file"
+    rows.sort()
+    margin, a, b, need, got = rows[0]
+    print(f"    thinnest coverage {margin*1000:+.1f} mm on {a}: "
+          f"mesh half-width {need*1000:.1f} mm, capsule {got*1000:.1f} mm")
+    assert margin >= -1e-6, f"capsule {a} is {(-margin)*1000:.1f} mm too thin"
+    fattest = max(r[0] for r in rows)
+    assert fattest <= 0.010, f"capsule inflated {fattest*1000:.1f} mm beyond the mesh"
+
+
+def test_joint_states_dump_is_accepted(tmp_path=None):
+    """/joint_states dumps (ros2 topic echo) must drive the self-filter."""
+    from pathlib import Path as _P
+
+    dump = {"name": ["openarm_left_joint1", "openarm_left_joint4",
+                     "openarm_right_joint2"],
+            "position": [0.3, 1.1, -0.2],
+            "velocity": [0.0, 0.0, 0.0],
+            "effort": [0.0, 0.0, 0.0]}
+    path = _P("/tmp/openarm_joint_dump_test.json")
+    path.write_text(json.dumps(dump))
+
+    class Args:
+        joints = None
+        joints_file = path
+
+    q = ob._load_joints(Args)
+    assert q == {"openarm_left_joint1": 0.3, "openarm_left_joint4": 1.1,
+                 "openarm_right_joint2": -0.2}, q
+
+    model = ob.RobotModel()
+    tcp_zero = model.forward({})["openarm_left_hand_tcp"][:3, 3]
+    tcp_real = model.forward(q)["openarm_left_hand_tcp"][:3, 3]
+    moved = float(np.linalg.norm(tcp_real - tcp_zero)) * 1000.0
+    print(f"    dump moves the left TCP {moved:.0f} mm from the zero pose")
+    assert moved > 50.0, "a real joint state must move the model"
 
 
 def main() -> int:
