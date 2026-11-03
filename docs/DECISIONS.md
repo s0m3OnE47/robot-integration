@@ -1,0 +1,128 @@
+# Algorithm decisions
+
+Each entry: what was chosen, what else was considered, why, and what would change the
+decision. Written to be argued with — every number here was measured on this machine
+or this robot, not quoted.
+
+---
+
+## D1. Grasp pose generation
+
+**Chosen (provisional):** Contact-GraspNet if its PointNet2 ops can be rebuilt against
+TF 2.8 / CUDA 11.2; otherwise analytic antipodal sampling from the depth map and SAM2
+masks.
+
+**Alternatives considered**
+
+| candidate | why not (yet) |
+|---|---|
+| Contact-GraspNet (in repo) | ops compiled for TF 2.2 / CUDA 10.1; fails to load (`libcudart.so.10.1`, then an undefined TF 2.2 symbol). Rebuild needs nvcc 11.2, and only CUDA 13.1 is installed system-wide. |
+| AnyGrasp | separate SDK and licence; heavier integration for an MVP. |
+| Analytic antipodal sampling | no training, deterministic, easy to verify; produces worse grasps on cluttered/occluded scenes. Good enough for the MVP where objects are isolated on a belt. |
+| 6-DoF GraspNet / GSNet | another training pipeline to stand up; no gain over CGN at this object scale. |
+| Pure top-down heuristic | rejected as the primary method: measured **8/100** reachable without obstacles and **4/100** with, because of this arm's joint limits. Any single-pose heuristic will fail most of the time. |
+
+**Reasoning:** the grasp sampler is not the bottleneck today — pose feasibility is. A
+sampler that emits many candidates cheaply is more valuable than one that emits a
+single confident pose, because we filter candidates by reachability anyway.
+
+**Would change if:** the rebuild succeeds and CGN scores meaningfully better on the same
+scene; or if packages on the belt arrive in clutter, where analytic sampling degrades.
+
+---
+
+## D2. Collision world construction
+
+**Chosen:** depth map -> body-frame point cloud -> voxel downsample -> cluster -> fit
+boxes -> publish `moveit_msgs/CollisionObject` with TTL.
+
+**Alternatives considered**
+
+| candidate | why not |
+|---|---|
+| MoveIt's `DepthImageOctomapUpdater` | the plugin is **not installed** in this ROS 2 Lyrical build; the occupancy monitor fails to load. Would have been the least-effort correct answer. |
+| Octomap published directly | needs `octomap_msgs` + the octomap library; a heavier dependency than boxes, and the boxes are adequate for belt-scale objects. **Preferred upgrade path** if over-coverage persists. |
+| nvblox (GPU TSDF/ESDF) | ships inside Isaac ROS, tied to specific ROS distributions and CUDA 12; poor fit for Lyrical. |
+| Semantic split on SAM2 masks | **recommended next step.** Clustering is geometric, so a connected scene (box side + floor + wall) becomes one object: measured one blob of 39x72x57 cm covering 0.418 m3 for ~0.03 m3 of surface, ~14x over-coverage that swallows the grasp target. |
+
+**Reasoning:** the crash was not a planning-algorithm failure. With no world, cuRobo
+does exactly what MoveIt did — plans straight through the box (0.0 mm clearance). The
+missing input was the obstacle, not a better planner.
+
+---
+
+## D3. Planner
+
+**Chosen:** MoveIt (OMPL RRTConnect) with acceleration limits defined, plus a batched
+IK feasibility filter before planning.
+
+**Alternatives considered**
+
+| candidate | verdict |
+|---|---|
+| cuRobo as the planner | works (verified), 96 ms across the box with 20.4 mm clearance, and 1.7-7.7 ms/pose batched. Not adopted as the executor yet: it is not a drop-in replacement for `/move_action`, needs its own world representation, and the arm has never executed anything from it. |
+| PILZ (PTP/LIN) | already loaded; good for straight-line segments, not for cluttered approach paths. |
+| STOMP/CHOMP | loaded; smoothing optimisers, not needed until paths exist. |
+| MoveGroup default adapter chain | failed with 99999 until `has_acceleration_limits` was set; `AddTimeOptimalParameterization` refuses without them. Worth knowing: this looked like a planning failure and was a configuration omission. |
+
+**Reasoning:** plan with the stack that already executes trajectories, and use the GPU
+only where it is clearly better — filtering thousands of candidate poses.
+
+---
+
+## D4. Pose feasibility filtering
+
+**Chosen:** batch candidate poses through cuRobo IK (GPU) and keep only feasible ones.
+
+**Evidence:** straight-down grasps at table height are reachable **8/100** (no
+obstacle) and **4/100** (with the box). Generating 100 candidates takes 170-770 ms.
+MoveIt's KDL IK agrees that these poses are infeasible, so this is kinematics and joint
+limits, not a solver weakness.
+
+**Alternatives:** raise KDL seeds (128 seeds only moves reachability to 69 % on
+FK-generated poses), or accept plan failures at runtime and retry — rejected because a
+failed plan costs seconds and teaches nothing.
+
+---
+
+## D5. Gravity droop
+
+**Chosen (proposed, unverified):** characterise the offset at several poses and correct
+the commanded target.
+
+**Alternatives:** a model-based gravity feedforward in the hardware interface (correct,
+but a C++ change plus dynamics identification); raising kp (stiffer, wastes torque,
+still droops because torque feedforward is hard-coded to 0.0); closed-loop correction
+from perception (slow, needs the object in view throughout).
+
+**Evidence:** measured **65 mm** below command on a real move (-54 mm x, -38 mm z). No
+planner compensates for this.
+
+---
+
+## D6. Task decomposition
+
+**Chosen (proposed):** LLM planner over a typed skill schema (JSON tool definitions),
+one instruction -> ordered subtasks -> skill calls, re-planning on failure.
+
+**Alternatives:** behaviour trees (deterministic, but every new instruction is a new
+tree); PDDL/task planning (rigorous, needs a full symbolic domain model we do not have
+and will not have for a conveyor MVP); a fixed script (not the product).
+
+**Reasoning:** the MVP is a proof that a high-level instruction is carried out. The
+decomposition layer is where the product value is; the skills are the substrate. The
+LLM's job is to choose and order skills, never to compute geometry.
+
+---
+
+## D7. Depth
+
+**Chosen:** keep CREStereo (in repo, GPU, already fused with the calibrated stereo pair).
+
+**Alternatives:** RAFT-Stereo / IGEV (better metric accuracy, another model to host);
+active depth (no such sensor on the robot).
+
+**Note:** depth was never the problem. The intrinsics mismatch was — the pipeline fed
+CGN raw `K1` (fx 286.95) while depth came from `P1` (fx 300.98), a 4.885 % lateral scale
+error, 45-68 mm at frame corners. Fixed; re-projection residual went from 15.84 px to
+0.000 px.
