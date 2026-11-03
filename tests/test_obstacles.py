@@ -120,7 +120,9 @@ def test_table_is_found_and_published_as_its_own_obstacle():
     assert abs(z - TABLE_Z) < 0.010, z
     slabs = [o for o in res.obstacles if o.object_id.startswith("support")]
     assert slabs, "the table must be published as an obstacle too"
-    assert abs(slabs[0].centre[2] - z) < 1e-6
+    # the slab models the material BELOW the surface, so its top face is the plane
+    top = slabs[0].centre[2] + slabs[0].size[2] / 2.0
+    assert abs(top - z) < 1e-6, (top, z)
 
 
 def test_raw_K1_would_miss_the_box():
@@ -219,6 +221,45 @@ def test_ttl_expires_stale_obstacles():
     assert counts["removed"] == 1 and counts["tracked"] == 1, counts
     removed = [m for m in pub._pub.msgs if m.operation == CollisionObject.REMOVE]
     assert [m.id for m in removed] == ["obs_b"]
+
+
+def test_mask_grouping_frees_the_target_on_a_recorded_run():
+    """A SAM2 segment must become its own tight obstacle, not part of a blob."""
+    run = ROOT / "outputs" / "grasp_runs" / "20261101_073238"
+    if not (run / "sam2" / "segmap.npy").is_file():
+        print("    (recorded run not present - skipped)")
+        return
+    data = ob.load_run(run)
+    ids = [int(v) for v in np.unique(data.segmap) if int(v) > 0]
+    assert ids, "segmap has no segments"
+
+    geo = ob.process(data, device="cpu", group="geometric")
+    msk = ob.process(data, device="cpu", group="mask")
+    target = [o for o in msk.obstacles if o.source.startswith("mask")]
+    assert target, "no mask-derived obstacle"
+    t = np.asarray(target[0].centre)
+
+    def covering(result):
+        out = []
+        for o in result.obstacles:
+            if o.kind != "box":
+                continue
+            lo, hi = ob._lo_hi(o)
+            if np.all(t >= lo) and np.all(t <= hi):
+                out.append(o)
+        return out
+
+    geo_cov = covering(geo)
+    msk_cov = covering(msk)
+    big = [o for o in geo_cov if o.source == "geometry"]
+    print(f"    geometric: {len(geo_cov)} obstacles cover the target "
+          f"({[tuple(round(float(v), 3) for v in o.size) for o in big]})")
+    print(f"    mask     : {len(msk_cov)} obstacles cover the target, "
+          f"target box {tuple(round(float(v), 3) for v in target[0].size)}")
+    assert big, "this test needs a scene where geometry subsumes the target"
+    assert not [o for o in msk_cov if o.source == "geometry"], \
+        "a geometric box still covers the grasp target"
+    assert max(target[0].size) < 0.15, target[0].size
 
 
 def main() -> int:

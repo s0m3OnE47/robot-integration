@@ -80,10 +80,10 @@ M5 Conveyor use case — moving target, orientation
 
 ### M1 Perception
 - [x] Rectified intrinsics (P1) used for back-projection, not K1 (4.9 % lateral error removed)
-- [ ] Grasp sampling working. CGN's PointNet2 ops are built for TF 2.2/CUDA 10.1 and do
-      not load in the TF 2.8/CUDA 11.2 env. Either rebuild or replace.
-- [ ] Grasp candidates carry an estimated object width (currently absent, so the gripper
-      closes on a fixed 0.004 m)
+- [x] Grasp sampling working: analytic antipodal sampler (`pipeline/grasp_sampler.py`).
+      CGN rebuild proved impossible (no CUDA 11 toolchain; only 13.1 installed) — D1.
+- [x] Grasp candidates carry an estimated width; `close_position_for_width` bounds the
+      squeeze. Measured 1.0 mm error on a 42 mm box, 5.5 mm on a 50 mm cylinder.
 - [ ] Detection prompt set covering conveyor packages
 
 ### M2 Planning
@@ -91,8 +91,10 @@ M5 Conveyor use case — moving target, orientation
 - [x] Proven: with no world, the planned path goes through the box (0.0 mm clearance);
       with the box, 20.4 mm clearance in 96 ms. The crash was a missing world.
 - [x] Depth-driven collision layer exists (`pipeline/obstacles.py`)
-- [ ] Obstacle over-coverage fixed: currently one 39x72x57 cm blob subsumes the target box
-      (~14x over-volume). Needs mask-guided grouping or an octomap.
+- [x] Mask-guided grouping (`--group mask`): the SAM2 segment becomes its own obstacle and
+      the target is no longer inside a scene-sized box (073238: 10x23 cm blob -> own 8x10 cm
+      box). Aggregate over-coverage unchanged (14.8x): what remains is the room.
+- [ ] Object count per frame is 25-34; octomap still the option if planning time suffers.
 - [ ] Planning scene populated live, with the self-filter fed real joint states
 - [ ] Path cleared against the real obstacle set, verified in RViz
 

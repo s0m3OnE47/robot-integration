@@ -8,9 +8,16 @@ or this robot, not quoted.
 
 ## D1. Grasp pose generation
 
-**Chosen (provisional):** Contact-GraspNet if its PointNet2 ops can be rebuilt against
-TF 2.8 / CUDA 11.2; otherwise analytic antipodal sampling from the depth map and SAM2
-masks.
+**Chosen: analytic antipodal sampling** (`pipeline/grasp_sampler.py`). The CGN branch of
+this decision is closed, not deferred: see the verdict below.
+
+**CGN rebuild verdict: impossible on this machine, measured 2026-11-04.**
+`~/miniconda3/envs/cgn` runs TF 2.8.0 but cannot load `libcudart.so.11.0` — the CUDA 11
+runtime is gone. The only toolkit installed is `/usr/local/cuda-13.1` (`nvcc` 13.1), and
+PointNet2 custom ops must be compiled against the same CUDA major version as the TF that
+loads them. pip only offers CUDA 12+ wheels. There is no combination of (TF 2.8, CUDA
+11.2, nvcc) available, so the ops cannot be rebuilt; a TF version bump would also break
+the repo's CGN checkpoints. Do not spend more time on it.
 
 **Alternatives considered**
 
@@ -21,6 +28,19 @@ masks.
 | Analytic antipodal sampling | no training, deterministic, easy to verify; produces worse grasps on cluttered/occluded scenes. Good enough for the MVP where objects are isolated on a belt. |
 | 6-DoF GraspNet / GSNet | another training pipeline to stand up; no gain over CGN at this object scale. |
 | Pure top-down heuristic | rejected as the primary method: measured **8/100** reachable without obstacles and **4/100** with, because of this arm's joint limits. Any single-pose heuristic will fail most of the time. |
+
+**Measured after implementing it** (2026-11-04, `tests/test_grasp_sampler.py`):
+
+| scene | candidates | width (true) | TCP vs true centre |
+|---|---|---|---|
+| synthetic box 90x42x60 mm | 5 | 41.0 mm (42.0) | 16.4 mm, inside the box |
+| synthetic cylinder d=50 mm | 6 | 44.5 mm (50.0) | 12 mm |
+| synthetic box 100x110 mm | 0 | — | correctly refused (jaw max 80 mm) |
+| recorded remote (20261101_075536) | 4 | 41.8-47.5 mm | — |
+
+The cylinder under-reads by 5.5 mm because the visible half-disc undercuts the diameter;
+for a box (the conveyor case) it is 1 mm. Every candidate carries `width_m`, which
+`autonomy.close_position_for_width` turns into a bounded squeeze.
 
 **Reasoning:** the grasp sampler is not the bottleneck today — pose feasibility is. A
 sampler that emits many candidates cheaply is more valuable than one that emits a
@@ -43,7 +63,27 @@ boxes -> publish `moveit_msgs/CollisionObject` with TTL.
 | MoveIt's `DepthImageOctomapUpdater` | the plugin is **not installed** in this ROS 2 Lyrical build; the occupancy monitor fails to load. Would have been the least-effort correct answer. |
 | Octomap published directly | needs `octomap_msgs` + the octomap library; a heavier dependency than boxes, and the boxes are adequate for belt-scale objects. **Preferred upgrade path** if over-coverage persists. |
 | nvblox (GPU TSDF/ESDF) | ships inside Isaac ROS, tied to specific ROS distributions and CUDA 12; poor fit for Lyrical. |
-| Semantic split on SAM2 masks | **recommended next step.** Clustering is geometric, so a connected scene (box side + floor + wall) becomes one object: measured one blob of 39x72x57 cm covering 0.418 m3 for ~0.03 m3 of surface, ~14x over-coverage that swallows the grasp target. |
+| Semantic split on SAM2 masks | **implemented 2026-11-04** (`--group mask`, the default). Numbers below; geometric clustering kept as the fallback for unmasked points. |
+
+**Measured after mask grouping** (both recorded runs, 640x400, 2 cm voxels):
+
+| run | mode | obstacles | published volume | over-coverage | target covered by |
+|---|---|---|---|---|---|
+| 20261101_075536 | geometric | 29 | 0.467 m3 | 14.8x | one 39.6x71.7x57.3 cm blob |
+| 20261101_075536 | mask | 34 | 0.467 m3 | 14.8x | its own 12.0x4.4x2.5 cm box |
+| 20261101_073238 | geometric | 23 | 0.182 m3 | 8.7x | a 10.1x23.0x1.6 cm blob |
+| 20261101_073238 | mask | 25 | 0.161 m3 | 7.6x | its own 8.2x9.8x2.3 cm box |
+
+The aggregate over-coverage barely moves, and that is the honest result: what is left is
+the *room* (wall, box sides, floor edges), not the object. The metric that matters —
+"is the grasp target inside a scene-sized box" — flips on both runs. Two supporting
+changes were needed to get there: the support slab now models the material *below* the
+surface (it used to swallow the bottom 24 mm of anything standing on the table), and a
+geometric box that overlaps a published segment is carved around it.
+
+Still ~25-34 collision objects per frame. Acceptable for MoveIt, but it is 25 RRT
+collision checks, and an octomap remains the lower-object-count answer if planning time
+becomes visible.
 
 **Reasoning:** the crash was not a planning-algorithm failure. With no world, cuRobo
 does exactly what MoveIt did — plans straight through the box (0.0 mm clearance). The

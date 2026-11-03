@@ -247,25 +247,38 @@ def rank_candidates(
       higher-scored one are dropped, so "next ranked" always means a
       physically different attempt.
 
-    Contact-GraspNet's export carries no width (``grasps``, ``scores``,
-    ``contact_pts`` only), so ``width_m`` is left ``None``; the loop then
-    falls back to the configured close and logs that the force is unclamped.
+    A ``widths`` list in the payload (metres, one per grasp) is carried through
+    to ``GraspCandidate.width_m``. Contact-GraspNet never wrote one, so a raw
+    CGN export still yields ``None`` and the loop falls back to the configured
+    close and logs that the force is unclamped; ``pipeline.grasp_sampler`` and
+    ``grasp_sampler.estimate_width_for_pose`` do supply it.
     """
     T_base_cam = np.asarray(T_base_cam, dtype=np.float64).reshape(4, 4)
     segments = grasps.get("segments", grasps)
-    raw: List[Tuple[float, str, int, np.ndarray]] = []
+    raw: List[Tuple[float, str, int, np.ndarray, Optional[float]]] = []
     for seg_id, payload in segments.items():
         Ts = payload.get("grasps") or []
         scores = payload.get("scores") or []
+        widths = payload.get("widths") or []
         for i, T in enumerate(Ts):
             score = float(scores[i]) if i < len(scores) else 0.0
-            raw.append((score, str(seg_id), i, np.asarray(T, dtype=np.float64).reshape(4, 4)))
+            w = widths[i] if i < len(widths) else None
+            try:
+                w = None if w is None else float(w)
+            except (TypeError, ValueError):
+                w = None
+            if w is not None and not (np.isfinite(w) and w > 0.0):
+                w = None
+            raw.append((score, str(seg_id), i,
+                        np.asarray(T, dtype=np.float64).reshape(4, 4), w))
     raw.sort(key=lambda r: r[0], reverse=True)
 
     kept: List[GraspCandidate] = []
     rejected: List[Dict[str, Any]] = []
-    for score, seg_id, index, T_cam in raw:
+    for score, seg_id, index, T_cam, width in raw:
         entry = {"seg_id": seg_id, "index": index, "score": score}
+        if width is not None:
+            entry["width_m"] = round(float(width), 4)
         if score < min_score:
             rejected.append({**entry, "reason": f"score {score:.3f} < {min_score:.3f}"})
             continue
@@ -298,6 +311,7 @@ def rank_candidates(
                 score=score,
                 T_cam=T_cam,
                 T_base=T_base,
+                width_m=width,
             )
         )
         if limit is not None and len(kept) >= limit:

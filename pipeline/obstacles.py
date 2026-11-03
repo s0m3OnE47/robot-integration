@@ -257,6 +257,13 @@ class Obstacle:
     n_points: int = 0
     n_voxels: int = 0
     rms_m: float = 0.0
+    source: str = "geometry"        # "mask:<seg id>" when the SAM2 mask grouped it
+
+    @property
+    def volume(self) -> float:
+        if self.kind == "box":
+            return float(np.prod(np.maximum(np.asarray(self.size, float), 0.0)))
+        return float(math.pi * self.radius ** 2 * self.height)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -269,6 +276,8 @@ class Obstacle:
             "height": round(float(self.height), 4) if self.kind == "cylinder" else None,
             "n_points": self.n_points,
             "n_voxels": self.n_voxels,
+            "volume_m3": round(self.volume, 6),
+            "source": self.source,
             "rms_mm": round(self.rms_m * 1000.0, 1),
         }
 
@@ -378,6 +387,64 @@ def split_boxes(
     for pts, ob in out:
         ob.n_points = int(len(pts))
     return [ob for _, ob in out]
+
+
+def _lo_hi(ob: Obstacle) -> Tuple[np.ndarray, np.ndarray]:
+    c = np.asarray(ob.centre, dtype=np.float64)
+    s = np.asarray(ob.size, dtype=np.float64)
+    return c - s / 2.0, c + s / 2.0
+
+
+def carve_holes(
+    ob: Obstacle,
+    holes: Sequence[Tuple[np.ndarray, np.ndarray]],
+    workspace: Dict[str, Tuple[float, float]],
+) -> List[Obstacle]:
+    """AABB minus a set of AABB holes, as a small set of AABBs.
+
+    A geometric box that happens to span an object published separately hides
+    that object inside itself: the planner then cannot reach the grasp point
+    even though the object has its own, tight collision box. Slab decomposition
+    removes the overlap exactly, at the cost of a handful of extra boxes.
+    """
+    lo, hi = _lo_hi(ob)
+    pieces = [(lo, hi)]
+    for h_lo, h_hi in holes:
+        nxt: List[Tuple[np.ndarray, np.ndarray]] = []
+        for plo, phi in pieces:
+            if np.any(h_hi <= plo) or np.any(h_lo >= phi):
+                nxt.append((plo, phi))
+                continue
+            cur_lo, cur_hi = plo.copy(), phi.copy()
+            for axis in range(3):
+                if h_lo[axis] > cur_lo[axis]:
+                    a_lo, a_hi = cur_lo.copy(), cur_hi.copy()
+                    a_hi[axis] = h_lo[axis]
+                    if np.all(a_hi - a_lo > 1e-3):
+                        nxt.append((a_lo, a_hi))
+                    cur_lo[axis] = h_lo[axis]
+                if h_hi[axis] < cur_hi[axis]:
+                    b_lo, b_hi = cur_lo.copy(), cur_hi.copy()
+                    b_lo[axis] = h_hi[axis]
+                    if np.all(b_hi - b_lo > 1e-3):
+                        nxt.append((b_lo, b_hi))
+                    cur_hi[axis] = h_hi[axis]
+        pieces = nxt
+    out: List[Obstacle] = []
+    for plo, phi in pieces:
+        size = phi - plo
+        if np.any(size <= 1e-3):
+            continue
+        out.append(Obstacle(
+            object_id=f"{ob.object_id}_c{len(out)}" if len(pieces) > 1 else ob.object_id,
+            kind="box",
+            centre=tuple(float(v) for v in (plo + phi) / 2.0),
+            size=tuple(float(v) for v in size),
+            n_points=ob.n_points,
+            n_voxels=ob.n_voxels,
+            source=ob.source,
+        ))
+    return out
 
 
 def obstacle_id(centre: Sequence[float]) -> str:
@@ -541,6 +608,7 @@ class RunData:
     params: Dict[str, Any]
     K: np.ndarray
     T_body_cam: np.ndarray
+    segmap: Optional[np.ndarray] = None
 
 
 def load_run(run_dir: Path, hand_eye: Optional[Path] = None) -> RunData:
@@ -548,7 +616,26 @@ def load_run(run_dir: Path, hand_eye: Optional[Path] = None) -> RunData:
     depth = np.load(run_dir / "depth.npy").astype(np.float64)
     params = json.loads((run_dir / "params.json").read_text())
     K = calib_mod.get_rectified_K(params)
-    return RunData(run_dir, depth, params, K, load_T_body_cam(hand_eye))
+    seg_path = run_dir / "sam2" / "segmap.npy"
+    segmap = np.load(seg_path) if seg_path.is_file() else None
+    if segmap is not None and segmap.shape != depth.shape:
+        raise ValueError(f"segmap {segmap.shape} != depth {depth.shape}")
+    return RunData(run_dir, depth, params, K, load_T_body_cam(hand_eye), segmap)
+
+
+def backproject_pixels(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray,
+                       mask: np.ndarray) -> np.ndarray:
+    """Back-project only the pixels selected by ``mask`` (body frame)."""
+    vs, us = np.nonzero(np.asarray(mask, dtype=bool))
+    z = depth[vs, us]
+    ok = np.isfinite(z) & (z > 0)
+    vs, us, z = vs[ok], us[ok], z[ok]
+    if z.size == 0:
+        return np.zeros((0, 3))
+    X = (us - K[0, 2]) * z / K[0, 0]
+    Y = (vs - K[1, 2]) * z / K[1, 1]
+    P = np.stack([X, Y, z], 1)
+    return P @ T_body_cam[:3, :3].T + T_body_cam[:3, 3]
 
 
 def backproject_body(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray) -> np.ndarray:
@@ -621,6 +708,7 @@ def process(
     device: str = "auto",
     robot: Optional[RobotModel] = None,
     exclude_mask: Optional[np.ndarray] = None,
+    group: str = "auto",
 ) -> Result:
     """One frame -> collision objects, with per-stage timings.
 
@@ -628,6 +716,17 @@ def process(
     segmentation mask of the object being grasped: the target must not be
     published as an obstacle, or the planner refuses to reach it. Everything
     else in the scene is still treated as solid.
+
+    ``group`` selects how points become objects:
+
+    * ``"geometry"`` - the original 26-connected voxel clustering. A connected
+      scene (box side + table + wall) is one object, which is how a 39x72x57 cm
+      blob came to subsume the grasp target.
+    * ``"mask"`` / ``"auto"`` - every SAM2 segment in ``run.segmap`` becomes its
+      own obstacle, fitted only to its own points, and the segmentation is then
+      removed from the geometric pass so nothing is published twice. Points
+      with no mask (floor, walls, the rest of the scene) still fall back to
+      geometric clustering, so the world is never under-populated.
     """
     t: Dict[str, float] = {}
 
@@ -655,6 +754,43 @@ def process(
         depth = depth.copy()
         n_excluded = int(((depth > 0) & m).sum())
         depth[m] = 0.0
+
+    # ---- semantic grouping: one obstacle per SAM2 segment -------------------
+    # Fitted from the segment's own pixels only, so an object next to a wall or
+    # standing on the table cannot inherit their extent.
+    mask_objects: List[Obstacle] = []
+    seg = run.segmap
+    if group in ("mask", "auto") and seg is not None:
+        tm = time.perf_counter()
+        for sid in [int(v) for v in np.unique(seg) if int(v) > 0]:
+            m = seg == sid
+            if int(m.sum()) < 20:
+                continue
+            pts_i = backproject_pixels(depth, run.K, run.T_body_cam, m)
+            if len(pts_i) < 20:
+                continue
+            cen_i, vox_i = voxel_downsample(pts_i, voxel)
+            if self_filter and len(cen_i):
+                own_i = (robot or RobotModel()).self_mask(cen_i, joints)
+                cen_i, vox_i = cen_i[~own_i], vox_i[~own_i]
+            if len(cen_i) < 2:
+                continue
+            lab_i = cluster_voxels(vox_i, min_cluster_voxels)
+            for lab in sorted(set(lab_i.tolist()) - {0}):
+                cl = cen_i[lab_i == lab]
+                parts = split_boxes(cl, max_extent=max_box_extent, max_boxes=max_boxes)
+                for k, ob in enumerate(parts):
+                    ob.source = f"mask:{sid}"
+                    ob.n_voxels = ob.n_points if len(parts) > 1 else int(len(cl))
+                    ob.object_id = (f"obj_s{sid}_{k}" if len(parts) > 1 else f"obj_s{sid}")
+                    mask_objects.append(ob)
+        t["mask_group"] = (time.perf_counter() - tm) * 1000.0
+
+    if group in ("mask", "auto") and seg is not None and mask_objects:
+        # the segments are published above; keep the geometric pass off them so
+        # the object is not also inside a scene-sized box
+        depth = depth.copy()
+        depth[seg > 0] = 0.0
 
     t0 = time.perf_counter()
     if use_torch:
@@ -696,13 +832,16 @@ def process(
     t0 = tick("support_plane", t0)
 
     if len(centres) == 0:
-        return Result([], t, {"points_in_workspace": int(len(pts)), "voxels": int(len(vox))},
+        return Result(mask_objects, t,
+                      {"points_in_workspace": int(len(pts)), "voxels": int(len(vox)),
+                       "mask_objects": len(mask_objects),
+                       "clusters": len(mask_objects)},
                       centres, self_pts, None, planes[0] if planes else None, planes)
 
     labels = cluster_voxels(vox, min_cluster_voxels)
     t0 = tick("cluster", t0)
 
-    obstacles: List[Obstacle] = []
+    obstacles: List[Obstacle] = list(mask_objects)
     # The support surfaces are still obstacles: publish each as a thin slab
     # clipped to the workspace so the planner cannot plan through the table.
     for i, p in enumerate(planes):
@@ -711,12 +850,18 @@ def process(
         y0, y1 = max(y0, ws["y"][0]), min(y1, ws["y"][1])
         if x1 <= x0 or y1 <= y0:
             continue
+        # The slab represents the material BELOW the surface, not above it: a
+        # 25 mm-tall object sitting on the plane would otherwise have its own
+        # centre inside the table box, and the planner would refuse to reach it.
+        thick = SUPPORT_PLANE_TOL_M * 2
         obstacles.append(Obstacle(
             object_id=f"support_{i}",
             kind="box",
-            centre=(float((x0 + x1) / 2), float((y0 + y1) / 2), float(p["height_m"])),
-            size=(float(x1 - x0), float(y1 - y0), SUPPORT_PLANE_TOL_M * 2),
+            centre=(float((x0 + x1) / 2), float((y0 + y1) / 2),
+                    float(p["height_m"]) - thick / 2),
+            size=(float(x1 - x0), float(y1 - y0), thick),
             n_points=int(p.get("n_points", 0)),
+            source="support",
         ))
     # points of each occupied voxel are represented by its centre; that is all
     # the fit needs at 2 cm resolution and keeps the cost flat.
@@ -741,14 +886,31 @@ def process(
                 else f"{obstacle_id(ob.centre)}_{i}"
             )
             obstacles.append(ob)
+    if mask_objects:
+        holes = [(_lo_hi(o)) for o in mask_objects if o.kind == "box"]
+        carved: List[Obstacle] = []
+        for ob in obstacles:
+            if ob.kind != "box" or ob.source.startswith(("support", "mask")):
+                carved.append(ob)
+                continue
+            carved.extend(carve_holes(ob, holes, ws))
+        obstacles = carved
     obstacles.sort(key=lambda o: -o.n_voxels)
     t0 = tick("fit", t0)
 
+    voxel_volume = float(voxel) ** 3
+    occupied = float(len(vox)) * voxel_volume + sum(
+        max(o.n_voxels, 1) for o in mask_objects) * voxel_volume
+    published = float(sum(o.volume for o in obstacles))
     stats = {
         "points_in_workspace": int(len(pts)),
         "voxels_after_filters": int(len(vox)),
         "robot_voxels_removed": int(len(self_pts)),
         "clusters": len(obstacles),
+        "mask_objects": len(mask_objects),
+        "published_volume_m3": round(published, 6),
+        "occupied_volume_m3": round(occupied, 6),
+        "over_coverage": round(published / occupied, 2) if occupied > 0 else 0.0,
         "device": "cuda" if use_torch else "cpu",
     }
     return Result(obstacles, t, stats, centres, self_pts, None,
@@ -922,6 +1084,10 @@ def parse_args(argv=None):
                    help="split bigger clusters into boxes no larger than this [m]")
     p.add_argument("--max-boxes", type=int, default=24)
     p.add_argument("--support-plane", choices=("auto", "off"), default="auto")
+    p.add_argument("--group", choices=("auto", "geometric", "mask"), default="auto",
+                   help="auto/mask: one obstacle per SAM2 segment, geometry for the rest")
+    p.add_argument("--no-mask-group", action="store_true",
+                   help="force pure geometric clustering (the pre-2026-11-04 behaviour)")
     p.add_argument("--no-self-filter", action="store_true")
     p.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     p.add_argument("--exclude-segment", type=int, default=None,
@@ -994,6 +1160,7 @@ def main(argv=None) -> int:
                     self_filter=not args.no_self_filter,
                     support_plane=args.support_plane, device=args.device,
                     exclude_mask=exclude,
+                    group="geometric" if args.no_mask_group else args.group,
                 )
                 best = res if best is None else _merge_timings(best, res)
             res = best
