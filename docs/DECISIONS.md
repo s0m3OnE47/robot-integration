@@ -166,3 +166,52 @@ active depth (no such sensor on the robot).
 CGN raw `K1` (fx 286.95) while depth came from `P1` (fx 300.98), a 4.885 % lateral scale
 error, 45-68 mm at frame corners. Fixed; re-projection residual went from 15.84 px to
 0.000 px.
+
+---
+
+## D8. Task decomposition: LLM over a typed skill schema
+
+**Chosen:** an LLM proposes an ordered list of `{skill, args}` calls; a local
+validator (not the model) decides whether that list is legal; the executor runs
+it and hands failures back for a bounded re-plan. The LLM sees the skill
+registry, the world state and the failure history. It never sees a camera, a
+solver, or a pose it could compute, because no skill accepts a pose argument --
+targets are object ids and named regions, resolved by the backend from
+perception.
+
+**Alternatives considered**
+
+| candidate | verdict |
+|---|---|
+| Behaviour tree | Deterministic and inspectable, but the product is "accept a natural-language instruction". Every new instruction becomes a new tree and a new hand-written recovery branch; that is the thing we are trying to avoid. Still the right answer once an instruction set is fixed and audited. |
+| PDDL / task planning | Gives proofs and optimality, but needs a symbolic domain model (predicates, object fluents, effects) that we do not have and would have to maintain against a perception stack that is still changing. The cost lands before the first demo; the benefit (guaranteed plans) is only real if the model is already correct. |
+| PDDLStream / integrated task-and-motion | The rigorous version of the above, with sampling for geometry. Best long-term answer, largest up-front cost, and it still needs the same skill contracts this layer now defines. |
+| Fixed script | Not the product: the whole claim is that a high-level instruction is decomposed. Useful only as a fallback demo. |
+| End-to-end VLA policy | No skill boundary means no precondition checks and no audit trail; cannot be debugged with the existing verification in `pipeline/autonomy.py`. Out of scope for the MVP. |
+
+**Reasoning:** the decomposition layer is where the product value sits; the
+skills are the substrate. A typed schema gives the LLM a small, closed action
+space and gives us a place to refuse: the validator rejects an unknown skill, an
+invented argument, a raw pose, an out-of-range lift, a `place` before a `grasp`,
+a `home` while carrying, and any motion on a stale observation -- all before a
+trajectory is requested. That is the property a behaviour tree gives for free
+and an unconstrained LLM does not; the schema is how we buy it back without
+enumerating instructions.
+
+Re-planning is deliberately narrower than "ask again". The failed call is
+blocked outright: a plan-level repeat is the same attempt with a new timestamp,
+not a retry -- the rule `autonomy.py` already applies to failed grasp poses.
+Transient faults are retried inside the skill backend (`RetryingBackend`), only
+for skills the registry marks retryable; the planner exists for what a retry
+cannot fix (wrong object, blocked region, an orientation that needs a regrasp).
+An identical plan is rejected by key, each object has a two-attempt cap, and
+there are hard bounds of 12 steps and 3 re-plans. When the budget is spent the
+runner goes home and stops rather than looping.
+
+**Would change if:** the instruction set stabilises and is audited, in which
+case the recorded plans become behaviour-tree branches and the LLM is only the
+front end that selects one; or we need multi-arm concurrency and scheduling
+guarantees, where an HTN/BT with explicit resource locks is the honest tool; or
+the symbolic domain becomes stable enough that PDDLStream's guarantees are
+worth its maintenance. The skill registry and validator survive all three
+switches unchanged -- they are the contract, not the planner.

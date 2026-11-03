@@ -1,0 +1,1007 @@
+#!/usr/bin/env python3
+"""Typed atomic-skill contract for the OpenArm task layer.
+
+Why this exists
+---------------
+The planner's only job is to *choose and order* skills. Everything that could
+injure the robot or the operator -- where to move, how wide to open, how far to
+lift -- belongs to the skill implementation, not to the model. This module is
+the boundary that makes that split enforceable:
+
+* every skill declares its argument types **and bounds**, so a hallucinated
+  argument is rejected before anything moves;
+* every skill declares its preconditions, so an order that cannot physically
+  work (``place`` before ``grasp``) is rejected at plan time;
+* every skill declares its failure modes and whether a retry can help, so the
+  planner is told what a failure means instead of inventing a story about it;
+* backends are injected, so the whole layer runs against fakes with no CAN,
+  no ROS and no hardware.
+
+There is deliberately **no pose argument anywhere**. A pose the planner cannot
+know is a pose the planner must not type. Targets are symbolic (object ids,
+named regions) and are resolved by the backend from the world state, which is
+produced by perception. This is the hard line: the LLM picks *what* and *in
+what order*, never *where*.
+
+Units are metres and radians. Poses live in ``openarm_body_link0``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import time
+from dataclasses import dataclass, field, replace
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+# --- bounds -----------------------------------------------------------------
+
+SCAN_TTL_S = 5.0            # a world observation older than this is not trusted
+MIN_LIFT_DZ_M = 0.005
+MAX_LIFT_DZ_M = 0.150
+MIN_SPEED = 0.01
+MAX_SPEED = 0.25            # same ceiling as autonomy.MAX_VELOCITY_SCALE
+DEFAULT_SPEED = 0.05
+
+
+# --- world state ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ObjectState:
+    """One perceived object, in the body frame.
+
+    ``label_yaw_rad`` is the yaw of the label pattern about the body Z axis, as
+    reported by perception. It is ``None`` when the label has not been located;
+    ``orient`` then has nothing to aim at and must fail rather than guess.
+    ``label_up_possible`` is perception's verdict on whether a tool-axis
+    rotation is enough to put the label on the top face. A package lying on
+    its side needs a regrasp, which this skill set does not have.
+    """
+
+    id: str
+    label: str = ""
+    xyz: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    yaw_rad: float = 0.0
+    width_m: Optional[float] = None
+    visible: bool = True
+    graspable: bool = True
+    label_yaw_rad: Optional[float] = None
+    label_up_possible: Optional[bool] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "label": self.label,
+            "xyz": [round(float(v), 4) for v in self.xyz],
+            "yaw_rad": round(float(self.yaw_rad), 4),
+            "width_m": self.width_m,
+            "visible": self.visible,
+            "graspable": self.graspable,
+            "label_yaw_rad": self.label_yaw_rad,
+            "label_up_possible": self.label_up_possible,
+        }
+
+    @classmethod
+    def from_dict(cls, oid: str, raw: Mapping[str, Any]) -> "ObjectState":
+        return cls(
+            id=oid,
+            label=str(raw.get("label", oid)),
+            xyz=tuple(float(v) for v in raw.get("xyz", (0.0, 0.0, 0.0))),  # type: ignore[arg-type]
+            yaw_rad=float(raw.get("yaw_rad", 0.0)),
+            width_m=None if raw.get("width_m") is None else float(raw["width_m"]),
+            visible=bool(raw.get("visible", True)),
+            graspable=bool(raw.get("graspable", True)),
+            label_yaw_rad=None if raw.get("label_yaw_rad") is None else float(raw["label_yaw_rad"]),
+            label_up_possible=raw.get("label_up_possible"),
+        )
+
+
+@dataclass(frozen=True)
+class RegionState:
+    """A named place or approach pose known to the cell (not perceived)."""
+
+    name: str
+    xyz: Tuple[float, float, float]
+    yaw_rad: float = 0.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"xyz": [round(float(v), 4) for v in self.xyz], "yaw_rad": round(float(self.yaw_rad), 4)}
+
+    @classmethod
+    def from_dict(cls, name: str, raw: Mapping[str, Any]) -> "RegionState":
+        return cls(
+            name=name,
+            xyz=tuple(float(v) for v in raw.get("xyz", (0.0, 0.0, 0.0))),  # type: ignore[arg-type]
+            yaw_rad=float(raw.get("yaw_rad", 0.0)),
+        )
+
+
+@dataclass
+class WorldState:
+    """What the task layer believes, and how old that belief is."""
+
+    frame: str = "openarm_body_link0"
+    objects: Dict[str, ObjectState] = field(default_factory=dict)
+    regions: Dict[str, RegionState] = field(default_factory=dict)
+    held: Optional[str] = None
+    scan_age_s: float = float("inf")
+
+    def is_fresh(self, ttl_s: float = SCAN_TTL_S) -> bool:
+        return float(self.scan_age_s) <= float(ttl_s)
+
+    def context(self, ttl_s: float = SCAN_TTL_S) -> "PlanContext":
+        return PlanContext(
+            held=self.held,
+            objects=dict(self.objects),
+            regions=dict(self.regions),
+            scanned=False,
+            fresh=self.is_fresh(ttl_s),
+        )
+
+    def to_dict(self, ttl_s: float = SCAN_TTL_S) -> Dict[str, Any]:
+        return {
+            "frame": self.frame,
+            "scan_age_s": None if math.isinf(self.scan_age_s) else round(float(self.scan_age_s), 3),
+            "fresh": self.is_fresh(ttl_s),
+            "held": self.held,
+            "objects": {k: v.to_dict() for k, v in self.objects.items()},
+            "regions": {k: v.to_dict() for k, v in self.regions.items()},
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "WorldState":
+        age = raw.get("scan_age_s")
+        return cls(
+            frame=str(raw.get("frame", "openarm_body_link0")),
+            objects={k: ObjectState.from_dict(k, v) for k, v in (raw.get("objects") or {}).items()},
+            regions={k: RegionState.from_dict(k, v) for k, v in (raw.get("regions") or {}).items()},
+            held=raw.get("held"),
+            scan_age_s=float("inf") if age is None else float(age),
+        )
+
+
+@dataclass
+class PlanContext:
+    """Plan-time or run-time state used to check preconditions.
+
+    ``scanned`` means a ``scan()`` appears earlier *in this plan*, so an object
+    id that is not in the stale snapshot may legitimately appear after it.
+    ``fresh`` means motion is allowed: a recent observation exists, either from
+    the world snapshot or from a scan earlier in the plan.
+    """
+
+    held: Optional[str] = None
+    objects: Dict[str, ObjectState] = field(default_factory=dict)
+    regions: Dict[str, RegionState] = field(default_factory=dict)
+    scanned: bool = False
+    fresh: bool = False
+
+    def copy(self) -> "PlanContext":
+        return replace(self, objects=dict(self.objects), regions=dict(self.regions))
+
+
+# --- skill declarations -----------------------------------------------------
+
+
+KINDS = ("object", "region", "float", "int", "enum", "bool")
+
+
+@dataclass(frozen=True)
+class ArgSpec:
+    name: str
+    kind: str
+    description: str = ""
+    required: bool = True
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
+    choices: Tuple[str, ...] = ()
+    default: Any = None
+    unit: str = ""
+
+    def describe(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"type": self.kind, "description": self.description}
+        if not self.required:
+            out["required"] = False
+            out["default"] = self.default
+        if self.minimum is not None:
+            out["min"] = self.minimum
+        if self.maximum is not None:
+            out["max"] = self.maximum
+        if self.choices:
+            out["choices"] = list(self.choices)
+        if self.unit:
+            out["unit"] = self.unit
+        return out
+
+
+@dataclass(frozen=True)
+class Skill:
+    name: str
+    summary: str
+    args: Tuple[ArgSpec, ...]
+    preconditions: Tuple[str, ...]
+    failure_modes: Tuple[str, ...]
+    retryable: bool
+    effect: str
+
+    def arg(self, name: str) -> Optional[ArgSpec]:
+        for spec in self.args:
+            if spec.name == name:
+                return spec
+        return None
+
+
+def _a(*args: Any, **kw: Any) -> ArgSpec:
+    return ArgSpec(*args, **kw)  # type: ignore[arg-type]
+
+
+SKILLS: Dict[str, Skill] = {
+    "scan": Skill(
+        name="scan",
+        summary="Refresh perception; return recognised objects with body-frame poses.",
+        args=(),
+        preconditions=("none",),
+        failure_modes=("camera_unavailable", "timeout", "no_objects_found"),
+        retryable=True,
+        effect="world.objects and scan_age_s are replaced by the observation",
+    ),
+    "move_to": Skill(
+        name="move_to",
+        summary="Collision-free motion to a named region (not a raw pose).",
+        args=(
+            _a("target", "region", "Named region from the world state, e.g. left_pad."),
+            _a("speed", "float", "Velocity/acceleration scale.", required=False,
+               minimum=MIN_SPEED, maximum=MAX_SPEED, default=DEFAULT_SPEED),
+        ),
+        preconditions=("world observation is fresh", "named region exists",
+                       "target is reachable and collision-free (checked by the planner stack)"),
+        failure_modes=("unknown_region", "unreachable", "no_plan", "motion_timeout",
+                       "stale_world"),
+        retryable=True,
+        effect="TCP moves; held object moves with it",
+    ),
+    "grasp": Skill(
+        name="grasp",
+        summary="Approach, close and verify a grasp on one object (delegates to the "
+                "closed-loop pick in pipeline/autonomy.py).",
+        args=(_a("object", "object", "Object id from the world state."),),
+        preconditions=("world observation is fresh", "hand is empty",
+                       "object is visible", "object is graspable",
+                       "a reachable grasp pose exists (IK filter)"),
+        failure_modes=("object_not_in_view", "no_reachable_grasp", "close_failed",
+                       "grasp_not_verified", "lift_not_verified", "hand_not_empty"),
+        retryable=False,   # the autonomy loop already retries poses; a plan-level
+                           # repeat must come with a new observation instead
+        effect="hand holds the object (held=object)",
+    ),
+    "lift": Skill(
+        name="lift",
+        summary="Vertical transfer of the held object.",
+        args=(_a("dz", "float", "Lift height.", minimum=MIN_LIFT_DZ_M,
+                 maximum=MAX_LIFT_DZ_M, unit="m"),),
+        preconditions=("hand is holding an object", "world observation is fresh"),
+        failure_modes=("nothing_held", "lift_not_verified", "motion_timeout", "stale_world"),
+        retryable=True,
+        effect="held object is dz higher",
+    ),
+    "place": Skill(
+        name="place",
+        summary="Move to a named region, lower, and release.",
+        args=(_a("target", "region", "Named region to place on, e.g. left_pad."),),
+        preconditions=("hand is holding an object", "world observation is fresh",
+                       "named region exists"),
+        failure_modes=("nothing_held", "unknown_region", "unreachable", "release_failed",
+                       "place_not_verified"),
+        retryable=True,
+        effect="hand is empty; object rests at the target region",
+    ),
+    "orient": Skill(
+        name="orient",
+        summary="Rotate the held object about the tool axis to a target label yaw.",
+        args=(
+            _a("object", "object", "Held object id."),
+            _a("goal", "enum", "Orientation goal, resolved by the backend from perception.",
+               choices=("label_up", "label_left", "label_right", "label_down"),
+               default="label_up", required=False),
+        ),
+        preconditions=("hand is holding this object", "world observation is fresh",
+                       "the label pose is known", "a tool-axis rotation can reach the goal"),
+        failure_modes=("not_held", "no_label_pose", "goal_needs_regrasp",
+                       "joint_limit", "motion_timeout", "orientation_not_verified"),
+        retryable=False,
+        effect="held object is rotated about the tool axis",
+    ),
+    "home": Skill(
+        name="home",
+        summary="Retreat to the known safe pose.",
+        args=(),
+        preconditions=("hand is empty",),
+        failure_modes=("unreachable", "motion_timeout"),
+        retryable=True,
+        effect="TCP at the home pose",
+    ),
+    "abort": Skill(
+        name="abort",
+        summary="Stop everything. Terminal: nothing after it is executed.",
+        args=(),
+        preconditions=("none",),
+        failure_modes=("none",),
+        retryable=False,
+        effect="motion stopped",
+    ),
+}
+
+
+# --- calls and failures -----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SkillCall:
+    skill: str
+    args: Mapping[str, Any] = field(default_factory=dict)
+
+    def key(self) -> str:
+        return json.dumps(
+            {"skill": self.skill, "args": dict(self.args)},
+            sort_keys=True, separators=(",", ":"), default=str,
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"skill": self.skill, "args": dict(self.args)}
+
+    def render(self) -> str:
+        if not self.args:
+            return f"{self.skill}()"
+        parts = ", ".join(f"{k}={v!r}" for k, v in self.args.items())
+        return f"{self.skill}({parts})"
+
+
+class SkillFailure(Exception):
+    """A skill ran and did not achieve its postcondition."""
+
+    def __init__(self, skill: str, code: str, detail: str, *,
+                 retryable: bool = False, evidence: Optional[Mapping[str, Any]] = None,
+                 object_id: Optional[str] = None) -> None:
+        super().__init__(f"{skill}: {code}: {detail}")
+        self.skill = skill
+        self.code = code
+        self.detail = detail
+        self.retryable = bool(retryable)
+        self.evidence: Dict[str, Any] = dict(evidence or {})
+        self.object_id = object_id
+
+
+@dataclass(frozen=True)
+class SkillResult:
+    ok: bool
+    skill: str
+    code: str = "ok"
+    detail: str = ""
+    evidence: Dict[str, Any] = field(default_factory=dict)
+    duration_s: float = 0.0
+    outputs: Dict[str, Any] = field(default_factory=dict)
+
+    def __bool__(self) -> bool:
+        return bool(self.ok)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "skill": self.skill,
+            "code": self.code,
+            "detail": self.detail,
+            "duration_s": round(float(self.duration_s), 4),
+            "evidence": self.evidence,
+            "outputs": self.outputs,
+        }
+
+
+# --- argument and precondition checking --------------------------------------
+
+
+def _check_arg(spec: ArgSpec, value: Any, ctx: PlanContext) -> List[str]:
+    """Validate one argument value. Returns human-readable violations."""
+    where = f"arg {spec.name!r}"
+    if spec.kind == "object":
+        if not isinstance(value, str) or not value:
+            return [f"{where} must be an object id (string), got {type(value).__name__}"]
+        if value in ctx.objects:
+            return []
+        if ctx.scanned:
+            # A scan earlier in this plan may reveal it; runtime will resolve it.
+            return []
+        return [f"{where}: unknown object {value!r}; available: {sorted(ctx.objects)}"]
+    if spec.kind == "region":
+        if not isinstance(value, str) or not value:
+            return [f"{where} must be a region name (string), got {type(value).__name__}"]
+        if value in ctx.regions:
+            return []
+        return [f"{where}: unknown region {value!r}; available: {sorted(ctx.regions)}"]
+    if spec.kind == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return [f"{where} must be a number, got {type(value).__name__}"]
+        if not math.isfinite(float(value)):
+            return [f"{where} must be finite"]
+        if spec.minimum is not None and float(value) < spec.minimum:
+            return [f"{where}={value} below minimum {spec.minimum}"]
+        if spec.maximum is not None and float(value) > spec.maximum:
+            return [f"{where}={value} above maximum {spec.maximum}"]
+        return []
+    if spec.kind == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            return [f"{where} must be an integer, got {type(value).__name__}"]
+        return []
+    if spec.kind == "enum":
+        if value not in spec.choices:
+            return [f"{where}={value!r} not in {list(spec.choices)}"]
+        return []
+    if spec.kind == "bool":
+        if not isinstance(value, bool):
+            return [f"{where} must be true/false"]
+        return []
+    return [f"{where} has unknown kind {spec.kind!r}"]
+
+
+def normalise_call(skill: str, args: Optional[Mapping[str, Any]]) -> Tuple[SkillCall, List[str]]:
+    """Coerce raw planner output into a canonical call, filling defaults.
+
+    Unknown argument names are rejected here and nowhere else: a misspelt or
+    invented argument must not survive to execution where it would be silently
+    ignored by ``fn(**args)``.
+    """
+    decl = SKILLS.get(skill)
+    if decl is None:
+        return SkillCall(skill=skill, args=dict(args or {})), [
+            f"unknown skill {skill!r}; available: {sorted(SKILLS)}"
+        ]
+    raw = dict(args or {})
+    violations: List[str] = []
+    for name in raw:
+        if decl.arg(name) is None:
+            known = [a.name for a in decl.args]
+            violations.append(f"{skill}: unknown argument {name!r}; expected {known}")
+    out: Dict[str, Any] = {}
+    for spec in decl.args:
+        if spec.name in raw:
+            out[spec.name] = raw[spec.name]
+        elif spec.required:
+            violations.append(f"{skill}: missing required argument {spec.name!r}")
+        else:
+            out[spec.name] = spec.default
+    return SkillCall(skill=skill, args=out), violations
+
+
+def check_call(call: SkillCall, ctx: PlanContext,
+               ttl_s: float = SCAN_TTL_S) -> List[str]:
+    """Check argument types, preconditions and physical ordering.
+
+    This is the single gate used both when a plan is built (all checks) and
+    when a call is about to execute (same checks, against the live world). It
+    never mutates ``ctx``: the caller decides when to apply the effect, so a
+    rejected plan leaves the world untouched.
+    """
+    decl = SKILLS.get(call.skill)
+    if decl is None:
+        return [f"unknown skill {call.skill!r}"]
+    v: List[str] = []
+    for spec in decl.args:
+        if spec.name not in call.args:
+            v.append(f"{call.skill}: missing argument {spec.name!r}")
+            continue
+        v.extend(_check_arg(spec, call.args[spec.name], ctx))
+    if v:
+        return v
+
+    # Motion needs a trusted observation, unless the skill does not move.
+    if call.skill in ("move_to", "grasp", "lift", "place", "orient"):
+        if not ctx.fresh:
+            v.append(
+                f"{call.skill}: world observation is stale or empty; a scan() must "
+                "precede any motion"
+            )
+
+    if call.skill == "grasp":
+        oid = call.args["object"]
+        if ctx.held is not None:
+            v.append(f"grasp: hand already holds {ctx.held!r}; place it first")
+        obj = ctx.objects.get(oid)
+        if obj is not None:
+            if not obj.visible:
+                v.append(f"grasp: object {oid!r} is not visible")
+            if not obj.graspable:
+                v.append(f"grasp: object {oid!r} is marked not graspable")
+    elif call.skill == "lift":
+        if ctx.held is None:
+            v.append("lift: nothing is held")
+    elif call.skill == "place":
+        if ctx.held is None:
+            v.append("place: nothing is held")
+        region = ctx.regions.get(call.args.get("target"))
+        if region is not None:
+            # The place pose is the region; the backend adds approach geometry.
+            if not all(math.isfinite(float(x)) for x in region.xyz):
+                v.append(f"place: region {call.args['target']!r} has a non-finite pose")
+    elif call.skill == "orient":
+        oid = call.args["object"]
+        if ctx.held != oid:
+            v.append(f"orient: {oid!r} is not the held object (held={ctx.held!r})")
+        obj = ctx.objects.get(oid)
+        if obj is not None:
+            if obj.label_yaw_rad is None:
+                v.append(f"orient: label pose for {oid!r} is unknown; cannot aim at it")
+            if call.args.get("goal") == "label_up" and obj.label_up_possible is False:
+                v.append(
+                    f"orient: {oid!r} needs a regrasp to put its label on top; a "
+                    "tool-axis rotation cannot do it"
+                )
+    elif call.skill == "home":
+        if ctx.held is not None:
+            v.append(f"home: still holding {ctx.held!r}; place it first")
+    return v
+
+
+def apply_effect(call: SkillCall, result: SkillResult, ctx: PlanContext,
+                 ttl_s: float = SCAN_TTL_S) -> None:
+    """Advance the simulated state after a *successful* call."""
+    if not result.ok:
+        return
+    if call.skill == "scan":
+        ctx.fresh = True
+        ctx.scanned = True
+        for oid, raw in (result.outputs.get("objects") or {}).items():
+            ctx.objects[oid] = raw if isinstance(raw, ObjectState) else ObjectState.from_dict(oid, raw)
+    elif call.skill == "grasp":
+        ctx.held = str(call.args["object"])
+    elif call.skill == "place":
+        ctx.held = None
+
+
+def apply_effect_world(call: SkillCall, result: SkillResult, world: WorldState,
+                       ttl_s: float = SCAN_TTL_S) -> None:
+    """Advance the real world model after a successful call (used by the runner)."""
+    ctx = world.context(ttl_s)
+    apply_effect(call, result, ctx, ttl_s)
+    world.objects = ctx.objects
+    world.held = ctx.held
+    if call.skill == "scan" and result.ok:
+        world.scan_age_s = 0.0
+
+
+# --- prompt contract --------------------------------------------------------
+
+
+def contract_text() -> str:
+    """The skill registry as text for the planner prompt."""
+    lines: List[str] = []
+    for name, s in SKILLS.items():
+        lines.append(f"- {name}: {s.summary}")
+        if s.args:
+            for a in s.args:
+                bits = [f"    {a.name} ({a.kind})"]
+                if a.description:
+                    bits.append(f"- {a.description}")
+                if a.minimum is not None or a.maximum is not None:
+                    bits.append(f"[{a.minimum}, {a.maximum}]")
+                if a.choices:
+                    bits.append(f"one of {list(a.choices)}")
+                if not a.required:
+                    bits.append(f"default {a.default!r}")
+                lines.append(" ".join(bits))
+        else:
+            lines.append("    (no arguments)")
+        lines.append(f"    preconditions: {'; '.join(s.preconditions)}")
+        lines.append(f"    failure modes: {', '.join(s.failure_modes)}")
+        lines.append(f"    retryable: {'yes' if s.retryable else 'no -- needs a new observation or a different plan'}")
+    return "\n".join(lines)
+
+
+def contract_json() -> Dict[str, Any]:
+    """The registry as JSON, for tool-style prompts and tests."""
+    return {
+        name: {
+            "summary": s.summary,
+            "args": {a.name: a.describe() for a in s.args},
+            "preconditions": list(s.preconditions),
+            "failure_modes": list(s.failure_modes),
+            "retryable": s.retryable,
+        }
+        for name, s in SKILLS.items()
+    }
+
+
+# --- backends ---------------------------------------------------------------
+
+
+ORIENT_TARGET_YAW = {
+    # Yaw of the label's reading direction in the body frame. "Up" means the
+    # label reads away from the robot, which is what the head camera sees as
+    # upright. This is the backend's geometry, not the planner's.
+    "label_up": 0.0,
+    "label_left": math.pi / 2.0,
+    "label_right": -math.pi / 2.0,
+    "label_down": math.pi,
+}
+
+
+class SkillBackend:
+    """Interface every backend implements. One method per skill, typed.
+
+    ``execute`` is the only entry point the runner uses: it checks
+    preconditions against the live context, dispatches to the typed method,
+    times it, and converts exceptions into a failed :class:`SkillResult` so a
+    single bad skill cannot take down the run loop.
+    """
+
+    name = "base"
+
+    def scan(self) -> SkillResult:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    def move_to(self, target: str, speed: float = DEFAULT_SPEED) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def grasp(self, object: str) -> SkillResult:  # noqa: A002 - matches skill arg  # pragma: no cover
+        raise NotImplementedError
+
+    def lift(self, dz: float) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def place(self, target: str) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002  # pragma: no cover
+        raise NotImplementedError
+
+    def home(self) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def abort(self) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def execute(self, call: SkillCall, ctx: PlanContext,
+                ttl_s: float = SCAN_TTL_S) -> SkillResult:
+        violations = check_call(call, ctx, ttl_s)
+        if violations:
+            return SkillResult(
+                ok=False, skill=call.skill, code="precondition_failed",
+                detail="; ".join(violations), evidence={"violations": violations},
+            )
+        fn = getattr(self, call.skill, None)
+        if fn is None:
+            return SkillResult(False, call.skill, "not_implemented",
+                               f"{type(self).__name__} has no {call.skill}()")
+        t0 = time.monotonic()
+        try:
+            result = fn(**dict(call.args))
+        except SkillFailure as exc:
+            result = SkillResult(False, call.skill, exc.code, exc.detail,
+                                 dict(exc.evidence))
+        except Exception as exc:  # noqa: BLE001 - a backend bug is a failed call
+            result = SkillResult(False, call.skill, "exception",
+                                 f"{type(exc).__name__}: {exc}")
+        return replace(result, duration_s=time.monotonic() - t0)
+
+
+class FakeBackend(SkillBackend):
+    """Scripted backend: no hardware, no ROS, deterministic.
+
+    ``script`` maps a skill name to a queue of ``(ok, code, detail)`` tuples
+    consumed in order; once a queue is empty the skill succeeds. ``scan``
+    returns ``scan_objects`` if given, otherwise an empty observation.
+    """
+
+    name = "fake"
+
+    def __init__(
+        self,
+        script: Optional[Dict[str, List[Tuple[bool, str, str]]]] = None,
+        scan_objects: Optional[Dict[str, Dict[str, Any]]] = None,
+        log: Optional[Any] = None,
+    ) -> None:
+        self.script = {k: list(v) for k, v in (script or {}).items()}
+        self.scan_objects = scan_objects
+        self.calls: List[SkillCall] = []
+        self.events: List[Tuple[str, str, str]] = []
+        self.log = log or (lambda _msg: None)
+
+    def _record(self, skill: str) -> Optional[Tuple[bool, str, str]]:
+        self.calls.append(SkillCall(skill, {}))
+        queue = self.script.get(skill) or []
+        if queue:
+            ok, code, detail = queue.pop(0)
+            self.events.append((skill, code, detail))
+            return ok, code, detail
+        return None
+
+    def _ok(self, skill: str, detail: str = "", **evidence: Any) -> SkillResult:
+        self.events.append((skill, "ok", detail))
+        return SkillResult(True, skill, "ok", detail, evidence)
+
+    def scan(self) -> SkillResult:
+        scripted = self._record("scan")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "scan", scripted[1], scripted[2])
+        result = self._ok("scan", "observed", objects=dict(self.scan_objects or {}))
+        return replace(result, outputs={"objects": dict(self.scan_objects or {})})
+
+    def move_to(self, target: str, speed: float = DEFAULT_SPEED) -> SkillResult:
+        scripted = self._record("move_to")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "move_to", scripted[1], scripted[2])
+        return self._ok("move_to", f"at {target}", target=target, speed=speed)
+
+    def grasp(self, object: str) -> SkillResult:  # noqa: A002
+        scripted = self._record("grasp")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "grasp", scripted[1], scripted[2],
+                               {"object": object})
+        return self._ok("grasp", f"holding {object}", **{"object": object})
+
+    def lift(self, dz: float) -> SkillResult:
+        scripted = self._record("lift")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "lift", scripted[1], scripted[2], {"dz": dz})
+        return self._ok("lift", f"+{dz:.3f} m", dz=dz)
+
+    def place(self, target: str) -> SkillResult:
+        scripted = self._record("place")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "place", scripted[1], scripted[2], {"target": target})
+        return self._ok("place", f"released at {target}", target=target)
+
+    def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
+        scripted = self._record("orient")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "orient", scripted[1], scripted[2], {"goal": goal})
+        return self._ok("orient", f"{object} at {goal}", goal=goal)
+
+    def home(self) -> SkillResult:
+        scripted = self._record("home")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "home", scripted[1], scripted[2])
+        return self._ok("home", "at home")
+
+    def abort(self) -> SkillResult:
+        scripted = self._record("abort")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "abort", scripted[1], scripted[2])
+        return self._ok("abort", "stopped")
+
+
+class RealBackend(SkillBackend):
+    """Hardware-facing backend. Untested on the robot (no CAN adapters fitted).
+
+    This is also the required composition point: ``grasp`` is **not**
+    reimplemented here, it runs the existing closed-loop pick from
+    :mod:`pipeline.autonomy` (perceive -> plan -> close -> verify grasp ->
+    verify lift -> retry). The plan layer adds ordering and recovery; it does
+    not add a second definition of what a grasp is.
+
+    Poses are resolved here, from world-state regions, never accepted from the
+    planner. ``orient`` rotates about the body Z axis at the current TCP, which
+    is only correct for a top-down grasp; it refuses otherwise.
+    """
+
+    name = "real"
+
+    def __init__(
+        self,
+        *,
+        executor: Any,
+        perceive: Any,
+        hand_eye: Dict[str, Any],
+        world: WorldState,
+        arm: str = "left",
+        velocity_scale: float = DEFAULT_SPEED,
+        acceleration_scale: float = DEFAULT_SPEED,
+        labeller: Optional[Any] = None,
+        log: Any = print,
+    ) -> None:
+        self.executor = executor
+        self.perceive = perceive
+        self.hand_eye = hand_eye
+        self.world = world
+        self.arm = arm
+        self.velocity_scale = float(velocity_scale)
+        self.acceleration_scale = float(acceleration_scale)
+        self.labeller = labeller or (lambda seg_id, cands: f"obj_{seg_id}")
+        self.log = log
+        self._last_pose: Optional[Any] = None  # 4x4, numpy
+
+    # -- helpers -----------------------------------------------------------
+
+    def _T(self, xyz: Sequence[float], yaw: float = 0.0) -> Any:
+        import numpy as np
+
+        c, s = math.cos(float(yaw)), math.sin(float(yaw))
+        T = np.eye(4)
+        T[:3, :3] = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ np.diag([1.0, -1.0, -1.0])
+        T[:3, 3] = np.asarray(xyz, dtype=np.float64)
+        return T
+
+    def _region_T(self, name: str) -> Any:
+        region = self.world.regions.get(name)
+        if region is None:
+            raise SkillFailure("move_to", "unknown_region",
+                               f"{name!r} is not a known region: {sorted(self.world.regions)}")
+        return self._T(region.xyz, region.yaw_rad)
+
+    def _prompt_for(self, oid: str) -> str:
+        obj = self.world.objects.get(oid)
+        return obj.label if obj is not None and obj.label else oid
+
+    # -- skills ------------------------------------------------------------
+
+    def scan(self) -> SkillResult:
+        perception = self.perceive("", attempt=1, purpose="scan")
+        import numpy as np
+
+        objects: Dict[str, Dict[str, Any]] = {}
+        by_seg: Dict[str, List[Any]] = {}
+        for cand in getattr(perception, "candidates", []) or []:
+            by_seg.setdefault(str(cand.seg_id), []).append(cand)
+        for seg_id, cands in by_seg.items():
+            pts = np.stack([np.asarray(c.T_base, dtype=np.float64)[:3, 3] for c in cands])
+            centroid = np.median(pts, axis=0)
+            oid = self.labeller(seg_id, cands)
+            objects[oid] = {
+                "label": oid,
+                "xyz": [float(v) for v in centroid],
+                "width_m": cands[0].width_m,
+                "visible": True,
+                "graspable": True,
+            }
+        if not objects:
+            return SkillResult(False, "scan", "no_objects_found",
+                               "perception returned no candidates",
+                               {"run_dir": str(getattr(perception, "run_dir", ""))})
+        self.world.scan_age_s = 0.0
+        return SkillResult(True, "scan", "ok", f"{len(objects)} object(s)",
+                           {"run_dir": str(getattr(perception, "run_dir", ""))},
+                           outputs={"objects": objects})
+
+    def move_to(self, target: str, speed: float = DEFAULT_SPEED) -> SkillResult:
+        T = self._region_T(target)
+        self.executor.move("move_to", T)
+        self._last_pose = T
+        return SkillResult(True, "move_to", "ok", f"at {target}", {"target": target})
+
+    def grasp(self, object: str) -> SkillResult:  # noqa: A002
+        from pipeline import autonomy
+
+        if object not in self.world.objects and self.world.objects:
+            raise SkillFailure("grasp", "object_not_in_view",
+                               f"{object!r} is not in the world state",
+                               evidence={"known": sorted(self.world.objects)},
+                               object_id=object)
+        loop = autonomy.AutonomyLoop(
+            perceive=self.perceive,
+            execute=self.executor,
+            hand_eye=self.hand_eye,
+            place=False,
+            velocity_scale=self.velocity_scale,
+            acceleration_scale=self.acceleration_scale,
+            log=self.log,
+        )
+        result = loop.run(prompt=self._prompt_for(object))
+        payload = result.to_dict()
+        if not result:
+            raise SkillFailure("grasp", result.reason or "grasp_failed",
+                               f"autonomy loop: {result.reason}",
+                               evidence=payload, object_id=object)
+        # The loop's last successful attempt carries the committed lift pose;
+        # that is the only pose this layer can trust without its own FK.
+        try:
+            plan = result.attempts[-1].plan
+            self._last_pose = plan.named()["lift"]
+        except Exception:  # noqa: BLE001 - pose is optional; lift will refuse
+            self._last_pose = None
+        return SkillResult(True, "grasp", "ok", f"holding {object}", payload)
+
+    def lift(self, dz: float) -> SkillResult:
+        import numpy as np
+
+        if self._last_pose is None:
+            raise SkillFailure("lift", "no_pose",
+                               "current TCP pose is unknown; cannot lift relative to it")
+        T = np.asarray(self._last_pose, dtype=np.float64).copy()
+        T[2, 3] += float(dz)
+        self.executor.move("lift", T)
+        self._last_pose = T
+        return SkillResult(True, "lift", "ok", f"+{dz:.3f} m", {"dz": dz})
+
+    def place(self, target: str) -> SkillResult:
+        T = self._region_T(target)
+        self.executor.move("place", T)
+        opened = self.executor.open_gripper()
+        if not opened:
+            raise SkillFailure("place", "release_failed",
+                               f"gripper did not confirm release: {opened!r}")
+        self._last_pose = T
+        return SkillResult(True, "place", "ok", f"released at {target}",
+                           {"target": target, "verified": False})
+
+    def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
+        import numpy as np
+
+        obj = self.world.objects.get(object)
+        if obj is None or obj.label_yaw_rad is None:
+            raise SkillFailure("orient", "no_label_pose",
+                               f"label pose for {object!r} is unknown",
+                               object_id=object)
+        if self._last_pose is None:
+            raise SkillFailure("orient", "no_pose", "current TCP pose is unknown")
+        R = np.asarray(self._last_pose, dtype=np.float64)[:3, :3]
+        approach = R[:, 2]
+        if float(-approach[2]) < 0.7:
+            raise SkillFailure("orient", "goal_needs_regrasp",
+                               "tool axis is not vertical; a body-Z rotation would "
+                               "not rotate the object as intended",
+                               object_id=object)
+        target_yaw = ORIENT_TARGET_YAW.get(goal)
+        if target_yaw is None:
+            raise SkillFailure("orient", "unsupported_goal", f"unknown goal {goal!r}")
+        delta = math.atan2(math.sin(target_yaw - obj.label_yaw_rad),
+                           math.cos(target_yaw - obj.label_yaw_rad))
+        c, s = math.cos(delta), math.sin(delta)
+        Rz = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+        T = np.asarray(self._last_pose, dtype=np.float64).copy()
+        T[:3, :3] = Rz @ R
+        self.executor.move("orient", T)
+        self._last_pose = T
+        return SkillResult(True, "orient", "ok",
+                           f"rotated {math.degrees(delta):.1f} deg about tool axis",
+                           {"delta_rad": delta, "goal": goal, "verified": False})
+
+    def home(self) -> SkillResult:
+        if "home" in self.world.regions:
+            T = self._region_T("home")
+            self.executor.move("home", T)
+            self._last_pose = T
+            return SkillResult(True, "home", "ok", "at home")
+        self.executor.retreat()
+        self._last_pose = None
+        return SkillResult(True, "home", "ok", "retreated along the approach axis")
+
+    def abort(self) -> SkillResult:
+        self.executor.abort()
+        return SkillResult(True, "abort", "ok", "stopped")
+
+
+class RetryingBackend(SkillBackend):
+    """Retry only the skills the registry declares safe to retry.
+
+    This is what keeps the planner's rule ("never re-issue the failing call")
+    from throwing away ordinary transient faults. A ``move_to`` timeout is
+    retried here, in-process, against the same fresh world; a failed ``grasp``
+    is not, because the autonomy loop has already exhausted its pose retries
+    and a blind repeat would reproduce the failure.
+    """
+
+    name = "retrying"
+
+    def __init__(self, inner: SkillBackend, *, retries: int = 1, log: Any = None) -> None:
+        self.inner = inner
+        self.retries = max(0, int(retries))
+        self.log = log or (lambda _msg: None)
+        self.attempts: List[Tuple[str, str]] = []
+
+    def execute(self, call: SkillCall, ctx: PlanContext,
+                ttl_s: float = SCAN_TTL_S) -> SkillResult:
+        result = self.inner.execute(call, ctx, ttl_s)
+        self.attempts.append((call.key(), result.code))
+        decl = SKILLS.get(call.skill)
+        if result.ok or decl is None or not decl.retryable:
+            return result
+        for attempt in range(1, self.retries + 1):
+            self.log(f"  retry {attempt}/{self.retries} {call.render()} "
+                     f"after {result.code}")
+            result = self.inner.execute(call, ctx, ttl_s)
+            self.attempts.append((call.key(), result.code))
+            if result.ok:
+                break
+        return result
+
+    def __getattr__(self, item: str) -> Any:
+        # home()/abort() are called directly by the runner's stop path.
+        return getattr(self.inner, item)
