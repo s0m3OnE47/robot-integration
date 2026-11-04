@@ -195,16 +195,41 @@ def main(argv=None) -> int:
     for a, b in ARM_LINK_PAIRS:
         ha = mesh_half_extent(links.get(a, ""), desc_root)
         hb = mesh_half_extent(links.get(b, ""), desc_root)
-        # the capsule runs along the link's z; the radius has to cover the two
-        # perpendicular half-extents of whichever end is thicker
-        ra = max(ha[0], ha[1])
-        rb = max(hb[0], hb[1])
-        radius = max(ra, rb) + FIXED_EXTRA
+        # The capsule spans from link a's origin to link b's origin, so it
+        # represents link a's body: the radius comes from a's mesh only. Using
+        # both ends made the wrist capsule inherit the gripper's 84 mm width and
+        # balloon to 109 mm, which hid real clutter next to the hand.
+        radius = max(ha[0], ha[1]) + FIXED_EXTRA
         if radius <= FIXED_EXTRA:
             radius = 0.05
         capsules.append({"a": a, "b": b, "radius": round(float(radius), 4),
                          "mesh_half_extents_a": [round(v, 4) for v in ha],
                          "mesh_half_extents_b": [round(v, 4) for v in hb]})
+
+    # Plate-like links: a capsule around the hand would be a 168 mm sphere,
+    # which over-filters the clutter the gripper is about to touch and
+    # over-reports clearance. Model those as oriented boxes instead.
+    # the fingers are separate links, so the hand mesh stops at the palm; the
+    # box has to reach the TCP or the fingertips are unmodelled
+    tcp_offset = {}
+    for j in joints:
+        if j["type"] == "fixed" and j["child"].endswith("_hand_tcp"):
+            tcp_offset[j["parent"]] = float(j["xyz"][2])
+    boxes = []
+    for link in ("openarm_left_hand", "openarm_right_hand"):
+        h = mesh_half_extent(links.get(link, ""), desc_root)
+        if max(h) <= 0:
+            continue
+        perp = sorted([h[0], h[1]], reverse=True)
+        if perp[0] / max(perp[1], 1e-6) < 1.5:
+            continue                      # round enough for a capsule
+        reach = abs(tcp_offset.get(link, 0.0))
+        half_z = max(h[2], reach / 2.0) + FIXED_EXTRA
+        boxes.append({"link": link,
+                      "half_extents": [round(float(h[0] + FIXED_EXTRA), 4),
+                                       round(float(h[1] + FIXED_EXTRA), 4),
+                                       round(float(half_z), 4)],
+                      "offset": [0.0, 0.0, round(reach / 2.0, 4)]})
 
     payload = {
         "source": source,
@@ -217,12 +242,14 @@ def main(argv=None) -> int:
         "joints": joints,
         "arm_link_pairs": ARM_LINK_PAIRS,
         "capsules": capsules,
+        "self_filter_boxes": boxes,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, indent=1) + "\n")
     args.fixture.parent.mkdir(parents=True, exist_ok=True)
     args.fixture.write_text(xml)
-    print(f"wrote {args.out} ({len(joints)} joints, {len(capsules)} capsules)")
+    print(f"wrote {args.out} ({len(joints)} joints, {len(capsules)} capsules, "
+          f"{len(boxes)} boxes)")
     print(f"wrote {args.fixture} ({len(xml)} bytes)")
     for c in capsules[:4]:
         print(f"  {c['a']:>20s} -> {c['b']:<20s} r={c['radius']*1000:5.1f} mm  "

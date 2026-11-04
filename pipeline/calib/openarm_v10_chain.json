@@ -861,7 +861,7 @@
   {
    "a": "openarm_left_link1",
    "b": "openarm_left_link2",
-   "radius": 0.054,
+   "radius": 0.0525,
    "mesh_half_extents_a": [
     0.0475,
     0.047,
@@ -891,7 +891,7 @@
   {
    "a": "openarm_left_link3",
    "b": "openarm_left_link4",
-   "radius": 0.0441,
+   "radius": 0.0437,
    "mesh_half_extents_a": [
     0.0387,
     0.0325,
@@ -951,7 +951,7 @@
   {
    "a": "openarm_left_link7",
    "b": "openarm_left_hand",
-   "radius": 0.0891,
+   "radius": 0.0365,
    "mesh_half_extents_a": [
     0.0285,
     0.0315,
@@ -996,7 +996,7 @@
   {
    "a": "openarm_right_link1",
    "b": "openarm_right_link2",
-   "radius": 0.054,
+   "radius": 0.0525,
    "mesh_half_extents_a": [
     0.0475,
     0.047,
@@ -1026,7 +1026,7 @@
   {
    "a": "openarm_right_link3",
    "b": "openarm_right_link4",
-   "radius": 0.0441,
+   "radius": 0.0437,
    "mesh_half_extents_a": [
     0.0387,
     0.0325,
@@ -1086,7 +1086,7 @@
   {
    "a": "openarm_right_link7",
    "b": "openarm_right_hand",
-   "radius": 0.0891,
+   "radius": 0.0365,
    "mesh_half_extents_a": [
     0.0285,
     0.0315,
@@ -1111,6 +1111,34 @@
     0.0,
     0.0,
     0.0
+   ]
+  }
+ ],
+ "self_filter_boxes": [
+  {
+   "link": "openarm_left_hand",
+   "half_extents": [
+    0.0335,
+    0.0891,
+    0.05
+   ],
+   "offset": [
+    0.0,
+    0.0,
+    0.045
+   ]
+  },
+  {
+   "link": "openarm_right_hand",
+   "half_extents": [
+    0.0335,
+    0.0891,
+    0.05
+   ],
+   "offset": [
+    0.0,
+    0.0,
+    0.045
    ]
   }
  ]

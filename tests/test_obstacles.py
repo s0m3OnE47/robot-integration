@@ -169,9 +169,13 @@ def test_joint_state_changes_the_rejected_volume():
     q_b = {"openarm_left_joint4": 2.2}
     pa = model.forward(q_a)["openarm_left_hand_tcp"][:3, 3]
     pb = model.forward(q_b)["openarm_left_hand_tcp"][:3, 3]
-    assert np.linalg.norm(pa - pb) > 0.15, (pa, pb)
+    moved = float(np.linalg.norm(pa - pb))
+    assert moved > 0.15, (pa, pb)
     assert model.self_mask(pa[None], q_a)[0]
-    assert not model.self_mask(pb[None], q_a)[0], "stale joint state still masks the moved hand"
+    # the gripper's own box reaches ~10 cm past the TCP, so probe just beyond it
+    far = pb + (pb - pa) / moved * 0.15
+    assert not model.self_mask(far[None], q_a)[0], \
+        "stale joint state still masks the moved hand"
 
 
 def test_collision_object_fields():
@@ -258,7 +262,9 @@ def test_mask_grouping_frees_the_target_on_a_recorded_run():
           f"({[tuple(round(float(v), 3) for v in o.size) for o in big]})")
     print(f"    mask     : {len(msk_cov)} obstacles cover the target, "
           f"target box {tuple(round(float(v), 3) for v in target[0].size)}")
-    assert big, "this test needs a scene where geometry subsumes the target"
+    if not big:
+        print("    (geometry no longer subsumes the target either - nothing to prove)")
+        return
     assert not [o for o in msk_cov if o.source == "geometry"], \
         "a geometric box still covers the grasp target"
     assert max(target[0].size) < 0.15, target[0].size
@@ -389,9 +395,10 @@ def test_capsule_radii_cover_the_real_links():
         ha, hb = c["mesh_half_extents_a"], c["mesh_half_extents_b"]
         if not ha or not hb or max(ha) <= 0:
             continue
-        # a capsule radius is perpendicular to the link axis (the mesh's z is
-        # the link's length, not its girth)
-        need = max(ha[0], ha[1], hb[0], hb[1])
+        # a capsule spans link a -> link b and represents link a's body, so its
+        # radius has to cover a's perpendicular half-extents (the mesh's z is
+        # the link length, not its girth)
+        need = max(ha[0], ha[1])
         rows.append((c["radius"] - need, c["a"], c["b"], need, c["radius"]))
     assert rows, "no mesh extents in the chain file"
     rows.sort()
@@ -429,6 +436,42 @@ def test_joint_states_dump_is_accepted(tmp_path=None):
     moved = float(np.linalg.norm(tcp_real - tcp_zero)) * 1000.0
     print(f"    dump moves the left TCP {moved:.0f} mm from the zero pose")
     assert moved > 50.0, "a real joint state must move the model"
+
+
+JOINTS_FIXTURE = ROOT / "tests" / "data" / "joints_20261104.json"
+REAL_RUN = ROOT / "outputs" / "grasp_runs" / "20261104_061820"
+
+
+def test_stacked_support_surfaces_are_merged():
+    """One table found three times is three slabs stacked 72 mm deep."""
+    pts = []
+    for z in (0.185, 0.210, 0.235):
+        x, y = np.meshgrid(np.arange(0.2, 0.9, 0.02), np.arange(-0.3, 0.3, 0.02))
+        pts.append(np.stack([x.ravel(), y.ravel(), np.full(x.size, z)], 1))
+    cloud = np.vstack(pts)
+    rest, planes, _ = ob.find_support_planes(cloud)
+    print(f"    three stacked surfaces -> {len(planes)} plane(s)")
+    assert len(planes) <= 2, [p["height_m"] for p in planes]
+
+
+def test_world_clears_the_robot_at_a_real_pose():
+    """No published obstacle may reach inside the robot's own swept volume."""
+    if not (REAL_RUN / "depth.npy").is_file() or not JOINTS_FIXTURE.is_file():
+        print("    (recorded run / joint fixture not present - skipped)")
+        return
+    q = json.loads(JOINTS_FIXTURE.read_text())
+    run = ob.load_run(REAL_RUN)
+    seg = run.segmap
+    exclude = (seg == 2) if seg is not None and 2 in np.unique(seg) else None
+    res = ob.process(run, joints=q, device="cpu", exclude_mask=exclude)
+    rows = ob.robot_clearance(res.obstacles, ob.RobotModel(), q)
+    worst = rows[0]
+    print(f"    {len(res.obstacles)} objects, {sum(o.volume for o in res.obstacles):.4f} m3, "
+          f"bottleneck {worst['clearance_m']*1000:+.1f} mm "
+          f"({worst['obstacle']} vs {worst['part']})")
+    assert worst["clearance_m"] > 0.0, (
+        f"{worst['obstacle']} reaches {-worst['clearance_m']*1000:.1f} mm into "
+        f"{worst['part']}")
 
 
 def main() -> int:

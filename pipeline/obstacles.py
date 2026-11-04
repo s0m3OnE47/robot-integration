@@ -77,6 +77,7 @@ SELF_MARGIN_M = 0.02        # extra clearance on top of each link radius
 MIN_CLUSTER_VOXELS = 8      # < this many voxels is sensor noise, not an object
 MAX_CLUSTER_POINTS = 200_000
 SUPPORT_PLANE_TOL_M = 0.012
+SUPPORT_SLAB_M = 0.012          # published slab thickness, below the surface
 
 # ---------------------------------------------------- OpenArm v10 kinematics
 # The chain is generated from the URDF by scripts/gen_kinematics_chain.py and
@@ -103,7 +104,10 @@ def _chain_tuples(chain: Dict[str, Any]):
         for j in chain["joints"]
     ]
     capsules = [(c["a"], c["b"], float(c["radius"])) for c in chain.get("capsules", [])]
-    return joints, capsules
+    boxes = [(b["link"], tuple(float(v) for v in b["half_extents"]),
+              tuple(float(v) for v in b.get("offset", [0.0, 0.0, 0.0])))
+             for b in chain.get("self_filter_boxes", [])]
+    return joints, capsules, boxes
 
 
 _CHAIN = None
@@ -118,7 +122,7 @@ def default_chain() -> Dict[str, Any]:
 
 # Back-compat names still imported by pipeline/path_check.py. Both are derived
 # from the chain above at import time; nothing here is hand-written any more.
-JOINTS, ARM_SEGMENTS = _chain_tuples(default_chain())
+JOINTS, ARM_SEGMENTS, SELF_FILTER_BOXES = _chain_tuples(default_chain())
 
 
 # Static body volumes in openarm_body_link0 (STL bounding boxes, metres):
@@ -165,9 +169,16 @@ class RobotModel:
         margin: float = SELF_MARGIN_M,
     ) -> None:
         chain = chain if chain is not None else default_chain()
-        built_joints, built_segments = _chain_tuples(chain)
+        built_joints, built_segments, built_boxes = _chain_tuples(chain)
         self.joints = list(joints if joints is not None else built_joints)
-        self.segments = list(segments if segments is not None else built_segments)
+        box_links = {name for name, _, _ in built_boxes}
+        # a capsule around a plate-like link (the gripper) is a 168 mm sphere:
+        # it over-filters the clutter the hand is about to touch and over-states
+        # clearance. Those links are tested as oriented boxes instead.
+        self.segments = list(segments if segments is not None
+                             else [c for c in built_segments if c[0] not in box_links])
+        self.segments = [c for c in self.segments if c[0] not in box_links]
+        self.boxes = list(built_boxes)
         self.chain_source = chain.get("source", str(CHAIN_PATH))
         self.margin = float(margin)
         self._by_parent: Dict[str, List[Any]] = {}
@@ -203,6 +214,15 @@ class RobotModel:
                 frontier.append(child)
         return frames
 
+    def capsules_named(self, q=None):
+        """(link_a, link_b, start, end, radius) for the swept-volume capsules."""
+        fr = self.forward(q)
+        out = []
+        for a, b, r in self.segments:
+            if a in fr and b in fr:
+                out.append((a, b, fr[a][:3, 3], fr[b][:3, 3], r + self.margin))
+        return out
+
     def capsules(self, q=None) -> List[Tuple[np.ndarray, np.ndarray, float]]:
         fr = self.forward(q)
         out = []
@@ -211,12 +231,26 @@ class RobotModel:
                 out.append((fr[a][:3, 3], fr[b][:3, 3], r + self.margin))
         return out
 
+    def link_boxes(self, q=None):
+        """Oriented boxes (centre, rotation, half-extents) for plate-like links."""
+        fr = self.forward(q)
+        out = []
+        for name, half, offset in self.boxes:
+            if name in fr:
+                R = fr[name][:3, :3]
+                centre = fr[name][:3, 3] + R @ np.asarray(offset)
+                out.append((name, centre, R, np.asarray(half) + self.margin))
+        return out
+
     def self_mask(self, points: np.ndarray, q=None) -> np.ndarray:
         """True where a point sits inside the robot's own swept volume."""
         p = np.asarray(points, dtype=np.float64).reshape(-1, 3)
         keep = np.zeros(len(p), dtype=bool)
         for start, end, radius in self.capsules(q):
             keep |= _point_segment_dist(p, start, end) < radius
+        for name, centre, R, half in self.link_boxes(q):
+            local = (p - centre) @ R
+            keep |= np.all(np.abs(local) <= half, axis=1)
         for lo, hi in (BODY_BOX, HEAD_BOX):
             lo = np.asarray(lo) - self.margin
             hi = np.asarray(hi) + self.margin
@@ -231,6 +265,62 @@ def _point_segment_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarr
         return np.linalg.norm(p - a, axis=1)
     t = np.clip(((p - a) @ ab) / denom, 0.0, 1.0)
     return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+
+
+def _obstacle_aabb(ob: Obstacle) -> Tuple[np.ndarray, np.ndarray]:
+    c = np.asarray(ob.centre, dtype=np.float64)
+    if ob.kind == "box":
+        h = np.asarray(ob.size, dtype=np.float64) / 2.0
+    else:
+        h = np.array([ob.radius, ob.radius, ob.height / 2.0])
+    return c - h, c + h
+
+
+def _dist_to_aabb(points: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    d = np.maximum(np.maximum(lo - points, points - hi), 0.0)
+    return np.linalg.norm(d, axis=1)
+
+
+def robot_clearance(
+    obstacles: Sequence[Obstacle],
+    model: Optional["RobotModel"] = None,
+    q: Optional[Dict[str, float]] = None,
+    *,
+    seg_samples: int = 40,
+    box_samples: Tuple[int, int, int] = (3, 6, 2),
+) -> List[Dict[str, Any]]:
+    """Distance from every published obstacle to the robot's own surface.
+
+    Negative = the obstacle reaches inside the robot's swept volume. This is
+    the number a planner refuses on, so it is the number worth measuring: a
+    world can pass "no link origin inside a box" and still be unusable.
+    """
+    model = model or RobotModel()
+    q = q or {}
+    caps = model.capsules_named(q)
+    boxes = model.link_boxes(q)
+    ts = np.linspace(0.0, 1.0, max(2, seg_samples))[:, None]
+    rows: List[Dict[str, Any]] = []
+    for ob in obstacles:
+        lo, hi = _obstacle_aabb(ob)
+        for a, b, p0, p1, radius in caps:
+            seg = p0 + (p1 - p0) * ts
+            d = float(np.min(_dist_to_aabb(seg, lo, hi)))
+            rows.append({"obstacle": ob.object_id, "source": ob.source,
+                         "part": a, "kind": "capsule",
+                         "clearance_m": d - radius, "distance_m": d,
+                         "volume_m3": ob.volume})
+        for name, centre, R, half in boxes:
+            g = [np.linspace(-h, h, n) for h, n in zip(half, box_samples)]
+            local = np.stack(np.meshgrid(*g, indexing="ij"), -1).reshape(-1, 3)
+            world = local @ R.T + centre
+            d = float(np.min(_dist_to_aabb(world, lo, hi)))
+            rows.append({"obstacle": ob.object_id, "source": ob.source,
+                         "part": name, "kind": "box",
+                         "clearance_m": d, "distance_m": d,
+                         "volume_m3": ob.volume})
+    rows.sort(key=lambda r: r["clearance_m"])
+    return rows
 
 
 # ------------------------------------------------------------------ shapes
@@ -503,6 +593,7 @@ def find_support_planes(
     min_extent_m: float = 0.20,
     max_horizontal_deg: float = 12.0,
     bin_m: float = 0.03,
+    merge_m: float = 0.05,
 ) -> Tuple[np.ndarray, List[Dict[str, Any]], np.ndarray]:
     """Find near-horizontal support surfaces (floor / table / box lid).
 
@@ -528,8 +619,8 @@ def find_support_planes(
         pts = points[live]
         z = pts[:, 2]
         lo, hi = float(z.min()), float(z.max())
-        if hi - lo < bin_m * 2:
-            break
+        if hi - lo < 1e-6:
+            break                     # a single height: nothing to split
         edges = np.arange(lo, hi + bin_m, bin_m)
         counts, edges = np.histogram(z, bins=edges)
         found = False
@@ -568,7 +659,8 @@ def _try_plane(pts, live, keep, centre_z, tol, floor_cos,
     if n[2] < floor_cos:
         return False
     d = -float(n @ mu)
-    inl = np.abs(pts @ n + d) < tol
+    inl = np.abs(pts @ n + d) < tol * 2.5     # wide: do not re-detect the same
+                                              # surface three bins later
     frac = float(inl.mean())
     if frac < min_frac:
         return False
@@ -843,7 +935,7 @@ def process(
         # The slab represents the material BELOW the surface, not above it: a
         # 25 mm-tall object sitting on the plane would otherwise have its own
         # centre inside the table box, and the planner would refuse to reach it.
-        thick = SUPPORT_PLANE_TOL_M * 2
+        thick = SUPPORT_SLAB_M
         obstacles.append(Obstacle(
             object_id=f"support_{i}",
             kind="box",
