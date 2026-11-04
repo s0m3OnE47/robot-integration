@@ -175,6 +175,7 @@ def check_path(
     threshold_m: float = DEFAULT_THRESHOLD_M,
     sample_step_m: float = DEFAULT_STEP_M,
     include_body: bool = False,
+    segments: Optional[Sequence[Tuple[str, str, float]]] = None,
 ) -> PathReport:
     """Minimum clearance between the arm along ``q_path`` and the obstacles.
 
@@ -188,6 +189,10 @@ def check_path(
     """
     obstacles = list(obstacles)
     model = model or RobotModel()
+    # ``segments`` lets a caller describe a different end effector: the default
+    # table ends in one 55 mm capsule from the hand to the TCP, which is far too
+    # fat for a parallel gripper and would flag every grasp as a desk collision.
+    segments = list(segments) if segments is not None else list(ARM_SEGMENTS)
     joint_names = [f"openarm_left_joint{i}" for i in range(1, 8)]
 
     if not q_path:
@@ -213,7 +218,7 @@ def check_path(
             qd = {n: float(v) for n, v in zip(joint_names, np.asarray(q).reshape(-1))}
         frames = model.forward(qd)
         wp_min = float("inf")
-        for a_name, b_name, radius in ARM_SEGMENTS:
+        for a_name, b_name, radius in segments:
             if not a_name.startswith("openarm_left") or a_name not in frames or b_name not in frames:
                 continue
             pts = capsule_points(frames[a_name][:3, 3], frames[b_name][:3, 3], sample_step_m)
@@ -232,7 +237,7 @@ def check_path(
             for name, (lo, hi) in (("torso", BODY_BOX), ("head", HEAD_BOX)):
                 size = np.asarray(hi, dtype=np.float64) - np.asarray(lo, dtype=np.float64)
                 centre = (np.asarray(hi, dtype=np.float64) + np.asarray(lo, dtype=np.float64)) / 2.0
-                for k, (a_name, b_name, radius) in enumerate(ARM_SEGMENTS):
+                for k, (a_name, b_name, radius) in enumerate(segments):
                     if not a_name.startswith("openarm_left") or k < 2:
                         continue
                     if a_name not in frames or b_name not in frames:

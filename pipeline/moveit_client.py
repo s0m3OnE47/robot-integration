@@ -222,8 +222,17 @@ class MoveItPickClient(Node):
         plan_only: bool = True,
         pos_tol: float = 0.01,
         ori_tol: float = 0.1,
+        start_state: Optional[Any] = None,
     ) -> Tuple[bool, Optional[JointTrajectory], str]:
-        """Plan (and optionally execute) a TCP pose for left|right arm."""
+        """Plan (and optionally execute) a TCP pose for left|right arm.
+
+        ``start_state`` (``moveit_msgs/RobotState``) makes the plan start from a
+        given joint configuration instead of the robot's current one. Without it
+        every leg of a multi-stage transfer is planned from wherever the arm is
+        *now*, so legs 2..n are planned from the wrong state - which is exactly
+        how the lift/transit/place legs fail with 99999 while direct IK says the
+        same targets are reachable.
+        """
         import rclpy
 
         if arm not in ARM_GROUPS:
@@ -245,6 +254,8 @@ class MoveItPickClient(Node):
                 ori_tol=ori_tol,
             )
         )
+        if start_state is not None:
+            req.start_state = start_state
         goal.request = req
         opts = PlanningOptions()
         opts.plan_only = bool(plan_only)
@@ -382,21 +393,49 @@ def plan_arm_sequence(
     named_poses: Dict[str, Pose],
     *,
     plan_only: bool = True,
+    chain: bool = True,
+    start_state: Optional[Any] = None,
+    pos_tol: float = 0.01,
+    ori_tol: float = 0.1,
 ) -> Dict[str, Any]:
-    """Plan each named pose in order; return trajectories and total length."""
+    """Plan the named poses in order, chaining each leg from the previous one.
+
+    With ``chain`` (the default) leg *n+1* is planned with the *end state of leg
+    n* as its ``start_state``. Without it every leg is planned from the robot's
+    live state, which is only correct for the first leg: the rest are planned
+    from a configuration the arm will not be in. That defect produced three
+    consecutive 99999 plans on the 2026-11-04 transfer while direct IK returned
+    success for the same targets.
+
+    A failed leg stops the sequence instead of being skipped: the remaining legs
+    would otherwise be chained from a state the arm never reaches.
+    """
+    from moveit_msgs.msg import RobotState
+    from sensor_msgs.msg import JointState as _JointState
+
     trajectories: Dict[str, Any] = {}
     errors: Dict[str, str] = {}
+    start_states: Dict[str, List[float]] = {}
     total_len = 0.0
     ok_all = True
+
     for name, pose in named_poses.items():
-        ok, traj, msg = client.plan_pose(arm, pose, plan_only=plan_only)
+        start_states[name] = (
+            None if start_state is None else [float(v) for v in start_state.joint_state.position]
+        )
+        ok, traj, msg = client.plan_pose(
+            arm, pose, plan_only=plan_only, pos_tol=pos_tol, ori_tol=ori_tol,
+            start_state=start_state if chain else None,
+        )
         if not ok or traj is None:
             ok_all = False
             errors[name] = msg
             trajectories[name] = None
-            continue
+            break
+
+        joint_names = list(traj.joint_names) or list(ARM_GROUPS[arm]["joints"])
         trajectories[name] = {
-            "joint_names": list(traj.joint_names),
+            "joint_names": joint_names,
             "points": [
                 {
                     "positions": [float(x) for x in pt.positions],
@@ -408,13 +447,23 @@ def plan_arm_sequence(
             ],
         }
         total_len += trajectory_length(traj)
-        # Execute segment if not plan_only (MoveGroup already executed when plan_only=False)
+
+        if chain and traj.points:
+            rs = RobotState()
+            rs.joint_state = _JointState()
+            rs.joint_state.name = joint_names
+            rs.joint_state.position = [float(v) for v in traj.points[-1].positions]
+            start_state = rs
+
     return {
         "arm": arm,
         "ok": ok_all,
+        "chain": bool(chain),
         "length": total_len if ok_all else float("inf"),
         "trajectories": trajectories,
+        "start_states": start_states,
         "errors": errors,
+        "failed_at": None if ok_all else list(errors)[-1],
     }
 
 

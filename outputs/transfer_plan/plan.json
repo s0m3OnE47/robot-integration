@@ -1,0 +1,114 @@
+{
+  "tilt_deg": 60.0,
+  "fingertip_offset_tcp": [
+    -1.441988889405721e-17,
+    0.005472837338185425,
+    0.0054999999999995886
+  ],
+  "fingertip_clearance_mm": 25.05000000000021,
+  "stages": {
+    "pregrasp": [
+      0.2427,
+      0.1876,
+      0.2851
+    ],
+    "grasp": [
+      0.3206,
+      0.1876,
+      0.2401
+    ],
+    "lift": [
+      0.3206,
+      0.1876,
+      0.3523
+    ],
+    "transit": [
+      0.3424,
+      0.0054,
+      0.3523
+    ],
+    "descend": [
+      0.3424,
+      0.0054,
+      0.2983
+    ]
+  },
+  "legs": {
+    "pregrasp": {
+      "planned": true,
+      "waypoints": 58,
+      "duration_s": 5.64,
+      "min_clearance_mm": -51.9,
+      "ok": false,
+      "worst": {
+        "waypoint": 29,
+        "link": "openarm_left_hand",
+        "obstacle": "obs_3_2_2_1",
+        "clearance_mm": -51.9
+      },
+      "tcp_end": [
+        0.2427,
+        0.1876,
+        0.2851
+      ]
+    },
+    "grasp": {
+      "planned": true,
+      "waypoints": 32,
+      "duration_s": 3.02,
+      "min_clearance_mm": -23.6,
+      "ok": false,
+      "worst": {
+        "waypoint": 31,
+        "link": "openarm_left_hand",
+        "obstacle": "desk_slab",
+        "clearance_mm": -23.6
+      },
+      "tcp_end": [
+        0.3206,
+        0.1876,
+        0.2401
+      ]
+    },
+    "lift": {
+      "planned": true,
+      "waypoints": 43,
+      "duration_s": 4.17,
+      "min_clearance_mm": -23.6,
+      "ok": false,
+      "worst": {
+        "waypoint": 0,
+        "link": "openarm_left_hand",
+        "obstacle": "desk_slab",
+        "clearance_mm": -23.6
+      },
+      "tcp_end": [
+        0.3206,
+        0.1876,
+        0.3523
+      ]
+    },
+    "transit": {
+      "planned": true,
+      "waypoints": 35,
+      "duration_s": 3.38,
+      "min_clearance_mm": 52.0,
+      "ok": true,
+      "worst": {
+        "waypoint": 24,
+        "link": "openarm_left_hand",
+        "obstacle": "tape",
+        "clearance_mm": 52.0
+      },
+      "tcp_end": [
+        0.3424,
+        0.0054,
+        0.3523
+      ]
+    },
+    "descend": {
+      "planned": false
+    }
+  },
+  "chained": true
+}

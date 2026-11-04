@@ -1,0 +1,41 @@
+== geometry (checked, not assumed)
+desk plane z = 0.2123 m; shoulder z = 0.697
+fingertip in TCP frame = [-0.0, 0.0055, 0.0055]  (tool-axis offset +5.5 mm)
+  the brief said the tips hang 30 mm below the TCP; the URDF puts the finger
+  mesh 0.0805 m along the tool axis from a link frame 0.075 m behind the TCP,
+  and live TF agrees with that, so the tips are 5.5 mm PAST the TCP.
+
+tilt vs desk clearance at the grasp (fingertip = lowest point):
+     0 deg  -> tips z = 0.2346 m, clearance +22.3 mm
+    30 deg  -> tips z = 0.2353 m, clearance +23.0 mm
+    45 deg  -> tips z = 0.2362 m, clearance +23.9 mm
+    60 deg  -> tips z = 0.2374 m, clearance +25.1 mm
+
+clearance world: 21 objects from the run + desk box + remote + tape
+tilt    0 deg: 0/5 legs plan, fingertip clearance +22.3 mm, stopped at pregrasp (MoveIt error_code=99999)
+tilt   30 deg: 0/5 legs plan, fingertip clearance +23.0 mm, stopped at pregrasp (MoveIt error_code=99999)
+tilt   45 deg: 3/5 legs plan, fingertip clearance +23.9 mm, stopped at transit (MoveIt error_code=99999)
+tilt   60 deg: 4/5 legs plan, fingertip clearance +25.1 mm, stopped at descend (MoveIt error_code=99999)
+
+== chosen tilt: 60 deg (fingertip clearance +25.1 mm)
+
+== per-leg clearance (20 mm threshold, per waypoint)
+  pregrasp    58 wp   5.64 s  min clearance   -51.9 mm  REFUSED  (openarm_left_hand at waypoint 29 is -51.9 mm from obs_3_2_2_1 (threshold 20.0 mm))
+  grasp       32 wp   3.02 s  min clearance   -23.6 mm  REFUSED  (openarm_left_hand at waypoint 31 is -23.6 mm from desk_slab (threshold 20.0 mm))
+  lift        43 wp   4.17 s  min clearance   -23.6 mm  REFUSED  (openarm_left_hand at waypoint 0 is -23.6 mm from desk_slab (threshold 20.0 mm))
+  transit     35 wp   3.38 s  min clearance    52.0 mm  OK
+  descend   not planned
+
+== what the world looked like at planning time
+  /monitored_planning_scene carried 0 collision objects when this ran: the
+  published set had expired. move_group therefore planned in an EMPTY world,
+  so the clearance numbers above come from a reconstructed set (offline
+  pipeline.obstacles on run 20261104_061820 + desk + remote + tape), not from
+  the planner's own scene. Re-publish before executing.
+
+== per-leg detail
+  pregrasp    58 wp   5.64 s  min   -51.9 mm  REFUSED
+  grasp       32 wp   3.02 s  min   -23.6 mm  REFUSED
+  lift        43 wp   4.17 s  min   -23.6 mm  REFUSED
+  transit     35 wp   3.38 s  min    52.0 mm  OK
+  descend   NOT PLANNED
