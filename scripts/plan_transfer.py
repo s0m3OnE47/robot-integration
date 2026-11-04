@@ -173,31 +173,58 @@ def fingertip_clearance(tilt_deg: float, grasp_z: float, tip_z: float) -> float:
 
 def build_stages(tilt_deg: float, yaw_deg: float, *, standoff: float, lift: float,
                  over_height: float, release_height: float,
-                 grasp_offset: float = 0.0) -> List[Tuple[str, np.ndarray]]:
-    """pregrasp -> grasp -> lift -> transit -> descend (+ release is a gripper act)."""
+                 grasp_offset: float = 0.0, hop_m: float = 0.05,
+                 ) -> List[Tuple[str, str, np.ndarray]]:
+    """pregrasp / grasp / lift / transit hops / descend hops.
+
+    Returns ``(leg, sub_leg, pose)`` triples in execution order. The carry and
+    the descent are split into hops of at most ``hop_m`` because a single long
+    hop with a tilted tool does not plan: measured on the live move_group, the
+    one-shot transit at 45 deg returned 99999 while the same move in ~4 cm steps
+    with a TOP-DOWN tool planned every time. Hops chain through start_state, so
+    each one begins where the previous ended.
+    """
     approach = approach_vector(tilt_deg, yaw_deg)
-    # the commanded grasp point sits ``grasp_offset`` above the measured centre
-    # so the palm keeps a margin over the desk; the fingers still straddle the
-    # object because they reach below the TCP
     target = REMOTE + np.array([0.0, 0.0, float(grasp_offset)])
     T_grasp = tool_pose(target, approach)
     T_pre = T_grasp.copy()
     T_pre[:3, 3] = target - approach * standoff
 
-    # One orientation for the whole transfer. Re-orienting to tool-down while
-    # holding the object is a large wrist rotation next to the desk, and it is
-    # exactly the leg that failed in every earlier attempt; carrying the grasp
-    # tilt up, across and down keeps the wrist where it already is.
-    R = T_grasp[:3, :3]
-    lift_z = max(target[2] + lift, DESK_Z + over_height)
-    T_lift = np.eye(4); T_lift[:3, :3] = R
-    T_lift[:3, 3] = [target[0], target[1], lift_z]
-    T_over = np.eye(4); T_over[:3, :3] = R
-    T_over[:3, 3] = [TAPE[0], TAPE[1], lift_z]
-    T_desc = np.eye(4); T_desc[:3, :3] = R
-    T_desc[:3, 3] = [TAPE[0], TAPE[1], TAPE[2] + release_height]
-    return [("pregrasp", T_pre), ("grasp", T_grasp), ("lift", T_lift),
-            ("transit", T_over), ("descend", T_desc)]
+    def pose(xyz: np.ndarray, R: np.ndarray) -> np.ndarray:
+        T = np.eye(4)
+        T[:3, :3] = R
+        T[:3, 3] = xyz
+        return T
+
+    # Carry top-down: the wrist does not have to re-orient while holding the
+    # object next to the desk, and every hop below plans from the previous one.
+    R_down = tool_pose(np.zeros(3), (0.0, 0.0, -1.0))[:3, :3]
+    carry_z = max(target[2] + lift, DESK_Z + over_height)
+
+    # Lift in two hops: straight up in the GRASP orientation (a small move the
+    # solver handles from the grasp pose), then re-orient to the top-down carry
+    # high above the desk. Going straight from the 45 deg grasp to a top-down
+    # pose at the same instant is the hop that returns 99999.
+    out: List[Tuple[str, str, np.ndarray]] = [
+        ("pregrasp", "pregrasp", T_pre),
+        ("grasp", "grasp", T_grasp),
+        ("lift", "lift", pose(np.array([target[0], target[1], carry_z]), T_grasp[:3, :3])),
+        ("lift", "reorient", pose(np.array([target[0], target[1], carry_z]), R_down)),
+    ]
+
+    p0 = np.array([target[0], target[1], carry_z])
+    p1 = np.array([TAPE[0], TAPE[1], carry_z])
+    n = max(1, int(math.ceil(float(np.linalg.norm(p1 - p0)) / hop_m)))
+    for i in range(1, n + 1):
+        out.append(("transit", f"transit_{i}", pose(p0 + (p1 - p0) * (i / n), R_down)))
+
+    z_rel = TAPE[2] + release_height
+    n_down = max(1, int(math.ceil(abs(carry_z - z_rel) / hop_m)))
+    for i in range(1, n_down + 1):
+        z = carry_z + (z_rel - carry_z) * (i / n_down)
+        out.append(("descend", f"descend_{i}",
+                    pose(np.array([TAPE[0], TAPE[1], z]), R_down)))
+    return out
 
 
 def main() -> int:
@@ -220,6 +247,10 @@ def main() -> int:
     ap.add_argument("--release-height", type=float, default=0.045)
     ap.add_argument("--tilt", type=float, nargs="+", default=[0.0, 30.0, 45.0, 60.0])
     ap.add_argument("--threshold", type=float, default=0.020)
+    ap.add_argument("--hop-m", type=float, default=0.05,
+                    help="max translation per transit/descend hop [m]")
+    ap.add_argument("--ori-tol", type=float, default=0.15,
+                    help="orientation tolerance [rad] (0.15 works for the carry)")
     args = ap.parse_args()
 
     out = ROOT / args.out
@@ -357,13 +388,13 @@ def main() -> int:
         stages = build_stages(tilt, 0.0, standoff=args.standoff, lift=args.lift,
                               over_height=args.over_height,
                               release_height=args.release_height,
-                              grasp_offset=args.grasp_offset_m)
-        named = {name: pose_msg(T) for name, T in stages}
+                              grasp_offset=args.grasp_offset_m, hop_m=args.hop_m)
+        named = {f"{leg}/{sub}": pose_msg(T) for leg, sub, T in stages}
         res = plan_arm_sequence(client, args.arm, named, plan_only=True, chain=True,
-                                pos_tol=args.pos_tol_m, ori_tol=0.05)
+                                pos_tol=args.pos_tol_m, ori_tol=args.ori_tol)
         n_ok = sum(1 for v in res["trajectories"].values() if v is not None)
         clear = fingertip_clearance(tilt, REMOTE[2] + args.grasp_offset_m, tip_z)
-        say(f"tilt {tilt:4.0f} deg: {n_ok}/{len(stages)} legs plan, "
+        say(f"tilt {tilt:4.0f} deg: {n_ok}/{len(stages)} hops plan, "
             f"fingertip clearance {clear * 1000:+.1f} mm"
             + ("" if res["ok"] else f", stopped at {res['failed_at']} ({res['errors'].get(res['failed_at'])})"))
         if best is None or n_ok > best[1]:
@@ -378,38 +409,70 @@ def main() -> int:
         f"grasp raised {args.grasp_offset_m * 1000:.0f} mm, tolerance "
         f"{args.pos_tol_m * 1000:.0f} mm)")
 
-    # ---- clearance along every leg ----------------------------------------
+    # ---- clearance along every hop, aggregated per leg ---------------------
     say("")
-    say("== per-leg clearance (20 mm threshold, per waypoint)")
+    say(f"== per-hop clearance ({args.threshold * 1000:.0f} mm threshold, every waypoint)")
     per_leg: Dict[str, Any] = {}
-    for name, T in stages:
-        traj = res["trajectories"].get(name)
+    leg_order: List[str] = []
+    for leg, sub, _T in stages:
+        if leg not in leg_order:
+            leg_order.append(leg)
+        key = f"{leg}/{sub}"
+        traj = res["trajectories"].get(key)
+        entry = per_leg.setdefault(leg, {"planned": True, "hops": [],
+                                         "ok": True, "min_clearance_mm": 1e9,
+                                         "waypoints": 0, "duration_s": 0.0,
+                                         "points": None, "joint_names": None})
         if not traj:
-            say(f"  {name:9s} not planned")
-            per_leg[name] = {"planned": False}
+            entry["planned"] = False
+            entry["ok"] = False
+            entry["hops"].append({"name": sub, "planned": False,
+                                  "reason": res["errors"].get(key, "not planned")})
+            say(f"  {key:16s} not planned ({res['errors'].get(key, '')})")
             continue
         pts = [p["positions"] for p in traj["points"]]
         # the grasped object is inside the jaws from the grasp onwards; the
         # capsule model would flag the target it is meant to hold
         world = list(obstacles) + [remote_box, tape_box]
-        if name != "pregrasp":
+        if leg != "pregrasp":
             world = [o for o in world if o.object_id != "remote"]
-        rep = check_path(pts, world, threshold_m=args.threshold, segments=segments,
-                         model=fk_model)
+        rep = check_path(pts, world, threshold_m=args.threshold,
+                         segments=segments, model=fk_model)
         dur = float(traj["points"][-1]["time_from_start"])
-        per_leg[name] = {
+        entry["hops"].append({
+            "name": sub,
             "planned": True,
             "waypoints": len(pts),
             "duration_s": round(dur, 2),
             "min_clearance_mm": round(rep.min_clearance_m * 1000, 1),
-            "ok": rep.ok,
+            "ok": bool(rep.ok),
             "worst": None if rep.worst is None else rep.worst.to_dict(),
-            "tcp_end": [round(float(v), 4) for v in T[:3, 3]],
-        }
+            "tcp_target": [round(float(v), 3) for v in _T[:3, 3]],
+        })
+        entry["ok"] = bool(entry["ok"] and rep.ok)
+        entry["min_clearance_mm"] = min(entry["min_clearance_mm"],
+                                        round(rep.min_clearance_m * 1000, 1))
+        entry["waypoints"] += len(pts)
+        entry["duration_s"] = round(entry["duration_s"] + dur, 2)
+        # concatenate the hop trajectories into one leg trajectory with
+        # cumulative timing, so run_plan.py still gets one goal per leg
+        offset = 0.0 if entry["points"] is None else entry["duration_s"] - dur
+        pts2 = [{"positions": p["positions"],
+                 "time_from_start": round(float(p["time_from_start"]) + offset, 4)}
+                for p in traj["points"]]
+        entry["points"] = (entry["points"] or []) + pts2
+        entry["joint_names"] = traj["joint_names"]
         verdict = "OK" if rep.ok else "REFUSED"
-        say(f"  {name:9s} {len(pts):4d} wp  {dur:5.2f} s  min clearance "
+        say(f"  {key:16s} {len(pts):4d} wp  {dur:5.2f} s  min clearance "
             f"{rep.min_clearance_m * 1000:7.1f} mm  {verdict}"
             + ("" if rep.ok else f"  ({rep.reason})"))
+    for leg in leg_order:
+        e = per_leg[leg]
+        if e["min_clearance_mm"] > 1e8:
+            e["min_clearance_mm"] = -1000.0
+        say(f"  -- {leg:8s} {e['waypoints']:4d} wp  {e['duration_s']:5.2f} s  "
+            f"worst {e['min_clearance_mm']:7.1f} mm  "
+            f"{'OK' if e['ok'] else 'REFUSED'}")
 
     say("")
     say("== what the world looked like at planning time")
@@ -429,12 +492,12 @@ def main() -> int:
     colours = {"pregrasp": "tab:blue", "grasp": "tab:cyan", "lift": "tab:green",
                "transit": "tab:orange", "descend": "tab:purple"}
 
-    def tcp_path(name: str) -> np.ndarray:
+    def tcp_path(key: str) -> np.ndarray:
         """TCP points along a leg, from FK of the planned joint trajectory."""
         from pipeline.obstacles import RobotModel
         from pipeline.droop import ChainModel
 
-        traj = res["trajectories"].get(name)
+        traj = res["trajectories"].get(key)
         if not traj:
             return np.zeros((0, 3))
         model = ChainModel()
@@ -457,11 +520,14 @@ def main() -> int:
     for ob, c in ((remote_box, "k"), (tape_box, "brown")):
         ax.add_patch(Rectangle((ob.centre[0] - ob.size[0] / 2, ob.centre[1] - ob.size[1] / 2),
                                ob.size[0], ob.size[1], fc=c, alpha=0.6, ec=c))
-    for name, T in stages:
-        path = tcp_path(name)
+    seen: set = set()
+    for leg, sub, T in stages:
+        path = tcp_path(f"{leg}/{sub}")
         if len(path):
-            ax.plot(path[:, 0], path[:, 1], "-", lw=1.8, color=colours[name], label=name)
-        ax.plot(T[0, 3], T[1, 3], "o", ms=7, color=colours[name])
+            ax.plot(path[:, 0], path[:, 1], "-", lw=1.8, color=colours.get(leg, "k"),
+                    label=(leg if leg not in seen else None))
+            seen.add(leg)
+        ax.plot(T[0, 3], T[1, 3], "o", ms=4, color=colours.get(leg, "k"))
     ax.set_xlabel("X forward (m)"); ax.set_ylabel("Y left (m)")
     ax.set_title(f"Transfer plan, tilt {tilt:.0f} deg  (top view, TCP path)")
     ax.grid(alpha=0.3); ax.legend(fontsize=8); ax.set_aspect("equal")
@@ -477,13 +543,15 @@ def main() -> int:
     for ob, c in ((remote_box, "k"), (tape_box, "brown")):
         ax.add_patch(Rectangle((ob.centre[0] - ob.size[0] / 2, ob.centre[2] - ob.size[2] / 2),
                                ob.size[0], ob.size[2], fc=c, alpha=0.6, ec=c))
-    for name, T in stages:
-        path = tcp_path(name)
+    seen2: set = set()
+    for leg, sub, T in stages:
+        path = tcp_path(f"{leg}/{sub}")
         if len(path):
-            ax.plot(path[:, 0], path[:, 2], "-", lw=1.8, color=colours[name], label=name)
-        ax.plot(T[0, 3], T[2, 3], "o", ms=7, color=colours[name])
-        # fingertip marker at the grasp
-        if name == "grasp":
+            ax.plot(path[:, 0], path[:, 2], "-", lw=1.8, color=colours.get(leg, "k"),
+                    label=(leg if leg not in seen2 else None))
+            seen2.add(leg)
+        ax.plot(T[0, 3], T[2, 3], "o", ms=4, color=colours.get(leg, "k"))
+        if sub == "grasp":
             ax.plot(T[0, 3], T[2, 3] - tip_z * math.cos(math.radians(tilt)), "v",
                     ms=9, color="red", label="fingertip")
     ax.set_xlabel("X forward (m)"); ax.set_ylabel("Z up (m)")
@@ -493,49 +561,56 @@ def main() -> int:
 
     # ---- report ------------------------------------------------------------
     say("")
-    say("== per-leg detail")
-    for name, T in stages:
-        d = per_leg.get(name, {})
-        if d.get("planned"):
-            say(f"  {name:9s} {d['waypoints']:4d} wp  {d['duration_s']:5.2f} s  "
-                f"min {d['min_clearance_mm']:7.1f} mm  "
-                f"{'OK' if d['ok'] else 'REFUSED'}")
-        else:
-            say(f"  {name:9s} NOT PLANNED")
+    say("== per-leg detail (hops inside)")
+    for leg in leg_order:
+        d = per_leg[leg]
+        say(f"  {leg:9s} {d['waypoints']:4d} wp  {d['duration_s']:5.2f} s  "
+            f"worst {d['min_clearance_mm']:7.1f} mm  {'OK' if d['ok'] else 'REFUSED'}")
+        for h in d.get("hops", []):
+            if h.get("planned"):
+                say(f"      {h['name']:12s} {h['waypoints']:4d} wp  "
+                    f"{h['duration_s']:5.2f} s  {h['min_clearance_mm']:7.1f} mm  "
+                    f"{'OK' if h['ok'] else 'REFUSED'}")
+            else:
+                say(f"      {h['name']:12s} NOT PLANNED ({h.get('reason', '')})")
     (out / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     # Shape contract with scripts/transfer_pipeline.py: legs[name] carries
-    # "ok" and "min_clearance_m" (metres) for every leg, and the joint
-    # trajectory under "points" so scripts/run_plan.py can replay it.
+    # "ok" and "min_clearance_m" (metres) plus the joint points, and the hops of
+    # a split leg are recorded underneath it.
     legs_payload: Dict[str, Any] = {}
-    for name, _T in stages:
-        traj = res["trajectories"].get(name)
-        d = per_leg.get(name, {})
-        entry: Dict[str, Any] = {
-            "ok": bool(traj is not None and d.get("ok", False)),
-            "planned": bool(traj is not None),
-            # finite, JSON-safe: transfer_pipeline takes min() over these
-            "min_clearance_m": (d.get("min_clearance_mm", -1000.0) / 1000.0
-                                if traj is not None else -1.0),
-            "waypoints": d.get("waypoints", 0),
-            "duration_s": d.get("duration_s", 0.0),
-            "start": (res.get("start_states", {}).get(name) or None),
+    for leg in leg_order:
+        e = per_leg[leg]
+        planned = e.get("planned", False) and e.get("points") is not None
+        legs_payload[leg] = {
+            "ok": bool(planned and e.get("ok", False)),
+            "planned": bool(planned),
+            "min_clearance_m": (e["min_clearance_mm"] / 1000.0
+                                if planned else -1.0),
+            "waypoints": e.get("waypoints", 0),
+            "duration_s": e.get("duration_s", 0.0),
+            "start": next(
+                (res.get("start_states", {}).get(f"{leg}/{h['name']}")
+                 for h in e.get("hops", []) if h.get("planned")), None),
+            "hops": e.get("hops", []),
         }
-        if traj is not None:
-            entry["joint_names"] = traj["joint_names"]
-            entry["points"] = traj["points"]
-        legs_payload[name] = entry
+        if planned:
+            legs_payload[leg]["joint_names"] = e["joint_names"]
+            legs_payload[leg]["points"] = e["points"]
 
     (out / "plan.json").write_text(json.dumps({
         "tilt_deg": tilt,
         "arm": args.arm,
         "grasp_offset_m": args.grasp_offset_m,
         "pos_tol_m": args.pos_tol_m,
+        "ori_tol": args.ori_tol,
+        "hop_m": args.hop_m,
         "world_source": world_source,
         "world_objects": count,
         "fingertip_offset_tcp": tip_xyz.tolist(),
         "fingertip_clearance_mm": fingertip_clearance(
             tilt, REMOTE[2] + args.grasp_offset_m, tip_z) * 1000,
-        "stages": {n: [round(float(v), 4) for v in T[:3, 3]] for n, T in stages},
+        "stages": {f"{leg}/{sub}": [round(float(v), 4) for v in T[:3, 3]]
+                   for leg, sub, T in stages},
         "legs": legs_payload,
         "chained": res.get("chain"),
     }, indent=2), encoding="utf-8")

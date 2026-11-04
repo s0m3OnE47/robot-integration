@@ -11,29 +11,49 @@ tilt vs desk clearance at the grasp (fingertip = lowest point):
     45 deg  -> tips z = 0.2462 m, clearance +33.9 mm
     60 deg  -> tips z = 0.2474 m, clearance +35.1 mm
 
-== collision world: 23 objects from the live planning scene
-tilt    0 deg: 0/5 legs plan, fingertip clearance +32.3 mm, stopped at pregrasp (MoveIt error_code=99999)
-tilt   30 deg: 0/5 legs plan, fingertip clearance +33.0 mm, stopped at pregrasp (MoveIt error_code=99999)
-tilt   45 deg: 3/5 legs plan, fingertip clearance +33.9 mm, stopped at transit (MoveIt error_code=99999)
-tilt   60 deg: 1/5 legs plan, fingertip clearance +35.1 mm, stopped at grasp (MoveIt error_code=99999)
+== collision world: 19 objects from the live planning scene
+tilt    0 deg: 0/10 hops plan, fingertip clearance +32.3 mm, stopped at pregrasp/pregrasp (MoveIt error_code=99999)
+tilt   30 deg: 3/10 hops plan, fingertip clearance +33.0 mm, stopped at lift/reorient (MoveIt error_code=99999)
+tilt   45 deg: 0/10 hops plan, fingertip clearance +33.9 mm, stopped at pregrasp/pregrasp (MoveIt error_code=99999)
+tilt   60 deg: 3/10 hops plan, fingertip clearance +35.1 mm, stopped at lift/reorient (MoveIt error_code=99999)
 
-== chosen tilt: 45 deg (fingertip clearance +33.9 mm, grasp raised 10 mm, tolerance 3 mm)
+== chosen tilt: 30 deg (fingertip clearance +33.0 mm, grasp raised 10 mm, tolerance 3 mm)
 
-== per-leg clearance (20 mm threshold, per waypoint)
-  pregrasp   102 wp  10.01 s  min clearance   -45.5 mm  REFUSED  (openarm_left_hand at waypoint 0 is -45.5 mm from obs_17_-9_7_4 (threshold 20.0 mm))
-  grasp       33 wp   3.16 s  min clearance    93.6 mm  OK
-  lift        32 wp   3.10 s  min clearance    93.6 mm  OK
-  transit   not planned
-  descend   not planned
+== per-hop clearance (20 mm threshold, every waypoint)
+  pregrasp/pregrasp  106 wp  10.41 s  min clearance    29.1 mm  OK
+  grasp/grasp        35 wp   3.30 s  min clearance   129.6 mm  OK
+  lift/lift          41 wp   3.94 s  min clearance   129.6 mm  OK
+  lift/reorient    not planned (MoveIt error_code=99999)
+  transit/transit_1 not planned ()
+  transit/transit_2 not planned ()
+  transit/transit_3 not planned ()
+  transit/transit_4 not planned ()
+  descend/descend_1 not planned ()
+  descend/descend_2 not planned ()
+  -- pregrasp  106 wp  10.41 s  worst    29.1 mm  OK
+  -- grasp      35 wp   3.30 s  worst   129.6 mm  OK
+  -- lift       41 wp   3.94 s  worst   129.6 mm  REFUSED
+  -- transit     0 wp   0.00 s  worst -1000.0 mm  REFUSED
+  -- descend     0 wp   0.00 s  worst -1000.0 mm  REFUSED
 
 == what the world looked like at planning time
-  23 collision objects, source: live planning scene. The clearance check
+  19 collision objects, source: live planning scene. The clearance check
   below uses the same set move_group planned against, plus the measured
   desk slab, remote and tape.
 
-== per-leg detail
-  pregrasp   102 wp  10.01 s  min   -45.5 mm  REFUSED
-  grasp       33 wp   3.16 s  min    93.6 mm  OK
-  lift        32 wp   3.10 s  min    93.6 mm  OK
-  transit   NOT PLANNED
-  descend   NOT PLANNED
+== per-leg detail (hops inside)
+  pregrasp   106 wp  10.41 s  worst    29.1 mm  OK
+      pregrasp      106 wp  10.41 s     29.1 mm  OK
+  grasp       35 wp   3.30 s  worst   129.6 mm  OK
+      grasp          35 wp   3.30 s    129.6 mm  OK
+  lift        41 wp   3.94 s  worst   129.6 mm  REFUSED
+      lift           41 wp   3.94 s    129.6 mm  OK
+      reorient     NOT PLANNED (MoveIt error_code=99999)
+  transit      0 wp   0.00 s  worst -1000.0 mm  REFUSED
+      transit_1    NOT PLANNED (not planned)
+      transit_2    NOT PLANNED (not planned)
+      transit_3    NOT PLANNED (not planned)
+      transit_4    NOT PLANNED (not planned)
+  descend      0 wp   0.00 s  worst -1000.0 mm  REFUSED
+      descend_1    NOT PLANNED (not planned)
+      descend_2    NOT PLANNED (not planned)
