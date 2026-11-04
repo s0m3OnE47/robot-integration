@@ -226,6 +226,49 @@ def build_stages(tilt_deg: float, yaw_deg: float, *, standoff: float, lift: floa
     return out
 
 
+def compensate_stages(gm, stages, *, q_seed=None):
+    """Command poses whose SAGGED position lands on the requested targets.
+
+    The arm settles where kp*(q_cmd - q) = tau_gravity, so commanding a pose
+    puts the TCP tens of millimetres low. ``GravityModel.compensate`` solves the
+    fixed point q_cmd such that FK(q_cmd) + droop(q_cmd) = target; the pose to
+    send to MoveIt is then FK(q_cmd), not the target itself.
+
+    Returns ([(leg, sub, T_cmd, info)], q_last). ``info["reachable"]`` is False
+    when the fixed point could not be solved - that is reported, not clamped.
+    """
+    out = []
+    q = q_seed
+    for leg, sub, T in stages:
+        q_cmd, info = gm.compensate(T, q0=q)
+        info = dict(info)
+        if q_cmd is None:
+            info["reachable"] = False
+            out.append((leg, sub, T, info))
+            continue
+        info["reachable"] = True
+        info["droop_mm"] = [round(float(v) * 1000.0, 1)
+                            for v in gm.predict(q_cmd).tcp_error]
+        out.append((leg, sub, gm.model.tcp_pose(q_cmd), info))
+        q = q_cmd
+    return out, q
+
+
+def sag_path(gm, traj):
+    """Joint positions, sagged to where the arm will actually settle.
+
+    Steady-state droop is q_actual = q_cmd - tau_g(q)/kp. Applying it waypoint
+    by waypoint is the conservative reading of a path: the arm is always at or
+    below the commanded configuration, never above it.
+    """
+    pts = []
+    for p in traj["points"]:
+        q = np.asarray(p["positions"], dtype=float)
+        dq = gm.model.gravity_torques(q) / gm.kp
+        pts.append([float(v) for v in (q - dq)])
+    return pts
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="outputs/transfer_plan")
@@ -381,6 +424,10 @@ def main() -> int:
 
     fk_model = UrdfFK()
 
+    from pipeline.droop import GravityModel
+
+    gm = GravityModel()
+
     # ---- try each tilt, keep the one that plans furthest -------------------
     best = None
     for tilt in args.tilt:
@@ -388,7 +435,14 @@ def main() -> int:
                               over_height=args.over_height,
                               release_height=args.release_height,
                               grasp_offset=args.grasp_offset_m, hop_m=args.hop_m)
-        named = {f"{leg}/{sub}": pose_msg(T) for leg, sub, T in stages}
+        comp, _q_last = compensate_stages(gm, stages)
+        unreachable = [f"{leg}/{sub}" for leg, sub, _T, info in comp
+                       if not info.get("reachable")]
+        if unreachable:
+            say(f"tilt {tilt:4.0f} deg: compensation cannot reach {unreachable} "
+                f"(the arm would have to sit above its limit); skipping this tilt")
+            continue
+        named = {f"{leg}/{sub}": pose_msg(Tc) for leg, sub, Tc, _i in comp}
         res = plan_arm_sequence(client, args.arm, named, plan_only=True, chain=True,
                                 pos_tol=args.pos_tol_m, ori_tol=args.ori_tol)
         n_ok = sum(1 for v in res["trajectories"].values() if v is not None)
@@ -397,11 +451,11 @@ def main() -> int:
             f"fingertip clearance {clear * 1000:+.1f} mm"
             + ("" if res["ok"] else f", stopped at {res['failed_at']} ({res['errors'].get(res['failed_at'])})"))
         if best is None or n_ok > best[1]:
-            best = (tilt, n_ok, res, stages)
+            best = (tilt, n_ok, res, stages, comp)
         if res["ok"]:
             break
 
-    tilt, n_ok, res, stages = best
+    tilt, n_ok, res, stages, comp = best
     say("")
     say(f"== chosen tilt: {tilt:.0f} deg (fingertip clearance "
         f"{fingertip_clearance(tilt, REMOTE[2] + args.grasp_offset_m, tip_z) * 1000:+.1f} mm, "
@@ -429,7 +483,7 @@ def main() -> int:
                                   "reason": res["errors"].get(key, "not planned")})
             say(f"  {key:16s} not planned ({res['errors'].get(key, '')})")
             continue
-        pts = [p["positions"] for p in traj["points"]]
+        pts = sag_path(gm, traj)
         # the grasped object is inside the jaws from the grasp onwards; the
         # capsule model would flag the target it is meant to hold
         world = list(obstacles) + [remote_box, tape_box]
@@ -472,6 +526,22 @@ def main() -> int:
         say(f"  -- {leg:8s} {e['waypoints']:4d} wp  {e['duration_s']:5.2f} s  "
             f"worst {e['min_clearance_mm']:7.1f} mm  "
             f"{'OK' if e['ok'] else 'REFUSED'}")
+
+    say("")
+    say("== droop compensation (GravityModel, predicted steady state)")
+    des = {(leg, sub): T for leg, sub, T in stages}
+    for leg, sub, Tc, info in comp:
+        Td = des[(leg, sub)]
+        d = info.get("droop_mm") or [0, 0, 0]
+        say(f"  {leg + '/' + sub:20s} target z {Td[2, 3]:.4f}  commanded z {Tc[2, 3]:.4f}  "
+            f"predicted droop ({d[0]:+.1f}, {d[1]:+.1f}, {d[2]:+.1f}) mm")
+    g = next(((Tc, info) for leg, sub, Tc, info in comp if sub == "grasp"), None)
+    if g is not None:
+        Tc, info = g
+        dz = (info.get("droop_mm") or [0, 0, 0])[2]
+        actual_z = Tc[2, 3] + dz / 1000.0
+        say(f"  grasp: predicted ACTUAL z = {actual_z:.4f} m vs remote centre "
+            f"{REMOTE[2]:.4f} m (error {(actual_z - REMOTE[2]) * 1000:+.1f} mm)")
 
     say("")
     say("== what the world looked like at planning time")
@@ -611,6 +681,12 @@ def main() -> int:
         "stages": {f"{leg}/{sub}": [round(float(v), 4) for v in T[:3, 3]]
                    for leg, sub, T in stages},
         "legs": legs_payload,
+        "droop": {f"{leg}/{sub}": {
+            "target_z": round(float(des[(leg, sub)][2, 3]), 4),
+            "commanded_z": round(float(Tc[2, 3]), 4),
+            "predicted_mm": info.get("droop_mm"),
+            "reachable": info.get("reachable"),
+        } for leg, sub, Tc, info in comp},
         "chained": res.get("chain"),
     }, indent=2), encoding="utf-8")
     say(f"\nwrote {out}")
