@@ -32,7 +32,7 @@ import math
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -114,17 +114,46 @@ def main(argv: Optional[List[str]] = None) -> int:
             return None
         return [float(latest[n]) for n in joint_names]
 
-    def make_traj(data: Dict[str, Any]) -> JointTrajectory:
+    def make_traj(data: Dict[str, Any], live: Optional[Dict[str, float]] = None
+                  ) -> Tuple[JointTrajectory, float, float]:
+        """Build the goal, starting from the arm's ACTUAL configuration.
+
+        A chained plan is written in *commanded* joint space. Gravity droop
+        means the arm settles tens of millimetres from the commanded pose, so
+        every leg starts ~0.1 rad away from the previous leg's last command.
+        MoveIt validates a trajectory's first point against the live robot and
+        rejects anything beyond ``allowed_start_tolerance`` (0.01 rad), which is
+        what aborted the grasp leg with error_code=-4.
+
+        Prepending the live configuration and delaying the plan by a lead-in
+        keeps every compensated target exactly as planned while making the
+        trajectory begin where the arm is. The lead-in is short and slow: the
+        correction is a fraction of a radian, at carry height, away from the
+        desk.
+        """
         traj = JointTrajectory()
         traj.joint_names = list(data["joint_names"])
+        names = list(traj.joint_names)
+        head = 0.0
+        dev = 0.0
+        q0 = [float(x) for x in data["points"][0]["positions"]]
+        if live is not None and all(n in live for n in names):
+            q_live = [float(live[n]) for n in names]
+            dev = max(abs(a - b) for a, b in zip(q_live, q0))
+            if dev > 0.002:
+                head = min(4.0, max(1.5, dev / 0.05))
+                pt = JointTrajectoryPoint()
+                pt.positions = q_live
+                pt.time_from_start = Duration(sec=0, nanosec=0)
+                traj.points.append(pt)
         for p in data["points"]:
             pt = JointTrajectoryPoint()
             pt.positions = [float(x) for x in p["positions"]]
-            t = float(p["time_from_start"])
+            t = float(p["time_from_start"]) + head
             pt.time_from_start = Duration(sec=int(t),
                                           nanosec=int(round((t - int(t)) * 1e9)))
             traj.points.append(pt)
-        return traj
+        return traj, dev, head
 
     active = None            # in-flight goal handle, for cancel on abort
 
@@ -176,10 +205,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         # -- execute ----------------------------------------------------
         for i, name in enumerate(order, start=1):
             leg = legs_all[name]
-            traj = make_traj(leg)
-            dur = float(leg["points"][-1]["time_from_start"])
+            cur = here()
+            traj, dev, head = make_traj(leg, cur)
+            dur = float(leg["points"][-1]["time_from_start"]) + head
             print(f"[{i}/{len(order)}] {name}: {len(traj.points)} waypoints, "
-                  f"{dur:.2f} s")
+                  f"{dur:.2f} s"
+                  + (f"  (start corrected by {dev:.3f} rad, {head:.1f} s lead-in)"
+                     if head else f"  (start already within {dev:.3f} rad)"))
 
             goal = ExecuteTrajectory.Goal()
             goal.trajectory = RobotTrajectory()
