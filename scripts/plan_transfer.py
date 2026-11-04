@@ -198,32 +198,31 @@ def build_stages(tilt_deg: float, yaw_deg: float, *, standoff: float, lift: floa
 
     # Carry top-down: the wrist does not have to re-orient while holding the
     # object next to the desk, and every hop below plans from the previous one.
-    R_down = tool_pose(np.zeros(3), (0.0, 0.0, -1.0))[:3, :3]
     carry_z = max(target[2] + lift, DESK_Z + over_height)
 
-    # Lift in two hops: straight up in the GRASP orientation (a small move the
-    # solver handles from the grasp pose), then re-orient to the top-down carry
-    # high above the desk. Going straight from the 45 deg grasp to a top-down
-    # pose at the same instant is the hop that returns 99999.
+    # ONE orientation for the whole transfer: the grasp orientation. The
+    # re-orientation into a top-down carry was the hop that could not be
+    # planned, and it is not required - a tilted carry places the object at an
+    # angle, which is acceptable for a drop. No reorient hop.
+    R = T_grasp[:3, :3]
     out: List[Tuple[str, str, np.ndarray]] = [
         ("pregrasp", "pregrasp", T_pre),
         ("grasp", "grasp", T_grasp),
-        ("lift", "lift", pose(np.array([target[0], target[1], carry_z]), T_grasp[:3, :3])),
-        ("lift", "reorient", pose(np.array([target[0], target[1], carry_z]), R_down)),
+        ("lift", "lift", pose(np.array([target[0], target[1], carry_z]), R)),
     ]
 
     p0 = np.array([target[0], target[1], carry_z])
     p1 = np.array([TAPE[0], TAPE[1], carry_z])
     n = max(1, int(math.ceil(float(np.linalg.norm(p1 - p0)) / hop_m)))
     for i in range(1, n + 1):
-        out.append(("transit", f"transit_{i}", pose(p0 + (p1 - p0) * (i / n), R_down)))
+        out.append(("transit", f"transit_{i}", pose(p0 + (p1 - p0) * (i / n), R)))
 
     z_rel = TAPE[2] + release_height
     n_down = max(1, int(math.ceil(abs(carry_z - z_rel) / hop_m)))
     for i in range(1, n_down + 1):
         z = carry_z + (z_rel - carry_z) * (i / n_down)
         out.append(("descend", f"descend_{i}",
-                    pose(np.array([TAPE[0], TAPE[1], z]), R_down)))
+                    pose(np.array([TAPE[0], TAPE[1], z]), R)))
     return out
 
 
