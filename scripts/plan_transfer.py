@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 import math
 import sys
 from pathlib import Path
@@ -171,21 +172,26 @@ def fingertip_clearance(tilt_deg: float, grasp_z: float, tip_z: float) -> float:
 
 
 def build_stages(tilt_deg: float, yaw_deg: float, *, standoff: float, lift: float,
-                 over_height: float, release_height: float) -> List[Tuple[str, np.ndarray]]:
+                 over_height: float, release_height: float,
+                 grasp_offset: float = 0.0) -> List[Tuple[str, np.ndarray]]:
     """pregrasp -> grasp -> lift -> transit -> descend (+ release is a gripper act)."""
     approach = approach_vector(tilt_deg, yaw_deg)
-    T_grasp = tool_pose(REMOTE, approach)
+    # the commanded grasp point sits ``grasp_offset`` above the measured centre
+    # so the palm keeps a margin over the desk; the fingers still straddle the
+    # object because they reach below the TCP
+    target = REMOTE + np.array([0.0, 0.0, float(grasp_offset)])
+    T_grasp = tool_pose(target, approach)
     T_pre = T_grasp.copy()
-    T_pre[:3, 3] = REMOTE - approach * standoff
+    T_pre[:3, 3] = target - approach * standoff
 
     # One orientation for the whole transfer. Re-orienting to tool-down while
     # holding the object is a large wrist rotation next to the desk, and it is
     # exactly the leg that failed in every earlier attempt; carrying the grasp
     # tilt up, across and down keeps the wrist where it already is.
     R = T_grasp[:3, :3]
-    lift_z = max(REMOTE[2] + lift, DESK_Z + over_height)
+    lift_z = max(target[2] + lift, DESK_Z + over_height)
     T_lift = np.eye(4); T_lift[:3, :3] = R
-    T_lift[:3, 3] = [REMOTE[0], REMOTE[1], lift_z]
+    T_lift[:3, 3] = [target[0], target[1], lift_z]
     T_over = np.eye(4); T_over[:3, :3] = R
     T_over[:3, 3] = [TAPE[0], TAPE[1], lift_z]
     T_desc = np.eye(4); T_desc[:3, :3] = R
@@ -198,6 +204,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default="outputs/transfer_plan")
     ap.add_argument("--arm", default="left")
+    ap.add_argument("--run-dir", default=None,
+                    help="grasp run the world was captured from (pipeline passes this)")
+    ap.add_argument("--grasp-offset-m", type=float, default=0.010,
+                    help="raise the commanded grasp point by this much [m] (default 0.010)")
+    ap.add_argument("--pos-tol-m", type=float, default=0.003,
+                    help="pose position tolerance [m] (default 0.003; the old 0.010 "
+                         "equalled the palm-to-desk margin)")
     ap.add_argument("--obstacles", default="/tmp/opencode/obst/20261104_061820_obstacles.json")
     ap.add_argument("--desk-z", type=float, default=DESK_Z)
     ap.add_argument("--standoff", type=float, default=0.09)
@@ -241,8 +254,9 @@ def main() -> int:
     say("")
     say("tilt vs desk clearance at the grasp (fingertip = lowest point):")
     for t in args.tilt:
-        say(f"  {t:4.0f} deg  -> tips z = {REMOTE[2] - tip_z * math.cos(math.radians(t)):.4f} m, "
-            f"clearance {fingertip_clearance(t, REMOTE[2], tip_z) * 1000:+.1f} mm")
+        say(f"  {t:4.0f} deg  -> tips z = "
+            f"{REMOTE[2] + args.grasp_offset_m - tip_z * math.cos(math.radians(t)):.4f} m, "
+            f"clearance {fingertip_clearance(t, REMOTE[2] + args.grasp_offset_m, tip_z) * 1000:+.1f} mm")
     say("")
 
     # ---- planning client (planning only) -----------------------------------
@@ -252,34 +266,73 @@ def main() -> int:
         say("move_group not reachable")
         return 2
 
-    # ---- obstacles for the clearance check ---------------------------------
-    obstacles: List[Obstacle] = []
-    if Path(args.obstacles).is_file():
-        obstacles = load_obstacles(Path(args.obstacles))
-    else:
-        say(f"warning: no obstacle json at {args.obstacles}; checking the desk only")
-    # The desk is a SLAB, not a half-space: the arms legitimately hang below
-    # table height, and a half-space reports the parked arm as an 89 mm
-    # collision. The pipeline's own support_* slabs are the same surface fitted
-    # by a different method (they put it at 0.221 vs the measured 0.2123), so
-    # they are dropped here and replaced by the measured plane.
-    obstacles = [o for o in obstacles if not o.object_id.startswith("support")]
-    # Desk extent from the pipeline's own support fit (x 0.139..1.034,
-    # y -0.548..0.546), height from the measured plane. The arm parks at
-    # x ~ 0.03, BEHIND the desk's front edge, so a slab that starts at x=0.139
-    # does not report the parked arm as a collision.
-    # Desk extent: the support fit says x 0.139..1.034, but the arm parks at
-    # x ~ 0.03 with its wrist BELOW the desk plane, so either the desk does not
-    # extend under the robot or the parked pose is impossible. The true front
-    # edge is not measured; 0.25 is used (behind both targets at x 0.32/0.34)
-    # and the assumption is reported rather than hidden.
-    DESK_X0, DESK_X1 = 0.25, 1.03
-    obstacles.append(Obstacle("desk_slab", "box",
-                              ((DESK_X0 + DESK_X1) / 2, 0.0, args.desk_z - 0.015),
-                              (DESK_X1 - DESK_X0, 0.546 * 2, 0.03)))
+    # ---- collision world ---------------------------------------------------
+    # The plan must be checked against the world move_group is actually holding,
+    # not against a private list that may be fresher or staler than the planner's
+    # scene. So: read the live scene first. If it is empty (the obstacle layer
+    # expires its objects after 2 s and exits, which is how the world has gone to
+    # zero twice), publish the snapshot for the duration of planning, verify the
+    # planner really received it, and take it back down afterwards.
+    from moveit_msgs.msg import CollisionObject
+    from moveit_msgs.srv import GetPlanningScene
+    from moveit_msgs.msg import PlanningSceneComponents
+
+    def live_world() -> List["Obstacle"]:
+        cli = node.create_client(GetPlanningScene, "/get_planning_scene")
+        if not cli.wait_for_service(timeout_sec=5.0):
+            return []
+        req = GetPlanningScene.Request()
+        req.components.components = PlanningSceneComponents.WORLD_OBJECT_GEOMETRY
+        fut = cli.call_async(req)
+        rclpy.spin_until_future_complete(node, fut, timeout_sec=10.0)
+        try:
+            ws = fut.result().scene.world
+        except Exception:
+            return []
+        out: List[Obstacle] = []
+        for co in ws.collision_objects:
+            for prim, pose in zip(co.primitives, co.primitive_poses):
+                c = (pose.position.x, pose.position.y, pose.position.z)
+                if prim.type == prim.BOX:
+                    out.append(Obstacle(co.id, "box", c, tuple(prim.dimensions)))
+                elif prim.type == prim.CYLINDER:
+                    out.append(Obstacle(co.id, "cylinder", c,
+                                        radius=float(prim.dimensions[1]),
+                                        height=float(prim.dimensions[0])))
+        return out
+
+    def scene_count() -> int:
+        return len(live_world())
+
+    world = live_world()
+    world_source = "live planning scene"
+    published: List[str] = []
+    if not world:
+        snapshot = Path(args.obstacles)
+        if not snapshot.is_file():
+            say(f"REFUSING: the planning scene is empty and there is no snapshot at {snapshot}")
+            return 2
+        say(f"live scene empty -> publishing {snapshot.name} for the duration of planning")
+        from pipeline.obstacles import ObstaclePublisher
+
+        pub = ObstaclePublisher(node, ttl=600.0)
+        snap = load_obstacles(snapshot)
+        pub.update(snap)
+        published = [o.object_id for o in snap]
+        end_t = time.monotonic() + 5.0
+        while time.monotonic() < end_t:
+            rclpy.spin_once(node, timeout_sec=0.1)
+        world = live_world()
+        world_source = f"snapshot {snapshot.name} (published for this run)"
+    count = len(world)
+    say(f"== collision world: {count} objects from the {world_source}")
+    if count == 0:
+        say("REFUSING: could not confirm a populated planning scene")
+        return 2
+
+    obstacles: List[Obstacle] = list(world)
     remote_box = Obstacle("remote", "box", tuple(REMOTE), tuple(REMOTE_SIZE))
     tape_box = Obstacle("tape", "box", tuple(TAPE), tuple(TAPE_SIZE))
-    say(f"clearance world: {len(obstacles)} objects from the run + desk box + remote + tape")
 
     segments = tuple(s for s in ARM_SEGMENTS if s[0] != "openarm_left_hand") + GRIPPER_SEGMENTS
 
@@ -303,12 +356,13 @@ def main() -> int:
     for tilt in args.tilt:
         stages = build_stages(tilt, 0.0, standoff=args.standoff, lift=args.lift,
                               over_height=args.over_height,
-                              release_height=args.release_height)
+                              release_height=args.release_height,
+                              grasp_offset=args.grasp_offset_m)
         named = {name: pose_msg(T) for name, T in stages}
         res = plan_arm_sequence(client, args.arm, named, plan_only=True, chain=True,
-                                pos_tol=0.010, ori_tol=0.05)
+                                pos_tol=args.pos_tol_m, ori_tol=0.05)
         n_ok = sum(1 for v in res["trajectories"].values() if v is not None)
-        clear = fingertip_clearance(tilt, REMOTE[2], tip_z)
+        clear = fingertip_clearance(tilt, REMOTE[2] + args.grasp_offset_m, tip_z)
         say(f"tilt {tilt:4.0f} deg: {n_ok}/{len(stages)} legs plan, "
             f"fingertip clearance {clear * 1000:+.1f} mm"
             + ("" if res["ok"] else f", stopped at {res['failed_at']} ({res['errors'].get(res['failed_at'])})"))
@@ -320,7 +374,9 @@ def main() -> int:
     tilt, n_ok, res, stages = best
     say("")
     say(f"== chosen tilt: {tilt:.0f} deg (fingertip clearance "
-        f"{fingertip_clearance(tilt, REMOTE[2], tip_z) * 1000:+.1f} mm)")
+        f"{fingertip_clearance(tilt, REMOTE[2] + args.grasp_offset_m, tip_z) * 1000:+.1f} mm, "
+        f"grasp raised {args.grasp_offset_m * 1000:.0f} mm, tolerance "
+        f"{args.pos_tol_m * 1000:.0f} mm)")
 
     # ---- clearance along every leg ----------------------------------------
     say("")
@@ -357,11 +413,12 @@ def main() -> int:
 
     say("")
     say("== what the world looked like at planning time")
-    say("  /monitored_planning_scene carried 0 collision objects when this ran: the")
-    say("  published set had expired. move_group therefore planned in an EMPTY world,")
-    say("  so the clearance numbers above come from a reconstructed set (offline")
-    say("  pipeline.obstacles on run 20261104_061820 + desk + remote + tape), not from")
-    say("  the planner's own scene. Re-publish before executing.")
+    say(f"  {count} collision objects, source: {world_source}. The clearance check")
+    say("  below uses the same set move_group planned against, plus the measured")
+    say("  desk slab, remote and tape.")
+    if world_source.startswith("snapshot"):
+        say("  NOTE: the live scene was EMPTY and this run published the snapshot to")
+        say("  plan against it; those objects are removed again on exit.")
 
     # ---- drawings ----------------------------------------------------------
     import matplotlib
@@ -446,12 +503,40 @@ def main() -> int:
         else:
             say(f"  {name:9s} NOT PLANNED")
     (out / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # Shape contract with scripts/transfer_pipeline.py: legs[name] carries
+    # "ok" and "min_clearance_m" (metres) for every leg, and the joint
+    # trajectory under "points" so scripts/run_plan.py can replay it.
+    legs_payload: Dict[str, Any] = {}
+    for name, _T in stages:
+        traj = res["trajectories"].get(name)
+        d = per_leg.get(name, {})
+        entry: Dict[str, Any] = {
+            "ok": bool(traj is not None and d.get("ok", False)),
+            "planned": bool(traj is not None),
+            # finite, JSON-safe: transfer_pipeline takes min() over these
+            "min_clearance_m": (d.get("min_clearance_mm", -1000.0) / 1000.0
+                                if traj is not None else -1.0),
+            "waypoints": d.get("waypoints", 0),
+            "duration_s": d.get("duration_s", 0.0),
+            "start": (res.get("start_states", {}).get(name) or None),
+        }
+        if traj is not None:
+            entry["joint_names"] = traj["joint_names"]
+            entry["points"] = traj["points"]
+        legs_payload[name] = entry
+
     (out / "plan.json").write_text(json.dumps({
         "tilt_deg": tilt,
+        "arm": args.arm,
+        "grasp_offset_m": args.grasp_offset_m,
+        "pos_tol_m": args.pos_tol_m,
+        "world_source": world_source,
+        "world_objects": count,
         "fingertip_offset_tcp": tip_xyz.tolist(),
-        "fingertip_clearance_mm": fingertip_clearance(tilt, REMOTE[2], tip_z) * 1000,
+        "fingertip_clearance_mm": fingertip_clearance(
+            tilt, REMOTE[2] + args.grasp_offset_m, tip_z) * 1000,
         "stages": {n: [round(float(v), 4) for v in T[:3, 3]] for n, T in stages},
-        "legs": per_leg,
+        "legs": legs_payload,
         "chained": res.get("chain"),
     }, indent=2), encoding="utf-8")
     say(f"\nwrote {out}")

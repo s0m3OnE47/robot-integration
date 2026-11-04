@@ -211,8 +211,9 @@ def main(argv=None) -> int:
         say("== 6. execute")
         say("   Arm clear, e-stop in reach. Enter to run the transfer.")
         input()
+        # run_plan.py refuses without --yes: the human already confirmed above
         ex = run([str(ROOT / "scripts/run_plan.py"), "--plan", str(plan_json),
-                  "--arm", args.arm], env=env, timeout=900)
+                  "--arm", args.arm, "--yes"], env=env, timeout=900)
         say(ex.stdout.strip()[-2000:] or ex.stderr.strip()[-2000:])
         return 0 if ex.returncode == 0 else 1
     finally:
