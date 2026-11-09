@@ -24,7 +24,8 @@ Usage:
   Grounded-SAM-2/.venv/bin/python scripts/bench_depth.py --analyse
 
 Outputs (docs/): ffs_vs_crestereo_timing.json, ffs_vs_crestereo_timing.csv,
-ffs_vs_crestereo_depth.json. Depth maps: <run>/depth_compare/{crestereo,ffs}_depth.npy.
+ffs_vs_crestereo_depth.json, ffs_vs_crestereo_masks.csv (one row per detected object and
+algorithm: depth inside the SAM2 mask, centroid, height; ``--masks-md`` prints it as tables). Depth maps: <run>/depth_compare/{crestereo,ffs}_depth.npy.
 """
 
 from __future__ import annotations
@@ -336,6 +337,128 @@ def _footprint(C: np.ndarray, mask: np.ndarray, n: np.ndarray) -> Dict[str, floa
     return {"length_mm": float(ext[0]) * 1e3, "width_mm": float(ext[1]) * 1e3}
 
 
+MASK_ERODE_PX = 2  # eroded mask = 5x5 box erosion (2 px off every side) of the segmap region
+
+
+def _dstats(z_m: np.ndarray) -> Dict[str, Any]:
+    if len(z_m) == 0:
+        return {"n_valid": 0}
+    z = z_m * 1e3
+    return {"n_valid": int(len(z)), "median_mm": float(np.median(z)), "mean_mm": float(np.mean(z)),
+            "std_mm": float(np.std(z)), "min_mm": float(np.min(z)), "max_mm": float(np.max(z)),
+            "p5_mm": float(np.percentile(z, 5)), "p95_mm": float(np.percentile(z, 95))}
+
+
+def mask_rows(run: str, kind: str, depths: Dict[str, np.ndarray], seg: np.ndarray, labels: List[str],
+              confs: List[float], raw_px: Dict[int, int], K: np.ndarray, T: np.ndarray,
+              body_valid: bool) -> List[Dict[str, Any]]:
+    """One row per (detected object, algorithm): depth inside the mask, centroid, height."""
+    import cv2
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import compare_depth as CD  # noqa: E402
+
+    rows: List[Dict[str, Any]] = []
+    ids = [int(i) for i in np.unique(seg) if i > 0]
+    all_m = cv2.dilate((seg > 0).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
+    k_er = 2 * MASK_ERODE_PX + 1
+    for i in ids:
+        m = seg == i
+        m8 = m.astype(np.uint8)
+        er = cv2.erode(m8, np.ones((k_er, k_er), np.uint8)) > 0
+        ring_geom = (cv2.dilate(m8, np.ones((41, 41), np.uint8)) > 0) & \
+            ~(cv2.dilate(m8, np.ones((9, 9), np.uint8)) > 0) & ~all_m
+        med = {}
+        for algo, z in depths.items():
+            valid = np.isfinite(z) & (z > 0)
+            C = CD._heights_body(z, K, np.eye(4))
+            row: Dict[str, Any] = {
+                "run": run, "capture": kind, "algorithm": algo, "object_id": i,
+                "label": labels[i - 1] if i - 1 < len(labels) else f"obj{i}",
+                "score": float(confs[i - 1]) if i - 1 < len(confs) else None,
+                "mask_px_sam2": raw_px.get(i), "mask_px": int(m.sum()), "mask_px_eroded": int(er.sum()),
+                "erosion": f"{MASK_ERODE_PX} px ({k_er}x{k_er} box)",
+                "valid_frac_full": float(valid[m].mean()) if m.any() else None,
+                "valid_frac_eroded": float(valid[er].mean()) if er.any() else None,
+            }
+            for tag, mm in (("full", m), ("eroded", er)):
+                for kk, v in _dstats(z[mm & valid]).items():
+                    row[f"depth_{tag}_{kk}"] = v
+            sel = er & valid if (er & valid).sum() >= 10 else m & valid
+            if sel.any():
+                c = np.median(C[sel], axis=0)
+                b = T[:3, :3] @ c + T[:3, 3]
+                row.update({"centroid_cam_x_mm": float(c[0]) * 1e3, "centroid_cam_y_mm": float(c[1]) * 1e3,
+                            "centroid_cam_z_mm": float(c[2]) * 1e3,
+                            "centroid_body_x_mm": float(b[0]) * 1e3, "centroid_body_y_mm": float(b[1]) * 1e3,
+                            "centroid_body_z_mm": float(b[2]) * 1e3,
+                            "centroid_pixels": "eroded" if (er & valid).sum() >= 10 else "full"})
+            row["body_frame_valid"] = body_valid
+            lp = CD._local_plane(C[ring_geom & valid])
+            if lp is not None and sel.any():
+                H = (C[sel] @ lp["n"] + lp["d"]) * 1e3
+                row.update({"height_median_mm": float(np.median(H)), "height_p95_mm": float(np.percentile(H, 95)),
+                            "height_max_mm": float(np.max(H)), "support_plane_rms_mm": lp["rms_mm"],
+                            "support_plane_ring_px": lp["n_ring"]})
+            med[algo] = row.get("depth_eroded_median_mm")
+            rows.append(row)
+        both = er & np.all([np.isfinite(z) & (z > 0) for z in depths.values()], axis=0)
+        pix = float(np.median(depths["ffs"][both] - depths["crestereo"][both])) * 1e3 if both.any() else None
+        dmed = (med["ffs"] - med["crestereo"]) if None not in (med.get("ffs"), med.get("crestereo")) else None
+        for r in rows[-len(depths):]:
+            r["ffs_minus_cre_median_depth_mm"] = dmed
+            r["ffs_minus_cre_pixelwise_median_mm"] = pix
+    return rows
+
+
+MASK_CSV_COLS = [
+    "run", "capture", "algorithm", "object_id", "label", "score", "mask_px_sam2", "mask_px", "mask_px_eroded",
+    "erosion", "valid_frac_full", "valid_frac_eroded",
+    "depth_eroded_median_mm", "depth_eroded_mean_mm", "depth_eroded_std_mm", "depth_eroded_min_mm",
+    "depth_eroded_max_mm", "depth_eroded_p5_mm", "depth_eroded_p95_mm",
+    "depth_full_median_mm", "depth_full_mean_mm", "depth_full_std_mm", "depth_full_min_mm",
+    "depth_full_max_mm", "depth_full_p5_mm", "depth_full_p95_mm",
+    "centroid_cam_x_mm", "centroid_cam_y_mm", "centroid_cam_z_mm",
+    "centroid_body_x_mm", "centroid_body_y_mm", "centroid_body_z_mm", "centroid_pixels", "body_frame_valid",
+    "height_median_mm", "height_p95_mm", "height_max_mm", "support_plane_rms_mm",
+    "ffs_minus_cre_median_depth_mm", "ffs_minus_cre_pixelwise_median_mm",
+]
+
+
+def write_mask_csv(rows: List[Dict[str, Any]], path: Path) -> None:
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=MASK_CSV_COLS, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: (f"{v:.3f}" if isinstance(v, float) else v) for k, v in r.items()})
+
+
+def masks_markdown(rows: List[Dict[str, Any]]) -> str:
+    """The report's per-mask tables (regenerate with --masks-md)."""
+    f = lambda x, d=1: "—" if x is None else f"{x:.{d}f}"  # noqa: E731
+    out = ["| run | object (score, mask px) | algo | valid % | eroded mask Z: median / mean ± std (p5–p95) | "
+           "full mask Z: median / mean ± std (min–max) | height above support median / p95 | FFS − CRE median Z |",
+           "|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        out.append(
+            f"| {r['run']} | {r['label']} #{r['object_id']} ({f(r['score'], 2)}, {r['mask_px']}) | "
+            f"{'CRE' if r['algorithm'] == 'crestereo' else 'FFS'} | {f(100 * r['valid_frac_full'] if r['valid_frac_full'] is not None else None, 0)} | "
+            f"{f(r.get('depth_eroded_median_mm'))} / {f(r.get('depth_eroded_mean_mm'))} ± {f(r.get('depth_eroded_std_mm'))} "
+            f"({f(r.get('depth_eroded_p5_mm'))}–{f(r.get('depth_eroded_p95_mm'))}) | "
+            f"{f(r.get('depth_full_median_mm'))} / {f(r.get('depth_full_mean_mm'))} ± {f(r.get('depth_full_std_mm'))} "
+            f"({f(r.get('depth_full_min_mm'))}–{f(r.get('depth_full_max_mm'))}) | "
+            f"{f(r.get('height_median_mm'))} / {f(r.get('height_p95_mm'))} | {f(r.get('ffs_minus_cre_median_depth_mm'))} |")
+    out += ["", "Mask centroids (median of the eroded mask's 3D points, mm):", "",
+            "| run | object | algo | camera X, Y, Z | body X, Y, Z | body frame valid? |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        out.append(
+            f"| {r['run']} | {r['label']} #{r['object_id']} | {'CRE' if r['algorithm'] == 'crestereo' else 'FFS'} | "
+            f"{f(r.get('centroid_cam_x_mm'))}, {f(r.get('centroid_cam_y_mm'))}, {f(r.get('centroid_cam_z_mm'))} | "
+            f"{f(r.get('centroid_body_x_mm'))}, {f(r.get('centroid_body_y_mm'))}, {f(r.get('centroid_body_z_mm'))} | "
+            f"{'yes' if r['body_frame_valid'] else 'no (live pose not calibrated)'} |")
+    return "\n".join(out)
+
+
 def analyse(runs: List[str]) -> Dict[str, Any]:
     import cv2
 
@@ -346,6 +469,7 @@ def analyse(runs: List[str]) -> Dict[str, Any]:
     from pipeline.table_guard import fit_table
 
     T = ob.load_T_body_cam()
+    all_mask_rows: List[Dict[str, Any]] = []
     report: Dict[str, Any] = {"remote_gt": REMOTE_GT, "tape_top_reference_mm_unconfirmed": TAPE_TOP_REF_MM,
                               "table_taped_z_m": TABLE_TAPED_Z, "captures": []}
     for run in runs:
@@ -430,8 +554,26 @@ def analyse(runs: List[str]) -> Dict[str, Any]:
             sl = (slice(tp[1] - 7, tp[1] + 8), slice(tp[0] - 7, tp[0] + 8))
             cap["table"]["ffs_minus_cre_patch_median_mm"] = float(np.median(depths["ffs"][sl] - depths["crestereo"][sl])) * 1e3
         cap["ffs_minus_cre_frame_median_abs_mm"] = float(np.median(np.abs(depths["ffs"][valid_both] - depths["crestereo"][valid_both]))) * 1e3
+        raw_px: Dict[int, int] = {}
+        if (d / "sam2" / "masks.npy").exists():
+            mk = np.load(d / "sam2" / "masks.npy")
+            mk = mk.reshape(-1, *mk.shape[-2:]) if mk.ndim >= 3 else mk[None]
+            raw_px = {j + 1: int(np.asarray(x).astype(bool).sum()) for j, x in enumerate(mk)}
+        cap["masks"] = mask_rows(run, cap["kind"], depths, seg, labels, meta.get("confidences", []), raw_px,
+                                 K, T, body_valid=run in RECORDED)
+        all_mask_rows.extend(cap["masks"])
         report["captures"].append(cap)
+    report["mask_method"] = {
+        "erosion": f"{MASK_ERODE_PX} px ({2 * MASK_ERODE_PX + 1}x{2 * MASK_ERODE_PX + 1} box) on the SAM2 segmap region",
+        "invalid_pixels": "depth <= 0 or non-finite are excluded from every statistic; valid_frac reports how many remained",
+        "depth": "camera-frame Z (along the optical axis), from each algorithm's disparity via the same Q matrix",
+        "centroid": "per-axis median of the 3D points of the valid eroded mask (full mask if < 10 valid eroded px)",
+        "body_frame": "T_body_cam from pipeline/calib/hand_eye.yaml; valid only for the recorded captures",
+        "height": "distance to a RANSAC plane fitted in the camera frame to the ring 4..20 px around the mask (other masks excluded), over the eroded mask",
+        "mask_px": "segmap pixels (later SAM2 masks overwrite earlier ones where they overlap); mask_px_sam2 is the raw SAM2 mask",
+    }
     (DOCS / "ffs_vs_crestereo_depth.json").write_text(json.dumps(report, indent=2))
+    write_mask_csv(all_mask_rows, DOCS / "ffs_vs_crestereo_masks.csv")
     return report
 
 
@@ -440,6 +582,7 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="time every engine in its venv, then --analyse")
     ap.add_argument("--engine", choices=("crestereo", "ffs", "ffs-worker"))
     ap.add_argument("--analyse", action="store_true", help="depth-in-mm report from saved depths")
+    ap.add_argument("--masks-md", action="store_true", help="print the report's per-mask tables from the depth JSON")
     ap.add_argument("--runs", nargs="+", default=DEFAULT_RUNS)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--repeats", type=int, default=3)
@@ -455,6 +598,10 @@ def main() -> int:
         p = subprocess.run([str(GSM_PY), str(Path(__file__).resolve()), "--analyse", "--runs", *a.runs],
                            cwd=str(ROOT))
         return p.returncode
+    if a.masks_md:
+        rep = json.loads((DOCS / "ffs_vs_crestereo_depth.json").read_text())
+        print(masks_markdown([r for c in rep["captures"] for r in c.get("masks", [])]))
+        return 0
     if a.analyse:
         analyse(a.runs)
         print(f"wrote {DOCS / 'ffs_vs_crestereo_depth.json'}")

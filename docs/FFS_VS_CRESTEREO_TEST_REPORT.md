@@ -15,6 +15,9 @@ Branch `ffs-depth`, 2026-11-09. Author: Tara (stereo perception and calibration)
     11 mm is about one disparity pixel at this range, so both are at the camera's resolution limit.
 * **Repeatability:** on the thin scissors, FFS is clearly more repeatable across captures
   (sample sd 1.8 mm vs 5.7 mm over 5 captures).
+* **Per detected object (section 3.6):** the median camera-frame depth inside each SAM2 mask
+  differs between the networks by 1.4 mm median and at most 7.4 mm over 33 objects. Every
+  mask is 100 % valid for both.
 
 ## 1. Setup
 
@@ -255,6 +258,188 @@ Runs: 065656, 065714, 065731, 070119, 070139. The sd is the sample sd (n − 1).
 Per-pixel frame-to-frame depth sd over three identical captures (from `docs/FFS_DEPTH.md`):
 CREStereo 2.10 mm, FFS 1.61 mm (median, pixels nearer than 0.9 m).
 
+### 3.6 Depth inside each detected object's mask
+
+There is one row per object detected by GroundingDINO and segmented by SAM2, and per
+algorithm: 33 objects in 11 captures, 66 rows. Machine-readable copy:
+[`ffs_vs_crestereo_masks.csv`](ffs_vs_crestereo_masks.csv), also under `captures[*].masks`
+in `ffs_vs_crestereo_depth.json`. Regenerate with
+`python3 scripts/bench_depth.py --analyse` and then `--masks-md`.
+
+**Method**
+
+* **Mask:** the SAM2 region in `sam2/segmap.npy`, with segmap ID *i* = detection *i*. The
+  label and score are GroundingDINO's. Where two SAM2 masks overlap, the later one keeps the
+  pixel; the CSV gives the raw SAM2 count (`mask_px_sam2`) and the segmap count used
+  (`mask_px`). They are equal except for one red cup in each of the five 5-object captures (the cup touching its neighbour at about pixel u 469–504, v 239), which loses 2–7 pixels to the overlap.
+* **Eroded mask:** a 2 px erosion (5×5 box), which drops the border pixels where depth
+  mixes object and background. The full mask is reported as well.
+  * Note that section 3.2 used a 3 px erosion (7×7 box) for its heights, so heights here
+    can differ from it by a few tenths of a mm.
+* **Invalid pixels** (depth ≤ 0 or non-finite) are excluded from every statistic, and the
+  valid fraction is reported. Every mask here is **100 % valid for both algorithms**: FFS's
+  invalid left-edge strip (pixels with no match in the right image) touches none of the
+  detected objects. CREStereo marks nothing invalid.
+* **Z** is camera-frame depth along the optical axis, in mm, as each algorithm computed it.
+  * It is **measured, not compared with any reference**. No object distance from the camera
+    was measured independently.
+  * The spread inside a mask is mostly real geometry, not noise: the camera looks down at
+    about 56°, so a 127 mm remote spans about 20 mm of Z, and the 95 mm tape ring about 70 mm.
+* **Centroid:** the per-axis median of the valid eroded mask's 3D points, in the camera frame.
+  It is mapped to the body frame (`openarm_body_link0`) with `T_body_cam` from
+  `pipeline/calib/hand_eye.yaml`.
+  * The body frame is valid only for the two recorded captures, at the calibrated pose; the
+    hand-eye was validated to 7.7 mm.
+  * For the live captures, body coordinates are listed but marked not valid, because the
+    head pose differs (section 5).
+* **Height above the support plane:** distance to the RANSAC plane of the ring 4–20 px
+  around the mask, over the valid eroded mask. Median and p95 are given.
+* **FFS − CRE median Z:** the difference of the two eroded-mask medians. The CSV also has the
+  per-pixel median difference.
+
+**Result:** over the 33 objects, |FFS − CRE| of the median depth inside the mask is
+**1.4 mm median and 7.4 mm at most**.
+
+| run | object (score, mask px) | algo | valid % | eroded mask Z: median / mean ± std (p5–p95) | full mask Z: median / mean ± std (min–max) | height above support median / p95 | FFS − CRE median Z |
+|---|---|---|---|---|---|---|---|
+| 20261105_020554 | remote control #1 (0.66, 1819) | CRE | 100 | 511.0 / 511.2 ± 5.5 (502.9–520.8) | 511.0 / 511.5 ± 6.2 (500.7–529.8) | 7.0 / 10.6 | -0.4 |
+| 20261105_020554 | remote control #1 (0.66, 1819) | FFS | 100 | 510.6 / 510.7 ± 5.9 (501.3–520.6) | 510.6 / 511.0 ± 6.9 (497.9–526.9) | 4.3 / 5.5 | -0.4 |
+| 20261105_020554 | tape #2 (0.59, 2191) | CRE | 100 | 499.1 / 505.4 ± 25.8 (472.6–543.5) | 504.6 / 508.0 ± 24.3 (470.4–558.1) | 39.0 / 53.8 | -0.5 |
+| 20261105_020554 | tape #2 (0.59, 2191) | FFS | 100 | 498.5 / 503.5 ± 21.7 (475.9–539.5) | 505.3 / 507.7 ± 23.0 (474.0–566.0) | 35.7 / 52.5 | -0.5 |
+| 20261101_075536 | remote control #1 (0.76, 1689) | CRE | 100 | 535.8 / 537.4 ± 14.7 (518.3–562.3) | 536.0 / 538.1 ± 15.6 (517.6–577.7) | 8.2 / 18.4 | 0.9 |
+| 20261101_075536 | remote control #1 (0.76, 1689) | FFS | 100 | 536.7 / 537.2 ± 15.9 (514.8–562.7) | 537.2 / 537.8 ± 16.7 (514.2–569.4) | 12.6 / 15.5 | 0.9 |
+| 20261109_065510 | control #1 (0.36, 3496) | CRE | 100 | 659.0 / 657.9 ± 11.2 (638.9–674.4) | 659.4 / 658.7 ± 13.5 (631.0–715.6) | 29.3 / 37.3 | 0.4 |
+| 20261109_065510 | control #1 (0.36, 3496) | FFS | 100 | 659.4 / 658.3 ± 10.3 (640.3–672.7) | 659.8 / 659.4 ± 14.5 (635.2–748.7) | 36.9 / 49.5 | 0.4 |
+| 20261109_065510 | control #2 (0.40, 1158) | CRE | 100 | 583.9 / 584.4 ± 5.7 (575.5–593.9) | 585.1 / 586.0 ± 9.3 (571.8–731.3) | 3.6 / 5.8 | -1.6 |
+| 20261109_065510 | control #2 (0.40, 1158) | FFS | 100 | 582.2 / 583.0 ± 6.9 (572.5–595.7) | 583.6 / 585.2 ± 20.5 (568.4–1194.2) | 6.6 / 11.2 | -1.6 |
+| 20261109_065539 | scissors #1 (0.65, 1040) | CRE | 100 | 752.2 / 753.6 ± 7.3 (744.1–766.7) | 750.5 / 752.4 ± 9.1 (730.8–779.4) | -31.9 / -27.6 | -2.3 |
+| 20261109_065539 | scissors #1 (0.65, 1040) | FFS | 100 | 749.9 / 750.9 ± 8.2 (739.9–765.4) | 747.9 / 749.5 ± 10.4 (730.2–789.5) | 11.2 / 13.4 | -2.3 |
+| 20261109_065558 | scissors #1 (0.66, 1034) | CRE | 100 | 750.5 / 752.2 ± 6.7 (743.4–764.4) | 749.3 / 751.4 ± 8.7 (731.3–779.0) | -30.0 / -25.6 | -1.5 |
+| 20261109_065558 | scissors #1 (0.66, 1034) | FFS | 100 | 749.0 / 750.1 ± 7.3 (740.3–762.9) | 747.2 / 748.6 ± 9.4 (730.6–782.1) | 7.8 / 10.1 | -1.5 |
+| 20261109_065617 | scissors #1 (0.62, 1029) | CRE | 100 | 751.1 / 752.7 ± 7.4 (743.2–765.8) | 749.3 / 751.5 ± 9.2 (734.0–776.5) | 2.8 / 3.6 | -2.2 |
+| 20261109_065617 | scissors #1 (0.62, 1029) | FFS | 100 | 748.9 / 750.3 ± 8.7 (739.3–766.2) | 746.7 / 748.6 ± 10.6 (728.2–780.7) | 9.4 / 11.2 | -2.2 |
+| 20261109_065656 | red flower #1 (0.58, 1170) | CRE | 100 | 748.2 / 749.1 ± 6.0 (741.9–758.9) | 750.1 / 754.7 ± 16.1 (741.5–849.1) | 52.3 / 61.8 | 2.8 |
+| 20261109_065656 | red flower #1 (0.58, 1170) | FFS | 100 | 751.0 / 752.2 ± 6.9 (743.0–764.8) | 752.8 / 758.1 ± 18.8 (739.8–859.6) | 50.5 / 67.3 | 2.8 |
+| 20261109_065656 | scissors #2 (0.70, 1025) | CRE | 100 | 751.0 / 753.1 ± 8.3 (743.1–767.9) | 749.0 / 751.6 ± 10.5 (731.4–782.6) | 4.7 / 7.9 | -0.0 |
+| 20261109_065656 | scissors #2 (0.70, 1025) | FFS | 100 | 750.9 / 751.9 ± 7.8 (740.7–766.6) | 749.4 / 751.1 ± 9.8 (733.0–794.2) | 12.2 / 14.8 | -0.0 |
+| 20261109_065656 | red flower #3 (0.38, 1060) | CRE | 100 | 671.4 / 671.3 ± 6.7 (661.2–681.8) | 672.7 / 673.5 ± 9.7 (659.9–735.2) | 37.5 / 40.3 | -3.2 |
+| 20261109_065656 | red flower #3 (0.38, 1060) | FFS | 100 | 668.3 / 669.5 ± 7.2 (660.4–681.8) | 669.5 / 673.2 ± 14.4 (658.4–739.5) | 41.5 / 47.2 | -3.2 |
+| 20261109_065656 | red flower #4 (0.43, 1045) | CRE | 100 | 668.9 / 669.6 ± 7.2 (659.5–682.6) | 670.1 / 671.6 ± 9.9 (658.0–730.0) | 42.0 / 44.4 | 3.3 |
+| 20261109_065656 | red flower #4 (0.43, 1045) | FFS | 100 | 672.2 / 672.1 ± 6.0 (663.2–682.0) | 672.9 / 674.1 ± 11.1 (661.1–741.1) | 39.8 / 45.7 | 3.3 |
+| 20261109_065656 | red flower #5 (0.54, 872) | CRE | 100 | 833.5 / 836.0 ± 10.4 (824.0–857.8) | 837.5 / 842.2 ± 20.9 (823.0–1049.2) | 5.0 / 8.2 | -4.2 |
+| 20261109_065656 | red flower #5 (0.54, 872) | FFS | 100 | 829.3 / 830.7 ± 5.7 (824.4–843.5) | 831.4 / 837.0 ± 15.4 (823.8–923.0) | 5.6 / 13.9 | -4.2 |
+| 20261109_065714 | red flower #1 (0.58, 1167) | CRE | 100 | 748.9 / 749.9 ± 5.3 (743.3–758.5) | 750.9 / 754.3 ± 13.2 (742.9–840.1) | 46.5 / 56.4 | 0.0 |
+| 20261109_065714 | red flower #1 (0.58, 1167) | FFS | 100 | 749.0 / 750.5 ± 7.0 (741.3–762.6) | 751.4 / 756.1 ± 17.5 (737.7–852.5) | 52.7 / 67.2 | 0.0 |
+| 20261109_065714 | red flower #2 (0.55, 867) | CRE | 100 | 830.7 / 832.6 ± 9.9 (820.8–852.7) | 835.3 / 838.0 ± 14.1 (820.1–910.2) | 16.3 / 19.9 | -2.7 |
+| 20261109_065714 | red flower #2 (0.55, 867) | FFS | 100 | 828.0 / 829.4 ± 5.7 (823.1–842.0) | 830.1 / 835.5 ± 14.3 (822.5–911.4) | 6.6 / 15.5 | -2.7 |
+| 20261109_065714 | scissors #3 (0.66, 1035) | CRE | 100 | 751.7 / 753.8 ± 7.8 (744.5–768.0) | 750.0 / 752.8 ± 9.2 (739.1–781.4) | 1.4 / 3.2 | -1.2 |
+| 20261109_065714 | scissors #3 (0.66, 1035) | FFS | 100 | 750.5 / 751.2 ± 7.4 (740.9–765.0) | 748.7 / 750.3 ± 9.2 (734.7–786.5) | 9.8 / 12.5 | -1.2 |
+| 20261109_065714 | red flower #4 (0.39, 1060) | CRE | 100 | 669.7 / 670.2 ± 7.1 (660.5–682.4) | 671.5 / 672.9 ± 11.2 (659.1–741.1) | 41.1 / 43.0 | -4.9 |
+| 20261109_065714 | red flower #4 (0.39, 1060) | FFS | 100 | 664.8 / 666.6 ± 6.8 (658.8–679.1) | 666.0 / 670.3 ± 14.3 (656.8–739.0) | 43.6 / 48.3 | -4.9 |
+| 20261109_065714 | red flower #5 (0.45, 1048) | CRE | 100 | 668.3 / 669.6 ± 6.9 (661.0–682.4) | 669.9 / 672.1 ± 10.2 (659.9–735.7) | 44.0 / 45.5 | 5.3 |
+| 20261109_065714 | red flower #5 (0.45, 1048) | FFS | 100 | 673.6 / 673.0 ± 6.1 (663.6–682.2) | 674.3 / 675.0 ± 11.3 (661.8–740.2) | 38.2 / 45.5 | 5.3 |
+| 20261109_065731 | red flower #1 (0.58, 1160) | CRE | 100 | 750.2 / 750.5 ± 5.7 (743.4–758.5) | 751.7 / 755.4 ± 14.9 (740.0–844.6) | 51.3 / 61.9 | 1.0 |
+| 20261109_065731 | red flower #1 (0.58, 1160) | FFS | 100 | 751.2 / 752.2 ± 7.0 (742.0–763.2) | 753.2 / 757.4 ± 16.6 (739.7–845.5) | 47.9 / 62.9 | 1.0 |
+| 20261109_065731 | scissors #2 (0.65, 1035) | CRE | 100 | 751.8 / 753.3 ± 6.9 (744.4–765.6) | 750.5 / 752.3 ± 8.8 (735.6–778.0) | 1.6 / 3.3 | -1.4 |
+| 20261109_065731 | scissors #2 (0.65, 1035) | FFS | 100 | 750.4 / 751.1 ± 7.7 (740.1–764.7) | 748.5 / 749.9 ± 9.6 (732.2–782.8) | 7.0 / 9.8 | -1.4 |
+| 20261109_065731 | red flower #3 (0.43, 1040) | CRE | 100 | 673.0 / 673.1 ± 6.7 (663.0–684.2) | 674.2 / 675.0 ± 9.2 (661.0–732.2) | 36.3 / 42.0 | 0.2 |
+| 20261109_065731 | red flower #3 (0.43, 1040) | FFS | 100 | 673.2 / 672.7 ± 5.5 (663.5–681.1) | 673.9 / 674.5 ± 10.3 (660.7–738.4) | 36.2 / 44.1 | 0.2 |
+| 20261109_065731 | red flower #4 (0.56, 867) | CRE | 100 | 826.9 / 829.5 ± 8.9 (820.1–849.7) | 831.5 / 836.2 ± 15.4 (819.0–938.2) | 8.5 / 14.2 | 1.3 |
+| 20261109_065731 | red flower #4 (0.56, 867) | FFS | 100 | 828.1 / 829.7 ± 6.1 (823.2–843.6) | 830.1 / 835.8 ± 14.4 (822.2–918.0) | 6.1 / 15.2 | 1.3 |
+| 20261109_065731 | red flower #5 (0.38, 1068) | CRE | 100 | 671.2 / 671.7 ± 7.3 (661.8–683.8) | 672.8 / 674.2 ± 10.6 (660.8–738.5) | 36.0 / 38.7 | -5.0 |
+| 20261109_065731 | red flower #5 (0.38, 1068) | FFS | 100 | 666.2 / 667.5 ± 6.9 (658.5–679.9) | 667.5 / 670.9 ± 13.6 (657.3–737.7) | 41.1 / 44.9 | -5.0 |
+| 20261109_070119 | scissors #1 (0.72, 1041) | CRE | 100 | 749.8 / 751.5 ± 6.7 (742.7–764.2) | 749.0 / 751.2 ± 8.5 (734.2–780.8) | 7.9 / 10.0 | 0.9 |
+| 20261109_070119 | scissors #1 (0.72, 1041) | FFS | 100 | 750.7 / 751.6 ± 8.1 (741.2–767.1) | 748.5 / 750.6 ± 10.1 (732.9–792.0) | 9.6 / 12.7 | 0.9 |
+| 20261109_070119 | red flower #2 (0.57, 1164) | CRE | 100 | 748.5 / 749.0 ± 6.1 (741.4–757.7) | 750.3 / 754.4 ± 15.8 (740.9–847.6) | 53.6 / 63.8 | -0.8 |
+| 20261109_070119 | red flower #2 (0.57, 1164) | FFS | 100 | 747.7 / 749.5 ± 7.3 (741.0–762.4) | 750.0 / 755.9 ± 18.8 (739.8–850.3) | 53.5 / 66.5 | -0.8 |
+| 20261109_070119 | red flower #3 (0.54, 867) | CRE | 100 | 829.1 / 832.1 ± 9.9 (822.5–856.4) | 833.2 / 838.4 ± 16.6 (822.0–950.1) | 6.5 / 12.7 | -0.2 |
+| 20261109_070119 | red flower #3 (0.54, 867) | FFS | 100 | 828.9 / 830.1 ± 5.7 (823.8–844.5) | 831.5 / 835.5 ± 13.2 (822.9–913.1) | 5.4 / 13.5 | -0.2 |
+| 20261109_070119 | red flower #4 (0.37, 1058) | CRE | 100 | 670.5 / 670.7 ± 7.6 (660.1–683.5) | 672.1 / 673.2 ± 11.0 (657.6–737.2) | 37.1 / 41.0 | -2.9 |
+| 20261109_070119 | red flower #4 (0.37, 1058) | FFS | 100 | 667.6 / 668.5 ± 7.1 (659.1–680.6) | 668.7 / 671.8 ± 13.7 (655.7–739.5) | 40.6 / 45.6 | -2.9 |
+| 20261109_070119 | red flower #5 (0.42, 1042) | CRE | 100 | 672.2 / 672.4 ± 7.3 (661.0–684.8) | 673.4 / 674.2 ± 9.6 (659.8–733.0) | 38.2 / 42.2 | 2.2 |
+| 20261109_070119 | red flower #5 (0.42, 1042) | FFS | 100 | 674.4 / 673.6 ± 5.2 (664.6–681.1) | 675.0 / 675.2 ± 10.0 (662.0–740.5) | 36.1 / 45.4 | 2.2 |
+| 20261109_070139 | red flower #1 (0.57, 1159) | CRE | 100 | 752.6 / 753.2 ± 6.3 (745.3–763.2) | 754.5 / 758.6 ± 16.6 (744.5–851.4) | 55.2 / 66.4 | -2.8 |
+| 20261109_070139 | red flower #1 (0.57, 1159) | FFS | 100 | 749.8 / 751.6 ± 6.8 (743.0–763.1) | 752.2 / 757.2 ± 17.5 (741.1–848.8) | 53.0 / 66.8 | -2.8 |
+| 20261109_070139 | scissors #2 (0.71, 1036) | CRE | 100 | 750.7 / 756.2 ± 11.3 (747.4–782.7) | 750.8 / 755.8 ± 11.4 (739.5–811.2) | 10.5 / 19.9 | -1.2 |
+| 20261109_070139 | scissors #2 (0.71, 1036) | FFS | 100 | 749.5 / 750.9 ± 7.8 (740.1–764.4) | 748.0 / 750.1 ± 9.6 (734.7–789.9) | 9.4 / 11.8 | -1.2 |
+| 20261109_070139 | red flower #3 (0.54, 863) | CRE | 100 | 829.8 / 831.5 ± 7.8 (822.7–849.7) | 833.6 / 837.0 ± 13.8 (822.0–946.9) | 7.9 / 14.3 | 1.0 |
+| 20261109_070139 | red flower #3 (0.54, 863) | FFS | 100 | 830.8 / 832.0 ± 5.4 (826.8–841.7) | 832.6 / 836.6 ± 11.9 (826.3–907.4) | 3.4 / 13.3 | 1.0 |
+| 20261109_070139 | red flower #4 (0.38, 1063) | CRE | 100 | 671.9 / 671.9 ± 6.3 (662.9–682.2) | 672.6 / 674.0 ± 10.2 (661.1–745.0) | 44.9 / 52.5 | -7.4 |
+| 20261109_070139 | red flower #4 (0.38, 1063) | FFS | 100 | 664.4 / 666.1 ± 5.9 (659.1–677.5) | 665.6 / 669.4 ± 12.3 (658.4–736.9) | 40.2 / 45.0 | -7.4 |
+| 20261109_070139 | red flower #5 (0.41, 1037) | CRE | 100 | 671.2 / 671.7 ± 6.9 (661.5–683.6) | 672.4 / 673.7 ± 10.2 (659.3–744.3) | 42.6 / 48.6 | 0.4 |
+| 20261109_070139 | red flower #5 (0.41, 1037) | FFS | 100 | 671.6 / 671.7 ± 5.2 (663.6–680.0) | 672.3 / 673.3 ± 9.8 (660.9–738.8) | 36.7 / 45.7 | 0.4 |
+
+Mask centroids (median of the eroded mask's 3D points, mm):
+
+| run | object | algo | camera X, Y, Z | body X, Y, Z | body frame valid? |
+|---|---|---|---|---|---|
+| 20261105_020554 | remote control #1 | CRE | -133.1, 164.0, 511.0 | 269.9, 173.1, 242.5 | yes |
+| 20261105_020554 | remote control #1 | FFS | -132.9, 163.6, 510.6 | 269.9, 172.9, 243.1 | yes |
+| 20261105_020554 | tape #2 | CRE | 62.8, 145.7, 499.1 | 278.3, -22.8, 262.6 | yes |
+| 20261105_020554 | tape #2 | FFS | 62.7, 143.8, 498.5 | 279.7, -22.7, 264.1 | yes |
+| 20261101_075536 | remote control #1 | CRE | -97.4, 146.4, 535.8 | 298.2, 137.4, 231.8 | yes |
+| 20261101_075536 | remote control #1 | FFS | -97.5, 146.6, 536.7 | 298.5, 137.5, 230.9 | yes |
+| 20261109_065510 | control #1 | CRE | 653.1, 114.0, 659.0 | 393.7, -613.1, 147.4 | no (live pose not calibrated) |
+| 20261109_065510 | control #1 | FFS | 653.6, 114.2, 659.4 | 393.8, -613.6, 147.0 | no (live pose not calibrated) |
+| 20261109_065510 | control #2 | CRE | -42.8, 273.5, 583.9 | 219.5, 82.8, 121.1 | no (live pose not calibrated) |
+| 20261109_065510 | control #2 | FFS | -42.6, 272.4, 582.2 | 219.4, 82.6, 123.0 | no (live pose not calibrated) |
+| 20261109_065539 | scissors #1 | CRE | 448.1, 27.9, 752.2 | 517.2, -408.1, 117.9 | no (live pose not calibrated) |
+| 20261109_065539 | scissors #1 | FFS | 446.0, 27.9, 749.9 | 515.9, -406.0, 119.9 | no (live pose not calibrated) |
+| 20261109_065558 | scissors #1 | CRE | 447.0, 27.8, 750.5 | 516.3, -407.0, 119.4 | no (live pose not calibrated) |
+| 20261109_065558 | scissors #1 | FFS | 445.9, 27.8, 749.0 | 515.5, -405.9, 120.6 | no (live pose not calibrated) |
+| 20261109_065617 | scissors #1 | CRE | 447.2, 27.9, 751.1 | 516.6, -407.2, 118.9 | no (live pose not calibrated) |
+| 20261109_065617 | scissors #1 | FFS | 445.9, 27.8, 748.9 | 515.4, -405.9, 120.8 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #1 | CRE | 357.4, -44.7, 748.2 | 575.2, -317.4, 161.7 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #1 | FFS | 359.5, -45.3, 751.0 | 577.3, -319.5, 159.7 | no (live pose not calibrated) |
+| 20261109_065656 | scissors #2 | CRE | 448.7, 27.9, 751.0 | 516.5, -408.7, 119.0 | no (live pose not calibrated) |
+| 20261109_065656 | scissors #2 | FFS | 447.2, 27.8, 750.9 | 516.6, -407.2, 119.0 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #3 | CRE | 439.2, 92.0, 671.4 | 418.9, -399.2, 149.3 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #3 | FFS | 437.8, 91.9, 668.3 | 417.3, -397.8, 152.1 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #4 | CRE | 358.3, 93.8, 668.9 | 416.1, -318.3, 150.4 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #4 | FFS | 359.7, 94.3, 672.2 | 417.5, -319.7, 147.4 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #5 | CRE | 295.5, -178.7, 833.5 | 734.0, -255.5, 165.4 | no (live pose not calibrated) |
+| 20261109_065656 | red flower #5 | FFS | 293.1, -177.9, 829.3 | 731.1, -253.1, 168.5 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #1 | CRE | 358.0, -44.4, 748.9 | 575.4, -318.0, 160.9 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #1 | FFS | 358.4, -44.5, 749.0 | 575.5, -318.4, 160.9 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #2 | CRE | 293.5, -177.1, 830.7 | 731.2, -253.5, 166.9 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #2 | FFS | 292.6, -176.2, 828.0 | 729.0, -252.6, 168.6 | no (live pose not calibrated) |
+| 20261109_065714 | scissors #3 | CRE | 448.4, 27.9, 751.7 | 516.9, -408.4, 118.4 | no (live pose not calibrated) |
+| 20261109_065714 | scissors #3 | FFS | 446.2, 27.8, 750.5 | 516.3, -406.2, 119.4 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #4 | CRE | 438.4, 91.7, 669.7 | 418.2, -398.4, 150.9 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #4 | FFS | 435.6, 91.3, 664.8 | 415.8, -395.6, 155.2 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #5 | CRE | 358.2, 93.7, 668.3 | 415.8, -318.2, 151.0 | no (live pose not calibrated) |
+| 20261109_065714 | red flower #5 | FFS | 360.0, 94.8, 673.6 | 417.9, -320.0, 146.0 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #1 | CRE | 358.0, -44.7, 750.2 | 576.3, -318.0, 160.0 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #1 | FFS | 358.9, -45.0, 751.2 | 577.2, -318.9, 159.4 | no (live pose not calibrated) |
+| 20261109_065731 | scissors #2 | CRE | 447.9, 27.9, 751.8 | 517.0, -407.9, 118.3 | no (live pose not calibrated) |
+| 20261109_065731 | scissors #2 | FFS | 446.5, 27.8, 750.4 | 516.2, -406.5, 119.5 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #3 | CRE | 360.0, 94.5, 673.0 | 417.7, -320.0, 146.7 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #3 | FFS | 359.7, 94.7, 673.2 | 417.7, -319.7, 146.4 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #4 | CRE | 292.2, -177.0, 826.9 | 728.9, -252.2, 170.0 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #4 | FFS | 292.7, -176.4, 828.1 | 729.1, -252.7, 168.6 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #5 | CRE | 439.0, 92.0, 671.2 | 418.9, -399.0, 149.5 | no (live pose not calibrated) |
+| 20261109_065731 | red flower #5 | FFS | 435.9, 91.4, 666.2 | 416.5, -395.9, 154.0 | no (live pose not calibrated) |
+| 20261109_070119 | scissors #1 | CRE | 446.5, 27.8, 749.8 | 515.9, -406.5, 120.0 | no (live pose not calibrated) |
+| 20261109_070119 | scissors #1 | FFS | 447.2, 27.9, 750.7 | 516.4, -407.2, 119.2 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #2 | CRE | 357.2, -44.5, 748.5 | 575.2, -317.2, 161.3 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #2 | FFS | 357.4, -44.8, 747.7 | 575.0, -317.4, 162.1 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #3 | CRE | 293.5, -177.8, 829.1 | 730.9, -253.5, 168.6 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #3 | FFS | 292.9, -177.5, 828.9 | 730.5, -252.9, 168.6 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #4 | CRE | 439.0, 91.9, 670.5 | 418.5, -399.0, 150.2 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #4 | FFS | 437.7, 91.7, 667.6 | 417.1, -397.7, 152.7 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #5 | CRE | 359.8, 94.2, 672.2 | 417.5, -319.8, 147.5 | no (live pose not calibrated) |
+| 20261109_070119 | red flower #5 | FFS | 360.3, 94.7, 674.4 | 418.4, -320.3, 145.4 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #1 | CRE | 359.3, -44.8, 752.6 | 577.8, -319.3, 158.1 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #1 | FFS | 358.7, -45.2, 749.8 | 576.5, -318.7, 160.6 | no (live pose not calibrated) |
+| 20261109_070139 | scissors #2 | CRE | 449.7, 27.9, 750.7 | 516.4, -409.7, 119.2 | no (live pose not calibrated) |
+| 20261109_070139 | scissors #2 | FFS | 446.4, 27.8, 749.5 | 515.7, -406.4, 120.2 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #3 | CRE | 292.8, -176.5, 829.8 | 730.2, -252.8, 167.2 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #3 | FFS | 293.7, -176.6, 830.8 | 730.9, -253.7, 166.5 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #4 | CRE | 439.8, 92.1, 671.9 | 419.1, -399.8, 148.9 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #4 | FFS | 435.4, 91.1, 664.4 | 415.8, -395.4, 155.6 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #5 | CRE | 359.3, 94.1, 671.2 | 417.1, -319.3, 148.4 | no (live pose not calibrated) |
+| 20261109_070139 | red flower #5 | FFS | 359.4, 94.1, 671.6 | 417.3, -319.4, 148.0 | no (live pose not calibrated) |
+
 ## 4. Captures
 
 | run | kind | captured with | objects (SAM2) | images |
@@ -302,6 +487,7 @@ CREStereo 2.10 mm, FFS 1.61 mm (median, pixels nearer than 0.9 m).
 cd ~/Projects/Work/robot-integration
 python3 scripts/bench_depth.py --all          # timing in each venv + GPU sampling + depth report
 # writes docs/ffs_vs_crestereo_timing.{json,csv}, docs/ffs_vs_crestereo_depth.json,
+# docs/ffs_vs_crestereo_masks.csv (per-object mask depth; --masks-md prints the 3.6 tables),
 # and <run>/depth_compare/{crestereo,ffs}_depth.npy
 python3 scripts/bench_depth.py --all --runs 20261105_020554 <new run ids>   # other captures
 ```
