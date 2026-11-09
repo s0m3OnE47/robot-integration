@@ -12,6 +12,10 @@ motion, no bring-up, no CAN.
     45.3 ms** (N = 36).
   * Accuracy matches PyTorch: median disparity difference 0.011 px, 99.99 % of valid pixels
     agree, and per-object depth agrees to **0.21 mm median, 0.71 mm worst**.
+* **Update, §9:** SAM 3.1 now runs on TensorRT by default. A different export route (the
+  `transformers` implementation, following khatami-mehrdad's split-module method) gives
+  correct FP16 features and a 1.8× faster trunk; end to end 402.2 → 339.1 ms. The rest of
+  this summary describes the first attempt.
 * **SAM 3.1: only the ViT image trunk can be converted, and not usefully.** I converted it
   with Meta's own real-valued RoPE option; the neck, text encoder, decoder and heads stay
   in PyTorch.
@@ -314,3 +318,170 @@ whose roughly 3.4 GB of activations appear only in the GPU total.
   * A different lever for SAM 3.1 is fewer prompt phrases: each one costs about 50 ms.
 * **No INT8.** FP16 FFS already has sub-mm parity. INT8 would need a calibration set and a
   separate accuracy check.
+
+## 9. Addendum: SAM 3.1 on TensorRT via the community route (2026-11-09, later)
+
+**Result.** The SAM 3.1 image trunk now runs as a TensorRT FP16 engine and is the **default**
+(`OPENARM_SAM31_RUNTIME=pytorch` switches back).
+* **Image encoder:** 161.4 → **93.7 ms**.
+* **Whole pipeline** (SAM 3.1 + FFS TensorRT → per-mask depth → grasp candidates):
+  402.2 → **339.1 ms**, measured in the same run.
+* **Parity with PyTorch** on 18 captures:
+  * 74/74 objects found by both;
+  * mask IoU median 0.9998, minimum 0.995;
+  * scores within 0.008;
+  * trunk features at cosine ≥ 0.995;
+  * per-object depth within 0.74 mm.
+* **Memory:** peak 5.5 GB, against 9.0 GB for the earlier FP32-attention engine.
+
+The route that worked is khatami-mehrdad's. **None of the five sources supports SAM 3.1**; I
+applied their method to the official SAM 3.1 weights myself (9.2).
+
+### 9.1 Survey of the five sources (all are SAM 3, none is SAM 3.1)
+
+| source | SAM 3 or 3.1 (evidence) | what it converts | TensorRT / precision / attention | claimed speed-up | last commit | licence | plugins or prebuilt binaries |
+|---|---|---|---|---|---|---|---|
+| [yimin-pan/sam3-trt](https://github.com/yimin-pan/sam3-trt) | **SAM 3**: `scripts/load_sam3.py` `_REPO_ID = "facebook/sam3"`; loads `Sam3VideoModel` → `detector_model.*` | the whole detector (image encoder + text encoder + decoder) in **one** ONNX; tracker (box/points) variants too | `trtexec --fp16` on TensorRT 10 (README mentions 10.15.1.29); on TRT 11, ModelOpt autocast. Exported with `dynamo=True`, **eager attention** (`config._attn_implementation = "eager"`). No fidelity numbers published | none stated | 2026-07-01 (`4e1e3c9`) | MIT | no plugins; C++/CUDA library needs a **system CUDA toolkit and TensorRT dev packages** (`sudo apt install …`) |
+| [dataplayer12/SAM3-TensorRT](https://github.com/dataplayer12/SAM3-TensorRT) | **SAM 3**: `python/onnxexport.py` `Sam3Model.from_pretrained("facebook/sam3")` | whole model, **monolithic** ONNX | `dynamo=False`, opset 17, `trtexec`, FP16; transformers' default attention. No fidelity numbers | RTX 3090 438 → 75 ms (5.82×), 4K images end to end; up to 13.6× on Jetson Thor | 2026-07-03 (`502b13d`) | MIT | no plugins; CUDA library and apps built **in Docker** |
+| [huggingface.co/carpedm20/sam3-tensorrt](https://huggingface.co/carpedm20/sam3-tensorrt) | **SAM 3**: README "Pre-built TensorRT engine for SAM3", links `facebook/sam3` | whole model (fixed and dynamic-prompt engines) | FP16, TensorRT 10.14.1.48, built on an RTX 4090 | none stated | model updated 2026-09-30 (README regenerated; engine built 2026-01-22) | not stated | **only prebuilt `.engine` files**, for H100 (sm90), RTX 4090 (sm89) and RTX 5090 (sm120). **None for our RTX 3080 (sm86)**, and not loaded, per instructions |
+| [khatami-mehrdad/sam3-tensorrt-optimization](https://github.com/khatami-mehrdad/sam3-tensorrt-optimization) | **SAM 3 for TensorRT**: `benchmark/scripts/*` use `Sam3Model.from_pretrained("facebook/sam3")`. The repo is a fork of `facebookresearch/sam3`, so its PyTorch code (`scripts/measure_speed.py`) supports SAM 3.1, but the TensorRT pipeline does not load 3.1 weights | **split into separate engines**: vision encoder (ViT + FPN), text encoder, geometry encoder, decoder | TensorRT 10.x, FP16 with **Softmax pinned to FP32** (`build_split_engines.py`). Eager attention, legacy exporter, opset 20. **Documents our failure mode**: a monolithic engine diverges even in FP32 (cosine 0.868) while onnxruntime matches (0.999999); splitting fixes it (0.994–0.996) | RTX 5090: 127 → 25 ms per frame (5.0×), vision encoder 21.8 ms; 2560×1920 input, prompt "person"; output cosine 0.990 average, 0.967 minimum | 2026-05-28 (`0a29c1d`) | SAM License (Meta's) | no plugins, no prebuilt binaries; pure TensorRT Python API |
+| [khatami-mehrdad/…/RELEASE_SAM3p1.md](https://github.com/khatami-mehrdad/sam3-tensorrt-optimization/blob/main/RELEASE_SAM3p1.md) | a copy of **Meta's** SAM 3.1 release notes (identical to `facebookresearch/sam3/RELEASE_SAM3p1.md`), not a TensorRT result | — | — | see 9.4 | — | — | — |
+
+**Solving the FP16 attention problem.** No repository targets it directly. khatami's write-up
+(`SAM3_TRT_INSIGHTS.md`) is the only one that measures fidelity. It shows the same symptom we
+had (TensorRT diverging while onnxruntime matches) and fixes it by exporting each module
+separately with eager attention, in FP16 with an FP32 softmax.
+
+### 9.2 What I used, and why
+
+* **Base:** khatami's split-module method, the only fidelity-checked route. It builds with
+  pip TensorRT and Python only: no Docker, no apt, no plugins, no prebuilt binaries. I applied
+  it to **SAM 3.1** myself:
+  1. Took the `detector.*` tensors of the official `facebook/sam3.1` `sam3.1_multiplex.pt`
+     (from the HF cache; the token was used only for that official download).
+  2. Converted them to `transformers` format with the **official** transformers converter
+     (`models/sam3/convert_sam3_to_hf.py` from the main branch, with one import renamed for
+     transformers 5.3.0). Run offline, with implicit HF tokens disabled.
+  3. Result: 840,376,374 parameters, the same as Meta's image model. The converted model's
+     masks match our Meta SAM 3.1 at IoU 0.958 (remote) and 0.971 (tape).
+* **Export:** only the **ViT trunk** through the transformers implementation, so it slots
+  into our existing trunk position; the neck, text encoder and decoder stay in Meta's
+  PyTorch code. That is `scripts/export_sam31_hf_vit.py`, adapted from khatami's
+  `VisionEncoderWrapper`: eager attention, legacy exporter, opset 20, exported on CPU.
+* **Build:** FP16 with 32 softmax layers pinned to FP32 (khatami's default), via
+  `scripts/build_trt_engines.py --step sam31-hf-engine`.
+
+**Why this works when my Meta-code export didn't** (same weights, same TensorRT, same FP16
+flag): the two implementations export different attention and RoPE graphs. I did not isolate
+which pattern TensorRT 10.16 mis-compiles; it is a reasonable inference, not a proven cause.
+Pure FP16 without the softmax pin was equally correct here (cosine 0.997, 81.0 ms vs 82.5 ms),
+so the softmax pin is kept only as a safety margin.
+
+**Not used:**
+* yimin-pan: SAM 3 only; its runtime is C++ needing system CUDA and TensorRT dev packages;
+  monolithic; no fidelity check.
+* dataplayer12: SAM 3 only; Docker; monolithic opset 17, which khatami measured diverging;
+  no fidelity check.
+* carpedm20 (HF): prebuilt engines only, none for sm86.
+
+### 9.3 Numbers (18 captures, N = 36, 3 warm-up frames excluded)
+
+| configuration | stage | N | mean | median | std | min | max |
+|---|---|---|---|---|---|---|---|
+| trunk only, same input | ViT trunk, PyTorch bf16 | 36 | 154.9 | 155.0 | 0.9 | 152.3 | 156.4 |
+| trunk only, same input | ViT trunk, **TensorRT** | 36 | 82.9 | 82.8 | 0.6 | 82.0 | 84.1 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | image encoder (set_image: preprocess + trunk + neck) | 36 | 161.4 | 161.6 | 1.0 | 159.7 | 163.5 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | text prompts + decoder, 2 per frame | 36 | 105.3 | 105.1 | 3.6 | 100.6 | 113.8 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | segmentation (client wall) | 36 | 269.8 | 269.0 | 3.3 | 265.6 | 276.6 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | FFS TRT end to end | 36 | 45.0 | 44.9 | 0.6 | 43.7 | 46.6 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | per-mask depth | 36 | 22.7 | 23.0 | 6.6 | 9.7 | 38.3 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | grasp sampler | 36 | 64.8 | 68.7 | 21.2 | 18.4 | 92.4 |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | **end to end** | 36 | 402.2 | 403.9 | 27.1 | 346.0 | 443.2 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | image encoder (set_image: preprocess + trunk + neck) | 36 | 93.7 | 93.6 | 0.6 | 92.2 | 95.0 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | text prompts + decoder, 2 per frame | 36 | 105.7 | 104.9 | 4.4 | 97.2 | 117.6 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | segmentation (client wall) | 36 | 202.7 | 202.1 | 4.5 | 193.7 | 214.5 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | FFS TRT end to end | 36 | 45.4 | 45.3 | 0.9 | 44.0 | 47.9 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | per-mask depth | 36 | 23.3 | 25.3 | 5.8 | 10.2 | 31.9 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | grasp sampler | 36 | 67.7 | 75.4 | 21.5 | 17.9 | 97.0 |
+| **SAM 3.1 TRT trunk + FFS TRT (new default)** | **end to end** | 36 | 339.1 | 348.4 | 28.9 | 271.0 | 386.6 |
+
+Warm-up frames, excluded: - trunk only, same input: 89, 81, 82 ms; - SAM 3.1 PyTorch + FFS TRT (previous default): 486, 356, 369 ms; - SAM 3.1 TRT trunk + FFS TRT (new default): 386, 305, 293 ms
+
+Run-to-run note: the previous default (SAM 3.1 PyTorch + FFS TensorRT) measured 370.2 ms end
+to end in §4 and 402.2 ms here. The GPU state differed between the two sessions, so compare
+within one table; the gain measured within this run is **63 ms (−16 %)**.
+
+**Parity** against the production PyTorch SAM 3.1 (bf16):
+
+| metric | value |
+|---|---|
+| trunk feature cosine vs PyTorch, 18 frames: median / min | 0.9968 / 0.9951 (relative L2 median 0.080) |
+| recall on 74 hand-checked objects: PyTorch / TensorRT | 74 / 74 |
+| captures where the number of detections differs | 0 |
+| mask IoU TRT vs PyTorch, 74 objects: median / min | 0.9998 / 0.9948 |
+| score \|TRT − PyTorch\|: median / max | 0.0000 / 0.0078 |
+| per-object eroded median Z (FFS TRT depth), TRT mask vs PyTorch mask, 74 objects: median / max | 0.00 / 0.74 mm |
+| per-object height, 48 objects with valid height: median / max | 0.01 / 2.09 mm |
+
+**Memory and build:**
+
+| configuration | GPU peak (total) | over baseline | notes |
+|---|---|---|---|
+| trunk only, same input | 4844 MiB | +3896 MiB | engine activation memory 128 MiB |
+| SAM 3.1 PyTorch + FFS TRT (previous default) | 5459 MiB | +4582 MiB | SAM worker torch peak 3414 MiB, FFS worker 1132 MiB |
+| SAM 3.1 TRT trunk + FFS TRT (new default) | 5510 MiB | +4633 MiB | SAM worker torch peak 3430 MiB, FFS worker 1132 MiB |
+
+| engine | export | build | engine size | ONNX size |
+|---|---|---|---|---|
+| SAM 3.1 ViT trunk, transformers route, FP16 + softmax FP32 | 28 s (CPU) | **40 s** | 867 MiB (+128 MiB activation memory) | 1757 MiB |
+
+The earlier Meta-code engine (FP32 attention: 3.4 GB of activations, 9.0 GB peak, slower than
+PyTorch) and its ONNX were deleted. `scripts/build_trt_engines.py --step sam31-engine` still
+rebuilds them, for reference.
+
+**Live check:** a fresh capture (`20261109_104525`, desk with a cable, prompt
+"cable. bag. bowl.") ran through `compute_grasp` with `seg_runtime: trt` and
+`depth_runtime: trt`.
+* Image encode 96.5 ms; three prompt phrases 157 ms.
+* FFS: 36.0 ms network, 49 ms end to end.
+* It found 3 "cable" instances. This capture has no ground truth; it only confirms the path
+  runs live.
+
+### 9.4 The "7× speed-up" claim
+
+Meta's release notes (`sam3/RELEASE_SAM3p1.md`, copied verbatim in khatami's repo) say:
+"**~7x speedup at 128 objects on a single H100 GPU compared to the SAM 3 November 2025
+release**".
+* It belongs to **Object Multiplex**, SAM 3.1's shared-memory **video multi-object
+  tracking**.
+* Meta's blog, as quoted by press, gives about 2× for videos with a moderate number of
+  objects (16 → 32 FPS on an H100).
+* It is **not** an image-segmentation or TensorRT speed-up. On single images SAM 3.1 runs
+  the same detector as SAM 3: our image path loads only its `detector.*` weights, and its
+  speed matched SAM 3's here.
+
+### 9.5 Commands
+
+```bash
+# one-off, outside the repo (third-party code and converted weights stay out of git)
+mkdir -p ~/Projects/Work/trt-candidates && cd ~/Projects/Work/trt-candidates
+git clone https://github.com/khatami-mehrdad/sam3-tensorrt-optimization.git khatami-mehrdad_sam3-tensorrt-optimization  # reference only
+uv venv --python 3.12 .venv-hf
+uv pip install --python .venv-hf/bin/python torch==2.10.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv-hf/bin/python "transformers==5.3.0" onnx onnxscript opencv-python pillow \
+    /tmp/trt_wheels/tensorrt_cu12_*-10.16.1.11-*.whl
+mkdir -p hf_converter sam31_hf && curl -s -o hf_converter/convert_sam3_to_hf.py \
+  https://raw.githubusercontent.com/huggingface/transformers/main/src/transformers/models/sam3/convert_sam3_to_hf.py
+sed -i 's/from transformers import CLIPTokenizerFast, Sam3Config, Sam3ImageProcessor, Sam3Model, Sam3Processor/from transformers import CLIPTokenizerFast, Sam3Config, Sam3Model, Sam3Processor\nfrom transformers import Sam3ImageProcessorFast as Sam3ImageProcessor/' hf_converter/convert_sam3_to_hf.py
+.venv-hf/bin/python -I -c "import glob,os,torch; ck=glob.glob(os.path.expanduser('~/.cache/huggingface/hub/models--facebook--sam3.1/snapshots/*/sam3.1_multiplex.pt'))[0]; sd=torch.load(ck,map_location='cpu',weights_only=True); sd=sd.get('model',sd); torch.save({'model':{k[9:]:v for k,v in sd.items() if k.startswith('detector.')}},'sam31_hf/sam31_detector_only.pt')"
+(cd hf_converter && HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_TOKEN= ../.venv-hf/bin/python -I convert_sam3_to_hf.py \
+    --checkpoint_path ../sam31_hf/sam31_detector_only.pt --output_path ../sam31_hf/model)
+# in the repo
+cd ~/Projects/Work/robot-integration
+python3 scripts/build_trt_engines.py --step sam31-hf-onnx      # 28 s, CPU, offline
+python3 scripts/build_trt_engines.py --step sam31-hf-engine    # 40 s
+python3 scripts/bench_trt.py --all --configs feat e2e:pytorch:trt e2e:trt:trt --tag _sam31hf
+```
+
+Data files: `docs/tensorrt_sam31hf_timing.{json,csv}`, `docs/tensorrt_sam31hf_parity.json`
+(including per-object depth rows), `docs/tensorrt_sam31hf_mask_depth.csv`.

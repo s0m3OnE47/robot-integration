@@ -37,7 +37,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ffs_worker import _read_exact, read_msg, write_msg  # noqa: E402  (standalone module)
 
 SAM3_ROOT = Path(os.environ.get("OPENARM_SAM3_ROOT", Path(__file__).resolve().parents[1] / "sam3"))
-SAM31_ENGINE = Path(__file__).resolve().parents[1] / "weights" / "trt" / "sam31_vit_trunk_1008.engine"
+# ViT trunk exported through the transformers implementation (scripts/export_sam31_hf_vit.py,
+# route from khatami-mehrdad/sam3-tensorrt-optimization): FP16 with softmax FP32, correct
+# (feature cosine 0.997) and 1.8x faster than PyTorch. The earlier Meta-code export
+# (sam31_vit_trunk_1008.engine) was only correct with FP32 attention and then slower.
+SAM31_ENGINE = Path(__file__).resolve().parents[1] / "weights" / "trt" / "sam31_hf_vit_1008.engine"
 SAM31_REPO = "facebook/sam3.1"
 SAM31_CKPT = "sam3.1_multiplex.pt"
 
@@ -89,7 +93,7 @@ class Sam31Runner:
     """SAM 3.1 image model with text prompts. One image encode, one decode per prompt."""
 
     def __init__(self, checkpoint: Optional[str] = None, *, dtype: str = "bf16", device: str = "cuda",
-                 runtime: str = "pytorch", engine: Optional[str] = None):
+                 runtime: str = "trt", engine: Optional[str] = None):
         import contextlib
         import io
 
@@ -116,11 +120,8 @@ class Sam31Runner:
         self.runtime = "pytorch"
         self.engine_path = None
         if runtime == "trt":
-            # Opt-in: the ViT image trunk as a TensorRT engine (neck, text encoder, decoder
-            # and mask head stay in PyTorch). With TensorRT 10.16 the trunk is only correct
-            # when its attention matmuls run in FP32 (FP16/BF16 attention gives cos 0.03 vs
-            # PyTorch, whatever the other layers do), and that engine is slower (180 ms)
-            # than the PyTorch bf16 trunk (148 ms). Hence PyTorch stays the default.
+            # The ViT image trunk as a TensorRT engine (neck, text encoder, decoder and mask
+            # head stay in PyTorch). See SAM31_ENGINE for which export is used and why.
             try:
                 eng_path = Path(engine or os.environ.get("OPENARM_SAM31_ENGINE", SAM31_ENGINE))
                 trunk = _TrtTrunk(eng_path, torch)
@@ -181,7 +182,7 @@ class Sam31Runner:
         return float(self.torch.cuda.max_memory_allocated()) / 2 ** 20
 
 
-def serve(dtype: str, warmup_hw: Optional[Tuple[int, int]], runtime: str = "pytorch") -> int:
+def serve(dtype: str, warmup_hw: Optional[Tuple[int, int]], runtime: str = "trt") -> int:
     proto_out = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
@@ -226,9 +227,9 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dtype", choices=("bf16", "fp32"), default=os.environ.get("OPENARM_SAM31_DTYPE", "bf16"))
-    ap.add_argument("--runtime", choices=("trt", "pytorch"), default=os.environ.get("OPENARM_SAM31_RUNTIME", "pytorch"),
-                    help="ViT image trunk on PyTorch (default) or TensorRT (opt-in: correct only with FP32 "
-                         "attention, and then slower than PyTorch bf16; docs/TENSORRT_TEST_REPORT.md)")
+    ap.add_argument("--runtime", choices=("trt", "pytorch"), default=os.environ.get("OPENARM_SAM31_RUNTIME", "trt"),
+                    help="ViT image trunk on TensorRT (default; falls back to PyTorch if the engine is missing) "
+                         "or PyTorch. Parity and timing: docs/TENSORRT_TEST_REPORT.md section 9")
     ap.add_argument("--warmup", type=str, default="400x640", help="HxW warm-up pass, or 'none'")
     a = ap.parse_args()
     hw = None if a.warmup == "none" else tuple(int(v) for v in a.warmup.lower().split("x"))

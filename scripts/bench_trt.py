@@ -197,13 +197,62 @@ def cfg_loop(ffs_rt: str, warmup: int, repeats: int) -> Dict[str, Any]:
     return res
 
 
-CONFIGS = {"ffs:pytorch": GSM_PY, "ffs:trt": GSM_PY,
+def cfg_feat(warmup: int, repeats: int) -> Dict[str, Any]:
+    """SAM 3.1 image trunk: PyTorch (production, bf16) vs the TensorRT engine, same input."""
+    import cv2
+    import torch
+    from PIL import Image
+
+    sys.path.insert(0, str(ROOT / "pipeline"))
+    from seg_worker import SAM31_ENGINE, Sam31Runner
+    from trt_runner import TrtEngine
+
+    r = Sam31Runner(runtime="pytorch", dtype="bf16")
+    trunk = r.model.backbone.vision_backbone.trunk
+    eng = TrtEngine(SAM31_ENGINE)
+    xs = {}
+    for run in CAPS:
+        img = Image.fromarray(cv2.imread(str(RUNS / run / "left.png"))[:, :, ::-1].copy())
+        cap: Dict[str, Any] = {}
+        h = trunk.register_forward_hook(lambda m, i, o: cap.update(x=i[0].detach().clone()))
+        with torch.autocast("cuda", dtype=torch.bfloat16), torch.inference_mode():
+            r.proc.set_image(img)
+        h.remove()
+        xs[run] = cap["x"]
+    rows, feats = [], {}
+
+    def one(run, phase, rep):
+        x = xs[run]
+        torch.cuda.synchronize(); t = time.perf_counter()
+        with torch.autocast("cuda", dtype=torch.bfloat16), torch.inference_mode():
+            y = trunk(x)[-1].float()
+        torch.cuda.synchronize(); t1 = time.perf_counter()
+        z = eng({eng.inputs[0]: x.float()})[eng.outputs[0]].float()
+        torch.cuda.synchronize(); t2 = time.perf_counter()
+        rows.append({"cfg": "feat", "run": run, "phase": phase, "rep": rep,
+                     "trunk_pytorch_ms": (t1 - t) * 1e3, "trunk_trt_ms": (t2 - t1) * 1e3})
+        if phase == "timed" and rep == 0:
+            feats[run] = {"cosine": float(torch.nn.functional.cosine_similarity(z.flatten(), y.flatten(), dim=0)),
+                          "rel_l2": float((z - y).norm() / y.norm()), "max_abs": float((z - y).abs().max())}
+
+    for i in range(warmup):
+        one(CAPS[0], "warmup", i)
+    for rep in range(repeats):
+        for run in CAPS:
+            one(run, "timed", rep)
+    return {"rows": rows, "features": feats, "engine": str(SAM31_ENGINE),
+            "engine_device_mib": eng.device_memory_mib()}
+
+
+CONFIGS = {"feat": SAM3_PY, "ffs:pytorch": GSM_PY, "ffs:trt": GSM_PY,
            "e2e:pytorch:pytorch": GSM_PY, "e2e:pytorch:trt": GSM_PY, "e2e:trt:trt": GSM_PY,
            "loop:pytorch": SAM3_PY, "loop:trt": SAM3_PY}
 
 
 def run_cfg(name: str, warmup: int, repeats: int) -> Dict[str, Any]:
     kind, *a = name.split(":")
+    if kind == "feat":
+        return cfg_feat(warmup, repeats)
     if kind == "ffs":
         return cfg_ffs(a[0], warmup, repeats)
     if kind == "e2e":
@@ -225,10 +274,11 @@ def _others() -> str:
     return "; ".join(ln for ln in out.strip().splitlines() if "robot-integration" not in ln and ln)
 
 
-def drive(warmup: int, repeats: int) -> Dict[str, Any]:
+def drive(warmup: int, repeats: int, configs: List[str]) -> Dict[str, Any]:
     res: Dict[str, Any] = {"date": time.strftime("%Y-%m-%d %H:%M:%S %Z"), "captures": CAPS, "warmup": warmup,
                            "repeats": repeats, "configs": {}}
-    for name, py in CONFIGS.items():
+    for name in configs:
+        py = CONFIGS[name]
         base = _gpu_used()
         others_before = _others()
         samples: List[int] = []
@@ -272,7 +322,7 @@ def _stats(v):
             "std": statistics.stdev(v) if len(v) > 1 else 0.0, "min": min(v), "max": max(v)} if v else {"n": 0}
 
 
-def analyse(res: Dict[str, Any]) -> None:
+def analyse(res: Dict[str, Any], tag: str = "") -> None:
     import cv2
 
     from pipeline import calib as calib_mod
@@ -288,12 +338,15 @@ def analyse(res: Dict[str, Any]) -> None:
         allrows += rows
         tr = [x for x in rows if x["phase"] == "timed"]
         keys = [k for k in tr[0] if k.endswith("_ms")]
+        if name == "feat":
+            res["feature_parity"] = r.get("features")
         stats[name] = {k: _stats([x.get(k) for x in tr]) for k in keys}
-        stats[name]["warmup_e2e_ms"] = [x.get("e2e_ms", x.get("depth_e2e_ms")) for x in rows if x["phase"] == "warmup"]
+        stats[name]["warmup_e2e_ms"] = [x.get("e2e_ms", x.get("depth_e2e_ms", x.get("trunk_trt_ms"))) for x in rows
+                                        if x["phase"] == "warmup"]
     res["stats"] = stats
-    (DOCS / "tensorrt_timing.json").write_text(json.dumps(res, indent=2, default=float))
+    (DOCS / f"tensorrt{tag}_timing.json").write_text(json.dumps(res, indent=2, default=float))
     keys = sorted({k for x in allrows for k in x})
-    with (DOCS / "tensorrt_timing.csv").open("w", newline="") as f:
+    with (DOCS / f"tensorrt{tag}_timing.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=["cfg", "run", "phase", "rep"] + [k for k in keys if k not in ("cfg", "run", "phase", "rep")])
         w.writeheader()
         for x in allrows:
@@ -303,6 +356,7 @@ def analyse(res: Dict[str, Any]) -> None:
     par: Dict[str, Any] = {"ffs": {}, "sam31": {}}
     disp_all, med_px, p95_px, max_px, agree = [], [], [], [], []
     depth_rows: List[Dict[str, Any]] = []
+    sam_depth: List[Dict[str, Any]] = []
     sam_rec = {"pytorch": [0, 0], "trt": [0, 0]}
     ious, sdiff, n_mismatch = [], [], 0
     for run in CAPS:
@@ -339,6 +393,20 @@ def analyse(res: Dict[str, Any]) -> None:
                              "fp_pytorch": len(mt["pytorch"]["fp_idx"]), "fp_trt": len(mt["trt"]["fp_idx"]),
                              "iou_matched": cap_iou}
         dt, dp = np.load(d / "ffs_trt_depth.npy"), np.load(d / "ffs_pytorch_depth.npy")
+        Cs = camera_points(dt, K)
+        for j, (hp, ht) in enumerate(zip(mt["pytorch"]["hits"], mt["trt"]["hits"])):
+            if hp is None or ht is None:
+                continue
+            up = segs["pytorch"][3].any(axis=0)
+            ut = segs["trt"][3].any(axis=0)
+            a_ = mask_depth(dt, segs["pytorch"][3][hp], K, T, all_masks=up, C=Cs)
+            b_ = mask_depth(dt, segs["trt"][3][ht], K, T, all_masks=ut, C=Cs)
+            sam_depth.append({"run": run, "gt": mt["pytorch"]["gt"][j],
+                              "z_pytorch_mask_mm": a_.get("depth_eroded_median_mm"),
+                              "z_trt_mask_mm": b_.get("depth_eroded_median_mm"),
+                              "z_diff_mm": (b_.get("depth_eroded_median_mm") or 0) - (a_.get("depth_eroded_median_mm") or 0),
+                              "h_diff_mm": ((b_.get("height_median_mm") - a_.get("height_median_mm"))
+                                            if a_.get("height_valid") and b_.get("height_valid") else None)})
         Ct, Cp = camera_points(dt, K), camera_points(dp, K)
         labels, scores, boxes, masks = segs["pytorch"]
         union = masks.any(axis=0) if len(masks) else None
@@ -377,9 +445,21 @@ def analyse(res: Dict[str, Any]) -> None:
                             "score_diff_abs_median": float(np.median(np.abs(sdiff))) if sdiff else None,
                             "score_diff_abs_max": float(np.max(np.abs(sdiff))) if sdiff else None,
                             "detection_count_mismatches": n_mismatch}
-    (DOCS / "tensorrt_parity.json").write_text(json.dumps(par, indent=2, default=float))
+    zd = [abs(r["z_diff_mm"]) for r in sam_depth]
+    hd = [abs(r["h_diff_mm"]) for r in sam_depth if r["h_diff_mm"] is not None]
+    par["sam31_mask_depth"] = {"objects": len(zd), "z_abs_median_mm": float(np.median(zd)) if zd else None,
+                               "z_abs_max_mm": float(np.max(zd)) if zd else None,
+                               "height_objects": len(hd), "h_abs_median_mm": float(np.median(hd)) if hd else None,
+                               "h_abs_max_mm": float(np.max(hd)) if hd else None, "rows": sam_depth}
+    if res.get("feature_parity"):
+        fp = res["feature_parity"]
+        par["sam31_feature_parity"] = {"frames": len(fp), "cosine_min": min(v["cosine"] for v in fp.values()),
+                                       "cosine_median": float(np.median([v["cosine"] for v in fp.values()])),
+                                       "rel_l2_median": float(np.median([v["rel_l2"] for v in fp.values()])),
+                                       "per_frame": fp}
+    (DOCS / f"tensorrt{tag}_parity.json").write_text(json.dumps(par, indent=2, default=float))
     cols = sorted({k for r in depth_rows for k in r}, key=lambda k: (k not in ("run", "object_id", "label", "score", "mask_px", "erosion"), k))
-    with (DOCS / "tensorrt_mask_depth.csv").open("w", newline="") as f:
+    with (DOCS / f"tensorrt{tag}_mask_depth.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         for r in depth_rows:
@@ -394,16 +474,19 @@ def main() -> int:
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--repeats", type=int, default=2)
     ap.add_argument("--out", type=Path)
+    ap.add_argument("--configs", nargs="+", default=[c for c in CONFIGS if c != "feat"])
+    ap.add_argument("--tag", default="", help="suffix for the docs/tensorrt<tag>_* outputs")
     a = ap.parse_args()
     if a.cfg:
         a.out.write_text(json.dumps(run_cfg(a.cfg, a.warmup, a.repeats), default=float))
         return 0
     if a.all:
-        res = drive(a.warmup, a.repeats)
-        Path("/tmp/bench_trt_all.json").write_text(json.dumps(res, default=float))
-        return subprocess.run([str(GSM_PY), str(Path(__file__).resolve()), "--analyse"], cwd=str(ROOT)).returncode
+        res = drive(a.warmup, a.repeats, a.configs)
+        Path(f"/tmp/bench_trt_all{a.tag}.json").write_text(json.dumps(res, default=float))
+        return subprocess.run([str(GSM_PY), str(Path(__file__).resolve()), "--analyse", "--tag", a.tag],
+                              cwd=str(ROOT)).returncode
     if a.analyse:
-        analyse(json.loads(Path("/tmp/bench_trt_all.json").read_text()))
+        analyse(json.loads(Path(f"/tmp/bench_trt_all{a.tag}.json").read_text()), a.tag)
         print("analysis written")
         return 0
     ap.print_help()

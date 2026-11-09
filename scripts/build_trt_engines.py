@@ -196,6 +196,18 @@ def build_engine(onnx_path: Path, engine_path: Path, *, precision_mode: str = "f
                 ly.precision = trt.DataType.FLOAT
                 n_fp32 += 1
         precision = f"{precision_mode}: {n_low} matmul/conv layers in reduced precision, {n_fp32} others pinned fp32"
+    if precision_mode == "fp16-softmax32":
+        # khatami-mehrdad/sam3-tensorrt-optimization build_split_engines.py default: FP16 with
+        # every Softmax layer pinned to FP32 (keeps the fused MHA kernel's softmax out of FP16)
+        config.set_flag(trt.BuilderFlag.FP16)
+        config.set_flag(trt.BuilderFlag.OBEY_PRECISION_CONSTRAINTS)
+        n_sm = 0
+        for i in range(network.num_layers):
+            ly = network.get_layer(i)
+            if ly.type == trt.LayerType.SOFTMAX:
+                ly.precision = trt.DataType.FLOAT
+                n_sm += 1
+        precision = f"fp16 with {n_sm} softmax layers pinned fp32"
     if precision_mode == "fp16-safe":
         config.set_flag(trt.BuilderFlag.OBEY_PRECISION_CONSTRAINTS)
         keep = (trt.LayerType.NORMALIZATION, trt.LayerType.SOFTMAX, trt.LayerType.REDUCE)
@@ -288,7 +300,30 @@ def sam31_engine() -> None:
                         "output_note": "1x1024x72x72 float32 features (last global block)"})
 
 
+SAM_HF_ONNX = TRT_DIR / "sam31_hf_vit_1008.onnx"
+SAM_HF_ENGINE = SAM_HF_ONNX.with_suffix(".engine")
+HF_VENV_PY = Path(os.environ.get("OPENARM_HF_VENV_PY", Path.home() / "Projects/Work/trt-candidates/.venv-hf/bin/python"))
+HF_MODEL_DIR = Path(os.environ.get("OPENARM_SAM31_HF_DIR", Path.home() / "Projects/Work/trt-candidates/sam31_hf/model"))
+
+
+def sam31_hf_onnx() -> None:
+    """SAM 3.1 ViT trunk via the transformers implementation (see export_sam31_hf_vit.py)."""
+    env = dict(os.environ, HF_HUB_DISABLE_IMPLICIT_TOKEN="1", HF_HUB_OFFLINE="1", CUDA_VISIBLE_DEVICES="")
+    subprocess.run([str(HF_VENV_PY), "-I", str(ROOT / "scripts" / "export_sam31_hf_vit.py"),
+                    "--hf-model", str(HF_MODEL_DIR), "--out", str(SAM_HF_ONNX)], env=env, check=True)
+
+
+def sam31_hf_engine() -> None:
+    mode = os.environ.get("OPENARM_SAM31_TRT_PRECISION", "fp16-softmax32")
+    build_engine(SAM_HF_ONNX, SAM_HF_ENGINE, precision_mode=mode, workspace_gib=4.0,
+                 extra={"model": "SAM 3.1 ViT trunk, transformers implementation (eager attention), "
+                                 "weights converted from facebook/sam3.1 sam3.1_multiplex.pt",
+                        "input_note": "1x3x1008x1008 float32, the Sam3Processor-normalised image",
+                        "output_note": "1x1024x72x72 float32 features"})
+
+
 STEPS = {"ffs-onnx": (FFS_PY, ffs_onnx), "ffs-engine": (FFS_PY, ffs_engine),
+         "sam31-hf-onnx": (SAM3_PY, sam31_hf_onnx), "sam31-hf-engine": (SAM3_PY, sam31_hf_engine),
          "sam31-onnx": (SAM3_PY, sam31_onnx), "sam31-engine": (SAM3_PY, sam31_engine)}
 
 

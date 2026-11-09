@@ -186,9 +186,8 @@ class Sam31Segmenter:
         self._json = _json
         self.threshold = float(threshold if threshold is not None else os.environ.get("OPENARM_SAM31_THRESH", 0.5))
         self.dtype = dtype or os.environ.get("OPENARM_SAM31_DTYPE", "bf16")
-        # "pytorch" (default) or "trt" (ViT trunk on TensorRT, opt-in: slower, see seg_worker);
-        # env OPENARM_SAM31_RUNTIME
-        self.requested_runtime = (runtime or os.environ.get("OPENARM_SAM31_RUNTIME") or "pytorch").lower()
+        # "trt" (ViT trunk on TensorRT, default) or "pytorch"; env OPENARM_SAM31_RUNTIME
+        self.requested_runtime = (runtime or os.environ.get("OPENARM_SAM31_RUNTIME") or "trt").lower()
         self.last_ms: dict = {}
         self.peak_mib = float("nan")
         self._lock = threading.Lock()

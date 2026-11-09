@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TensorRT runtimes: FFS engine (default) vs PyTorch, SAM 3.1 TensorRT trunk (opt-in).
+"""TensorRT runtimes: FFS engine and SAM 3.1 TensorRT trunk (both default) vs PyTorch.
 
 GPU tests need the venvs, the engines in weights/trt/ (scripts/build_trt_engines.py) and
 CUDA; they skip otherwise. No camera, no ROS, no robot.
@@ -24,7 +24,7 @@ from pipeline import stereo_depth as SD  # noqa: E402
 
 RUN = ROOT / "outputs" / "grasp_runs" / "20261105_020554"
 FFS_ENGINE = W.DEFAULT_ENGINE
-SAM_ENGINE = ROOT / "weights" / "trt" / "sam31_vit_trunk_1008.engine"
+SAM_ENGINE = ROOT / "weights" / "trt" / "sam31_hf_vit_1008.engine"
 
 
 def _cuda() -> bool:
@@ -48,10 +48,11 @@ def test_ffs_default_runtime_is_trt(monkeypatch) -> None:
     assert 'os.environ.get("OPENARM_FFS_RUNTIME", "trt")' in src
 
 
-def test_sam31_default_runtime_is_pytorch() -> None:
-    """The SAM 3.1 TensorRT trunk is opt-in: correct only with FP32 attention, then slower."""
+def test_sam31_default_runtime_is_trt() -> None:
+    """The transformers-route trunk engine passed parity (docs/TENSORRT_TEST_REPORT.md section 9)."""
     src = (ROOT / "pipeline" / "seg_worker.py").read_text()
-    assert 'os.environ.get("OPENARM_SAM31_RUNTIME", "pytorch")' in src
+    assert 'os.environ.get("OPENARM_SAM31_RUNTIME", "trt")' in src
+    assert "sam31_hf_vit_1008.engine" in src
 
 
 def test_engines_and_onnx_are_git_ignored() -> None:
