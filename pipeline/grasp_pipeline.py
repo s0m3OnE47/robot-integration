@@ -240,6 +240,8 @@ class GraspPipeline:
             "timestamp": stereo.timestamp,
             "depth_backend": self.depth_backend,
             "seg_backend": self.seg_backend,
+            "seg_runtime": getattr(self.segmenter, "runtime", "pytorch"),
+            "depth_runtime": getattr(self.depth_model, "runtime", "pytorch"),
             "seg_model": getattr(self.segmenter, "model", "GroundingDINO tiny + SAM 2.1 hiera tiny"),
             "timing_ms": {"segment": t_seg, "depth": t_depth,
                           "segment_detail": getattr(self.segmenter, "last_ms", {}),

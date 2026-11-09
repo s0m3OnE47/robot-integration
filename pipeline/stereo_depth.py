@@ -2,7 +2,9 @@
 
 Two backends with one interface (``disparity``, ``depth``):
   * ``FFSDepth``       Fast-FoundationStereo (NVlabs), the default on this branch. Runs in
-                       its own venv (Fast-FoundationStereo/.venv) via pipeline/ffs_worker.py.
+                       its own venv (Fast-FoundationStereo/.venv) via pipeline/ffs_worker.py,
+                       on a TensorRT FP16 engine by default (``runtime="pytorch"`` or env
+                       ``OPENARM_FFS_RUNTIME=pytorch`` for the checkpoint).
   * ``CREStereoDepth`` CREStereo-Pytorch, in-process.
 Pick with ``make_depth_model(backend)`` or env ``OPENARM_DEPTH_BACKEND=ffs|crestereo``.
 """
@@ -179,11 +181,15 @@ class FFSDepth:
         inprocess: Optional[bool] = None,
         python: Optional[str] = None,
         startup_timeout_s: float = 180.0,
+        runtime: Optional[str] = None,
     ):
         self.valid_iters = int(valid_iters or os.environ.get("OPENARM_FFS_ITERS", 8))
         self.max_disp = int(max_disp)
         self.remove_invisible = remove_invisible
         self.weights = weights
+        # "trt" (TensorRT engine, default) or "pytorch"; env OPENARM_FFS_RUNTIME
+        self.requested_runtime = (runtime or os.environ.get("OPENARM_FFS_RUNTIME") or "trt").lower()
+        self.runtime = self.requested_runtime
         self.last_ms: float = float("nan")
         self.peak_mib: float = float("nan")
         self._proc: Optional[subprocess.Popen] = None
@@ -194,10 +200,10 @@ class FFSDepth:
         if inprocess:
             if str(FFS_WORKER.parent.parent) not in sys.path:
                 sys.path.insert(0, str(FFS_WORKER.parent.parent))
-            from .ffs_worker import FFSRunner
+            from .ffs_worker import make_runner
 
-            self._runner = FFSRunner(Path(weights) if weights else None, valid_iters=self.valid_iters,
-                                     max_disp=self.max_disp, device=device or "cuda")
+            self._runner, self.runtime = make_runner(self.requested_runtime, Path(weights) if weights else None,
+                                                     self.valid_iters, self.max_disp)
             self.model_path = str(self._runner.model_path)
         else:
             self._start_worker(Path(python) if python else FFS_PYTHON, startup_timeout_s)
@@ -209,7 +215,7 @@ class FFSDepth:
                 f"FFS venv python not found at {python}. Set it up (docs/FFS_DEPTH.md) "
                 "or use OPENARM_DEPTH_BACKEND=crestereo.")
         cmd = [str(python), "-I", str(FFS_WORKER), "--valid-iters", str(self.valid_iters),
-               "--max-disp", str(self.max_disp)]
+               "--max-disp", str(self.max_disp), "--runtime", self.requested_runtime]
         if self.weights:
             cmd += ["--model", str(self.weights)]
         self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -236,6 +242,7 @@ class FFSDepth:
             self.close()
             raise RuntimeError(f"FFS worker failed: {hdr.get('error')}")
         self.model_path = hdr.get("model", "")
+        self.runtime = hdr.get("runtime", "pytorch")
 
     def _recv_exact(self, n: int) -> bytes:
         assert self._proc is not None and self._proc.stdout is not None

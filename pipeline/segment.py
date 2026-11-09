@@ -176,7 +176,8 @@ class Sam31Segmenter:
     backend = "sam3.1"
 
     def __init__(self, *, threshold: Optional[float] = None, dtype: Optional[str] = None,
-                 python: Optional[str] = None, device: Optional[str] = None, startup_timeout_s: float = 300.0):
+                 python: Optional[str] = None, device: Optional[str] = None, startup_timeout_s: float = 300.0,
+                 runtime: Optional[str] = None):
         import json as _json
         import os
         import subprocess
@@ -185,6 +186,9 @@ class Sam31Segmenter:
         self._json = _json
         self.threshold = float(threshold if threshold is not None else os.environ.get("OPENARM_SAM31_THRESH", 0.5))
         self.dtype = dtype or os.environ.get("OPENARM_SAM31_DTYPE", "bf16")
+        # "pytorch" (default) or "trt" (ViT trunk on TensorRT, opt-in: slower, see seg_worker);
+        # env OPENARM_SAM31_RUNTIME
+        self.requested_runtime = (runtime or os.environ.get("OPENARM_SAM31_RUNTIME") or "pytorch").lower()
         self.last_ms: dict = {}
         self.peak_mib = float("nan")
         self._lock = threading.Lock()
@@ -192,7 +196,8 @@ class Sam31Segmenter:
         if not py.exists():
             raise FileNotFoundError(f"sam3 venv python not found at {py}; see docs/SAM31_YOLO26_TEST_REPORT.md "
                                     "or use OPENARM_SEG_BACKEND=gdino-sam2")
-        self._proc = subprocess.Popen([str(py), "-I", str(SEG_WORKER), "--dtype", self.dtype],
+        self._proc = subprocess.Popen([str(py), "-I", str(SEG_WORKER), "--dtype", self.dtype,
+                                       "--runtime", self.requested_runtime],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr,
                                       cwd=str(ROOT / "sam3"))
         box: dict = {}
@@ -211,6 +216,9 @@ class Sam31Segmenter:
             self.close()
             raise RuntimeError(f"SAM 3.1 worker failed to start: {err}")
         self.model = box["hdr"].get("model", "SAM 3.1")
+        self.runtime = box["hdr"].get("runtime", "pytorch")
+        if self.runtime != "pytorch":
+            self.model += f" [{self.runtime}: {box['hdr'].get('engine')}]"
 
     def _recv_exact(self, n: int) -> bytes:
         buf = bytearray()

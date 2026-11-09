@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fast-FoundationStereo disparity worker.
 
-Runs inside the Fast-FoundationStereo venv (Python 3.12, torch 2.6+cu124),
+Runs inside the Fast-FoundationStereo venv (Python 3.12, torch 2.6+cu124, TensorRT 10.16),
 which is kept apart from Grounded-SAM-2/.venv. ``pipeline.stereo_depth.FFSDepth``
 starts it once and streams rectified pairs to it over stdin/stdout.
 
@@ -93,6 +93,76 @@ class FFSRunner:
         return float(self.torch.cuda.max_memory_allocated()) / 2 ** 20
 
 
+DEFAULT_ENGINE = ROOT / "weights" / "trt" / f"ffs_{DEFAULT_CKPT}_416x640_it8_md192.engine"
+
+
+class FFSTrtRunner:
+    """FFS through a TensorRT engine built from the authors' single-ONNX export.
+
+    Same contract as FFSRunner: RGB uint8 in, disparity (px) out. Identical replicate
+    padding (InputPadder, divisible by 32, symmetric) to the engine's fixed 416x640; the
+    ImageNet normalisation that the export strips is applied here on the GPU.
+    """
+
+    MEAN = (123.675, 116.28, 103.53)
+    STD = (58.395, 57.12, 57.375)
+
+    def __init__(self, engine_path: Optional[Path] = None, device: str = "cuda"):
+        import torch
+
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from trt_runner import TrtEngine
+
+        self.torch = torch
+        self.device = device
+        self.model_path = Path(engine_path or os.environ.get("OPENARM_FFS_ENGINE", DEFAULT_ENGINE))
+        if not self.model_path.exists():
+            raise FileNotFoundError(f"{self.model_path} missing; build it with scripts/build_trt_engines.py")
+        self.eng = TrtEngine(self.model_path)
+        self.in_l, self.in_r = self.eng.inputs[0], self.eng.inputs[1]
+        self.hw = tuple(self.eng.input_shape(self.in_l)[-2:])
+        self.mean = torch.tensor(self.MEAN, device=device).view(1, 3, 1, 1)
+        self.std = torch.tensor(self.STD, device=device).view(1, 3, 1, 1)
+        torch.autograd.set_grad_enabled(False)
+
+    def disparity(self, left_rgb: np.ndarray, right_rgb: np.ndarray) -> Tuple[np.ndarray, float]:
+        torch = self.torch
+        import torch.nn.functional as F
+
+        h, w = left_rgb.shape[:2]
+        t0 = torch.as_tensor(np.ascontiguousarray(left_rgb), device=self.device).float()[None].permute(0, 3, 1, 2)
+        t1 = torch.as_tensor(np.ascontiguousarray(right_rgb), device=self.device).float()[None].permute(0, 3, 1, 2)
+        ph, pw = self.hw[0] - h, self.hw[1] - w
+        if ph < 0 or pw < 0 or ph >= 32 or pw >= 32:
+            raise ValueError(f"engine is {self.hw[0]}x{self.hw[1]}; frame {h}x{w} needs its own engine")
+        pad = [pw // 2, pw - pw // 2, ph // 2, ph - ph // 2]  # InputPadder(mode='sintel')
+        t0 = (F.pad(t0, pad, mode="replicate") - self.mean) / self.std
+        t1 = (F.pad(t1, pad, mode="replicate") - self.mean) / self.std
+        torch.cuda.synchronize()
+        s = time.perf_counter()
+        out = self.eng({self.in_l: t0, self.in_r: t1})
+        torch.cuda.synchronize()
+        ms = (time.perf_counter() - s) * 1e3
+        disp = next(iter(out.values())).float()
+        disp = disp[..., pad[2]:self.hw[0] - pad[3], pad[0]:self.hw[1] - pad[1]]
+        return disp.reshape(h, w).clamp(min=0).cpu().numpy().astype(np.float32), ms
+
+    def peak_mib(self) -> float:
+        return float(self.torch.cuda.max_memory_allocated()) / 2 ** 20 + self.eng.device_memory_mib()
+
+
+def make_runner(runtime: str, model_path: Optional[Path], valid_iters: int, max_disp: int):
+    """``trt`` (default) falls back to PyTorch, loudly, if the engine is missing or unloadable."""
+    if runtime == "trt":
+        try:
+            return FFSTrtRunner(None if (model_path and str(model_path).endswith(".pth")) else model_path), "trt"
+        except Exception as e:  # noqa: BLE001
+            print(f"[ffs_worker] TensorRT unavailable ({type(e).__name__}: {e}); FALLING BACK to PyTorch",
+                  file=sys.stderr, flush=True)
+    return FFSRunner(model_path if (model_path and str(model_path).endswith(".pth")) else None,
+                     valid_iters=valid_iters, max_disp=max_disp), "pytorch"
+
+
 # --- wire protocol -------------------------------------------------------------------
 
 def _read_exact(f: BinaryIO, n: int) -> bytes:
@@ -117,7 +187,7 @@ def write_msg(f: BinaryIO, header: dict, payload: bytes = b"") -> None:
 
 
 def serve(model_path: Optional[Path], valid_iters: int, max_disp: int,
-          warmup_hw: Optional[Tuple[int, int]] = (400, 640)) -> int:
+          warmup_hw: Optional[Tuple[int, int]] = (400, 640), runtime: str = "trt") -> int:
     # Keep the protocol channel clean: anything the model prints goes to stderr.
     proto_out = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
@@ -125,7 +195,7 @@ def serve(model_path: Optional[Path], valid_iters: int, max_disp: int,
     proto_in = sys.stdin.buffer
 
     try:
-        runner = FFSRunner(model_path, valid_iters=valid_iters, max_disp=max_disp)
+        runner, used = make_runner(runtime, model_path, valid_iters, max_disp)
         if warmup_hw:
             # First forward compiles Triton kernels (~3.5 s); pay it before "ready".
             rng = np.random.default_rng(0)
@@ -134,8 +204,8 @@ def serve(model_path: Optional[Path], valid_iters: int, max_disp: int,
     except Exception as e:  # noqa: BLE001
         write_msg(proto_out, {"ok": False, "error": f"load failed: {type(e).__name__}: {e}"})
         return 1
-    write_msg(proto_out, {"ok": True, "ready": True, "model": str(runner.model_path),
-                          "valid_iters": valid_iters, "max_disp": max_disp})
+    write_msg(proto_out, {"ok": True, "ready": True, "model": str(runner.model_path), "runtime": used,
+                          "requested_runtime": runtime, "valid_iters": valid_iters, "max_disp": max_disp})
     while True:
         try:
             hdr, _ = read_msg(proto_in)
@@ -168,9 +238,11 @@ def main() -> int:
     ap.add_argument("--valid-iters", type=int, default=int(os.environ.get("OPENARM_FFS_ITERS", 8)))
     ap.add_argument("--max-disp", type=int, default=192)
     ap.add_argument("--warmup", type=str, default="400x640", help="HxW warm-up pass, or 'none'")
+    ap.add_argument("--runtime", choices=("trt", "pytorch"), default=os.environ.get("OPENARM_FFS_RUNTIME", "trt"),
+                    help="TensorRT engine (default) or the PyTorch checkpoint")
     a = ap.parse_args()
     hw = None if a.warmup == "none" else tuple(int(v) for v in a.warmup.lower().split("x"))
-    return serve(Path(a.model) if a.model else None, a.valid_iters, a.max_disp, hw)
+    return serve(Path(a.model) if a.model else None, a.valid_iters, a.max_disp, hw, a.runtime)
 
 
 if __name__ == "__main__":

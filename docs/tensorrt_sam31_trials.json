@@ -1,0 +1,129 @@
+{
+  "reference": "production PyTorch SAM 3.1 trunk (bf16 params, bf16 autocast, complex RoPE) on the preprocessed 1008x1008 image of 20261105_020554; metric = cosine similarity and relative L2 of the 1x1024x72x72 output",
+  "pytorch_trunk_ms_median": 148.3,
+  "onnxruntime_cpu_fp32": {
+    "cos": 0.99901,
+    "rel": 0.0456,
+    "note": "proves the ONNX export is correct"
+  },
+  "engines": {
+    "fp32": {
+      "cos": 0.99896,
+      "rel": 0.0456,
+      "trunk_ms_median": 363.6,
+      "activation_mib": 3382
+    },
+    "fp16": {
+      "cos": 0.0329,
+      "rel": 3.5415
+    },
+    "bf16": {
+      "cos": 0.033,
+      "rel": 3.5392
+    },
+    "fp16-safe (norm/softmax/reduce fp32)": {
+      "cos": 0.0331,
+      "rel": 3.5406
+    },
+    "fp16-gemm (all matmul+conv fp16, rest fp32)": {
+      "cos": 0.0329,
+      "rel": 3.5412
+    },
+    "fp16-attn32 (attention matmul fp16 in, fp32 out; softmax fp32)": {
+      "cos": 0.0329,
+      "rel": 3.5412
+    },
+    "fp16 optimisation level 1": {
+      "cos": 0.0326,
+      "rel": 3.5425
+    },
+    "fp16 optimisation level 2": {
+      "cos": 0.0328,
+      "rel": 3.5427
+    },
+    "fp16 from the dynamo (torch.export) ONNX": {
+      "cos": 0.0327,
+      "rel": 3.5417
+    },
+    "fp16-linear (weight matmul+conv fp16; attention matmul and rest fp32) = shipped opt-in engine": {
+      "cos": 0.99757,
+      "rel": 0.0697,
+      "trunk_ms_median": 179.7,
+      "activation_mib": 3432
+    }
+  },
+  "build_records": {
+    "sam31_vit_trunk_1008.bf16.json": {
+      "precision": "bf16 (weakly typed, BuilderFlag.BF16)",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 7.793088674545288,
+      "build_s": 63.11685657501221,
+      "engine_mib": 858.1539039611816,
+      "built": "2026-11-09 08:51:46"
+    },
+    "sam31_vit_trunk_1008.fp16-attn32.json": {
+      "precision": "fp16; 64 attention matmuls fp16-in/fp32-out, 32 softmax fp32",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 3.901287317276001,
+      "build_s": 40.551066398620605,
+      "engine_mib": 856.9908561706543,
+      "built": "2026-11-09 09:00:45"
+    },
+    "sam31_vit_trunk_1008.fp16-broken.json": {
+      "precision": "fp16 (weakly typed, BuilderFlag.FP16)",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 4.760629892349243,
+      "build_s": 68.15828084945679,
+      "engine_mib": 857.0281028747559,
+      "built": "2026-11-09 08:47:26"
+    },
+    "sam31_vit_trunk_1008.fp16-dynamo.json": {
+      "precision": "fp16 (weakly typed, BuilderFlag.FP16)",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 0.07794404029846191,
+      "build_s": 62.440415382385254,
+      "engine_mib": 858.0207862854004,
+      "built": "2026-11-09 09:03:03"
+    },
+    "sam31_vit_trunk_1008.fp16-gemm.json": {
+      "precision": "fp16-gemm: 193 matmul/conv layers in reduced precision, 3058 others pinned fp32",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 3.250293254852295,
+      "build_s": 52.95942831039429,
+      "engine_mib": 862.098445892334,
+      "built": "2026-11-09 08:55:06"
+    },
+    "sam31_vit_trunk_1008.fp16-o1.json": {
+      "precision": "fp16 (weakly typed, BuilderFlag.FP16)",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 3.5461251735687256,
+      "build_s": 45.681023836135864,
+      "engine_mib": 854.7440452575684,
+      "built": "2026-11-09 08:58:25"
+    },
+    "sam31_vit_trunk_1008.fp16-o2.json": {
+      "precision": "fp16 (weakly typed, BuilderFlag.FP16)",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 3.4957823753356934,
+      "build_s": 61.6112916469574,
+      "engine_mib": 857.0280342102051,
+      "built": "2026-11-09 08:59:36"
+    },
+    "sam31_vit_trunk_1008.fp16-safe.json": {
+      "precision": "fp16 with 97 normalisation/softmax/reduce layers pinned to fp32",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 3.629096031188965,
+      "build_s": 41.15407848358154,
+      "engine_mib": 857.2973442077637,
+      "built": "2026-11-09 08:52:37"
+    },
+    "sam31_vit_trunk_1008.json": {
+      "precision": "fp16-linear: 129 weight matmul/conv layers reduced, 64 attention matmuls and 3058 other layers pinned fp32",
+      "tensorrt": "10.16.1.11",
+      "parse_s": 4.043936252593994,
+      "build_s": 60.663474798202515,
+      "engine_mib": 861.788402557373,
+      "built": "2026-11-09 08:56:34"
+    }
+  }
+}

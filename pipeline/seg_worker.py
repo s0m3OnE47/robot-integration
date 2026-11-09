@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ffs_worker import _read_exact, read_msg, write_msg  # noqa: E402  (standalone module)
 
 SAM3_ROOT = Path(os.environ.get("OPENARM_SAM3_ROOT", Path(__file__).resolve().parents[1] / "sam3"))
+SAM31_ENGINE = Path(__file__).resolve().parents[1] / "weights" / "trt" / "sam31_vit_trunk_1008.engine"
 SAM31_REPO = "facebook/sam3.1"
 SAM31_CKPT = "sam3.1_multiplex.pt"
 
@@ -51,10 +52,44 @@ def sam31_checkpoint() -> str:
     return hf_hub_download(SAM31_REPO, SAM31_CKPT)
 
 
+def _make_trt_trunk_class():
+    import torch
+
+    class TrtTrunk(torch.nn.Module):
+        """Drop-in for ``backbone.vision_backbone.trunk``: image (1,3,1008,1008) -> [features]."""
+
+        def __init__(self, engine_path: Path, _torch=None):
+            super().__init__()
+            from trt_runner import TrtEngine
+
+            self.eng = TrtEngine(engine_path)
+            self.in_name, self.out_name = self.eng.inputs[0], self.eng.outputs[0]
+            self.channel_list = [1024]
+            self.is_trt = True
+
+        def forward(self, x):
+            if hasattr(x, "tensors"):
+                x = x.tensors
+            return [self.eng({self.in_name: x.float()})[self.out_name]]
+
+    return TrtTrunk
+
+
+class _LazyTrtTrunk:
+    cls = None
+
+
+def _TrtTrunk(engine_path: Path, torch_mod=None):  # noqa: N802  (factory with a class-like name)
+    if _LazyTrtTrunk.cls is None:
+        _LazyTrtTrunk.cls = _make_trt_trunk_class()
+    return _LazyTrtTrunk.cls(engine_path)
+
+
 class Sam31Runner:
     """SAM 3.1 image model with text prompts. One image encode, one decode per prompt."""
 
-    def __init__(self, checkpoint: Optional[str] = None, *, dtype: str = "bf16", device: str = "cuda"):
+    def __init__(self, checkpoint: Optional[str] = None, *, dtype: str = "bf16", device: str = "cuda",
+                 runtime: str = "pytorch", engine: Optional[str] = None):
         import contextlib
         import io
 
@@ -77,12 +112,32 @@ class Sam31Runner:
             model = build_sam3_image_model(checkpoint_path=ck, load_from_HF=False, device=device)
         self.load_note = buf.getvalue().strip()
         self.dtype = dtype
+        self.requested_runtime = runtime
+        self.runtime = "pytorch"
+        self.engine_path = None
+        if runtime == "trt":
+            # Opt-in: the ViT image trunk as a TensorRT engine (neck, text encoder, decoder
+            # and mask head stay in PyTorch). With TensorRT 10.16 the trunk is only correct
+            # when its attention matmuls run in FP32 (FP16/BF16 attention gives cos 0.03 vs
+            # PyTorch, whatever the other layers do), and that engine is slower (180 ms)
+            # than the PyTorch bf16 trunk (148 ms). Hence PyTorch stays the default.
+            try:
+                eng_path = Path(engine or os.environ.get("OPENARM_SAM31_ENGINE", SAM31_ENGINE))
+                trunk = _TrtTrunk(eng_path, torch)
+                model.backbone.vision_backbone.trunk = trunk
+                torch.cuda.empty_cache()
+                self.runtime, self.engine_path = "trt", str(eng_path)
+            except Exception as e:  # noqa: BLE001
+                print(f"[seg_worker] TensorRT trunk unavailable ({type(e).__name__}: {e}); FALLING BACK to PyTorch",
+                      file=sys.stderr, flush=True)
         if dtype == "bf16":
             # Only the PARAMETERS of the two large encoders (ViT trunk, text encoder) go to bf16;
             # buffers stay as built (the rotary tables are complex and a blanket .to(bf16)
             # destroys them), and the decoder/heads stay fp32 (they run fp32 regions).
             n = 0
             for sub in (model.backbone.vision_backbone.trunk, model.backbone.language_backbone):
+                if getattr(sub, "is_trt", False):
+                    continue
                 for prm in sub.parameters():
                     prm.data = prm.data.to(torch.bfloat16)
                     n += prm.numel()
@@ -126,13 +181,13 @@ class Sam31Runner:
         return float(self.torch.cuda.max_memory_allocated()) / 2 ** 20
 
 
-def serve(dtype: str, warmup_hw: Optional[Tuple[int, int]]) -> int:
+def serve(dtype: str, warmup_hw: Optional[Tuple[int, int]], runtime: str = "pytorch") -> int:
     proto_out = os.fdopen(os.dup(1), "wb", buffering=0)
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     proto_in = sys.stdin.buffer
     try:
-        runner = Sam31Runner(dtype=dtype)
+        runner = Sam31Runner(dtype=dtype, runtime=runtime)
         if warmup_hw:
             rng = np.random.default_rng(0)
             runner.segment(rng.integers(0, 255, (*warmup_hw, 3), dtype=np.uint8), ["box"])
@@ -140,7 +195,8 @@ def serve(dtype: str, warmup_hw: Optional[Tuple[int, int]]) -> int:
         write_msg(proto_out, {"ok": False, "error": f"load failed: {type(e).__name__}: {e}"})
         return 1
     write_msg(proto_out, {"ok": True, "ready": True, "model": "SAM 3.1 (" + runner.checkpoint + ")",
-                          "dtype": dtype})
+                          "dtype": dtype, "runtime": runner.runtime,
+                          "requested_runtime": runtime, "engine": runner.engine_path})
     while True:
         try:
             hdr, _ = read_msg(proto_in)
@@ -170,10 +226,13 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dtype", choices=("bf16", "fp32"), default=os.environ.get("OPENARM_SAM31_DTYPE", "bf16"))
+    ap.add_argument("--runtime", choices=("trt", "pytorch"), default=os.environ.get("OPENARM_SAM31_RUNTIME", "pytorch"),
+                    help="ViT image trunk on PyTorch (default) or TensorRT (opt-in: correct only with FP32 "
+                         "attention, and then slower than PyTorch bf16; docs/TENSORRT_TEST_REPORT.md)")
     ap.add_argument("--warmup", type=str, default="400x640", help="HxW warm-up pass, or 'none'")
     a = ap.parse_args()
     hw = None if a.warmup == "none" else tuple(int(v) for v in a.warmup.lower().split("x"))
-    return serve(a.dtype, hw)
+    return serve(a.dtype, hw, a.runtime)
 
 
 if __name__ == "__main__":
