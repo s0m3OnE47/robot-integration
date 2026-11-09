@@ -5,6 +5,7 @@ Examples:
   python -m pipeline.compute_grasp --prompt "cup." --cgn-python /path/to/cgn/bin/python
   python -m pipeline.compute_grasp --prompt "bottle." --ssh-calib --no-cgn
   python -m pipeline.compute_grasp --prompt "cup." --preview
+  python -m pipeline.compute_grasp --prompt "cup." --no-cgn --depth-backend crestereo
 """
 
 from __future__ import annotations
@@ -42,6 +43,12 @@ def parse_args():
     p.add_argument("--visualize-cgn", action="store_true")
     p.add_argument("--forward-passes", type=int, default=1)
     p.add_argument("--device", type=str, default=None)
+    p.add_argument(
+        "--depth-backend",
+        choices=("ffs", "crestereo"),
+        default=None,
+        help="Stereo depth network (default: env OPENARM_DEPTH_BACKEND, else ffs)",
+    )
     p.add_argument(
         "--preview",
         action="store_true",
@@ -105,6 +112,7 @@ def main():
         device=args.device,
         start_stream=True,
         out_root=args.out_root,
+        depth_backend=args.depth_backend,
     )
 
     try:

@@ -1,8 +1,20 @@
-"""CREStereo disparity and depth from rectified stereo + calib."""
+"""Stereo disparity and depth from rectified stereo + calib.
+
+Two backends with one interface (``disparity``, ``depth``):
+  * ``FFSDepth``       Fast-FoundationStereo (NVlabs), the default on this branch. Runs in
+                       its own venv (Fast-FoundationStereo/.venv) via pipeline/ffs_worker.py.
+  * ``CREStereoDepth`` CREStereo-Pytorch, in-process.
+Pick with ``make_depth_model(backend)`` or env ``OPENARM_DEPTH_BACKEND=ffs|crestereo``.
+"""
 
 from __future__ import annotations
 
+import json
+import os
+import struct
+import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
@@ -126,3 +138,188 @@ class CREStereoDepth:
         disp = self.disparity(left_bgr, right_bgr)
         depth = disparity_to_depth(disp, params)
         return depth, disp
+
+
+# --- Fast-FoundationStereo ----------------------------------------------------------
+
+FFS_ROOT = ROOT / "Fast-FoundationStereo"
+FFS_PYTHON = Path(os.environ.get("OPENARM_FFS_PYTHON", FFS_ROOT / ".venv" / "bin" / "python"))
+FFS_WORKER = Path(__file__).resolve().parent / "ffs_worker.py"
+BACKENDS = ("ffs", "crestereo")
+DEFAULT_BACKEND = "ffs"
+
+
+def invisible_mask(disp: np.ndarray) -> np.ndarray:
+    """Left pixels whose match would fall left of the right image (x - d < 0)."""
+    xx = np.arange(disp.shape[1], dtype=np.float32)[None, :]
+    return (xx - disp) < 0
+
+
+class FFSDepth:
+    """Fast-FoundationStereo with the ``CREStereoDepth`` interface.
+
+    FFS needs torch 2.6 + xformers + triton, which are not in Grounded-SAM-2/.venv,
+    so by default the network runs in a persistent worker process in the FFS venv
+    (``pipeline/ffs_worker.py``); images go over a pipe, about 1 MB per pair.
+    ``inprocess=True`` loads it here instead (only works from the FFS venv itself).
+
+    Inputs are BGR (the stream/OpenCV convention); FFS was trained on RGB, so the
+    channels are swapped before inference. Pixels whose match falls outside the
+    right image are set to disparity 0 (invalid) when ``remove_invisible``.
+    """
+
+    def __init__(
+        self,
+        weights: Optional[str] = None,
+        device: Optional[str] = None,
+        valid_iters: Optional[int] = None,
+        max_disp: int = 192,
+        *,
+        remove_invisible: bool = True,
+        inprocess: Optional[bool] = None,
+        python: Optional[str] = None,
+        startup_timeout_s: float = 180.0,
+    ):
+        self.valid_iters = int(valid_iters or os.environ.get("OPENARM_FFS_ITERS", 8))
+        self.max_disp = int(max_disp)
+        self.remove_invisible = remove_invisible
+        self.weights = weights
+        self.last_ms: float = float("nan")
+        self.peak_mib: float = float("nan")
+        self._proc: Optional[subprocess.Popen] = None
+        self._runner = None
+        self._lock = threading.Lock()
+        if inprocess is None:
+            inprocess = Path(sys.prefix).resolve() == (FFS_ROOT / ".venv").resolve()
+        if inprocess:
+            if str(FFS_WORKER.parent.parent) not in sys.path:
+                sys.path.insert(0, str(FFS_WORKER.parent.parent))
+            from .ffs_worker import FFSRunner
+
+            self._runner = FFSRunner(Path(weights) if weights else None, valid_iters=self.valid_iters,
+                                     max_disp=self.max_disp, device=device or "cuda")
+            self.model_path = str(self._runner.model_path)
+        else:
+            self._start_worker(Path(python) if python else FFS_PYTHON, startup_timeout_s)
+
+    # -- worker management --
+    def _start_worker(self, python: Path, timeout_s: float) -> None:
+        if not python.exists():
+            raise FileNotFoundError(
+                f"FFS venv python not found at {python}. Set it up (docs/FFS_DEPTH.md) "
+                "or use OPENARM_DEPTH_BACKEND=crestereo.")
+        cmd = [str(python), "-I", str(FFS_WORKER), "--valid-iters", str(self.valid_iters),
+               "--max-disp", str(self.max_disp)]
+        if self.weights:
+            cmd += ["--model", str(self.weights)]
+        self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=sys.stderr, cwd=str(FFS_ROOT))
+        result: Dict[str, Any] = {}
+
+        def _wait() -> None:
+            try:
+                result["hdr"] = self._recv_header()
+            except Exception as e:  # noqa: BLE001
+                result["err"] = e
+
+        t = threading.Thread(target=_wait, daemon=True)
+        t.start()
+        t.join(timeout_s)
+        if t.is_alive():
+            self.close()
+            raise TimeoutError(f"FFS worker did not start within {timeout_s:.0f} s")
+        if "err" in result:
+            self.close()
+            raise RuntimeError(f"FFS worker died during start-up: {result['err']}")
+        hdr = result["hdr"]
+        if not hdr.get("ok"):
+            self.close()
+            raise RuntimeError(f"FFS worker failed: {hdr.get('error')}")
+        self.model_path = hdr.get("model", "")
+
+    def _recv_exact(self, n: int) -> bytes:
+        assert self._proc is not None and self._proc.stdout is not None
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self._proc.stdout.read(n - len(buf))
+            if not chunk:
+                raise EOFError(f"FFS worker closed its output (exit code {self._proc.poll()})")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def _recv_header(self) -> Dict[str, Any]:
+        (n,) = struct.unpack("<I", self._recv_exact(4))
+        return json.loads(self._recv_exact(n).decode("utf-8"))
+
+    def _send(self, header: Dict[str, Any], payload: bytes = b"") -> None:
+        assert self._proc is not None and self._proc.stdin is not None
+        hb = json.dumps(header).encode("utf-8")
+        self._proc.stdin.write(struct.pack("<I", len(hb)) + hb + payload)
+        self._proc.stdin.flush()
+
+    def close(self) -> None:
+        p, self._proc = self._proc, None
+        if p is None:
+            return
+        try:
+            if p.poll() is None and p.stdin is not None:
+                hb = json.dumps({"cmd": "quit"}).encode("utf-8")
+                p.stdin.write(struct.pack("<I", len(hb)) + hb)
+                p.stdin.flush()
+            p.wait(timeout=10)
+        except Exception:  # noqa: BLE001
+            p.kill()
+
+    def __del__(self) -> None:  # best effort
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    # -- CREStereoDepth interface --
+    def disparity(self, left_bgr: np.ndarray, right_bgr: np.ndarray) -> np.ndarray:
+        left_rgb = np.ascontiguousarray(left_bgr[:, :, 2::-1])
+        right_rgb = np.ascontiguousarray(right_bgr[:, :, 2::-1])
+        h, w = left_rgb.shape[:2]
+        if self._runner is not None:
+            disp, self.last_ms = self._runner.disparity(left_rgb, right_rgb)
+            self.peak_mib = self._runner.peak_mib()
+        else:
+            with self._lock:
+                self._send({"cmd": "disp", "h": h, "w": w}, left_rgb.tobytes() + right_rgb.tobytes())
+                hdr = self._recv_header()
+                if not hdr.get("ok"):
+                    raise RuntimeError(f"FFS worker error: {hdr.get('error')}")
+                disp = np.frombuffer(self._recv_exact(h * w * 4), np.float32).reshape(h, w).copy()
+            self.last_ms = float(hdr.get("ms", float("nan")))
+            self.peak_mib = float(hdr.get("peak_mib", float("nan")))
+        if self.remove_invisible:
+            disp[invisible_mask(disp)] = 0.0
+        return disp
+
+    def depth(
+        self,
+        left_bgr: np.ndarray,
+        right_bgr: np.ndarray,
+        params: Dict[str, Any],
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        disp = self.disparity(left_bgr, right_bgr)
+        depth = disparity_to_depth(disp, params)
+        return depth, disp
+
+
+def resolve_backend(backend: Optional[str] = None) -> str:
+    b = (backend or os.environ.get("OPENARM_DEPTH_BACKEND") or DEFAULT_BACKEND).strip().lower()
+    if b in ("cre", "crestereo"):
+        return "crestereo"
+    if b in ("ffs", "fast-foundationstereo", "foundationstereo"):
+        return "ffs"
+    raise ValueError(f"unknown depth backend {b!r}; choose one of {BACKENDS}")
+
+
+def make_depth_model(backend: Optional[str] = None, device: Optional[str] = None):
+    """Depth backend by name (``ffs`` | ``crestereo``); default from OPENARM_DEPTH_BACKEND, else ffs."""
+    b = resolve_backend(backend)
+    if b == "crestereo":
+        return CREStereoDepth(device=device)
+    return FFSDepth(device=device)

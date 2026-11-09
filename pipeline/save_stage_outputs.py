@@ -147,8 +147,10 @@ def save_crestereo(
     right_bgr: np.ndarray,
     disp: np.ndarray,
     depth: np.ndarray,
+    stage: str = "crestereo",
 ) -> Path:
-    d = Path(run_dir) / "crestereo"
+    """Depth stage outputs under ``run_dir/<stage>/`` (``crestereo`` or ``ffs``)."""
+    d = Path(run_dir) / stage
     d.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(d / "left.png"), left_bgr)
     cv2.imwrite(str(d / "right.png"), right_bgr)

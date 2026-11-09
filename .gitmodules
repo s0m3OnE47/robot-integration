@@ -14,3 +14,6 @@
 	path = Grounded-SAM-2
 	url = git@github.com:s0m3OnE47/Grounded-SAM-2.git
 	branch = desktop-demo
+[submodule "Fast-FoundationStereo"]
+	path = Fast-FoundationStereo
+	url = https://github.com/NVlabs/Fast-FoundationStereo.git

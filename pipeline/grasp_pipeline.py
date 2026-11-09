@@ -15,7 +15,7 @@ from . import calib as calib_mod
 from .export_cgn import export_scene_npy, refine_grasps_on_mask, run_contact_graspnet
 from .save_stage_outputs import save_crestereo, save_grounding_dino, save_sam2
 from .segment import Segmenter
-from .stereo_depth import CREStereoDepth
+from .stereo_depth import make_depth_model, resolve_backend
 from .stereo_source import DEFAULT_JETSON_IP, StereoFrame, StereoSource
 from .viz_grasps import save_grasp_maps
 
@@ -53,11 +53,14 @@ class GraspPipeline:
         device: Optional[str] = None,
         start_stream: bool = True,
         out_root: Optional[Union[str, Path]] = None,
+        depth_backend: Optional[str] = None,
     ):
         self.cgn_python = Path(cgn_python) if cgn_python else None
         self.cgn_ckpt = cgn_ckpt
         self.out_root = Path(out_root or DEFAULT_OUT)
         self.device = device
+        # "ffs" (default on this branch) or "crestereo"; env OPENARM_DEPTH_BACKEND
+        self.depth_backend = resolve_backend(depth_backend)
 
         self.source = StereoSource(
             jetson=jetson,
@@ -68,7 +71,7 @@ class GraspPipeline:
             calib_yaml=calib_yaml,
         )
         self.segmenter: Optional[Segmenter] = None
-        self.depth_model: Optional[CREStereoDepth] = None
+        self.depth_model = None  # FFSDepth | CREStereoDepth
         self._started = False
         if start_stream:
             self.start()
@@ -83,11 +86,14 @@ class GraspPipeline:
         except TimeoutError:
             pass
         self.segmenter = Segmenter(device=self.device)
-        self.depth_model = CREStereoDepth(device=self.device)
+        self.depth_model = make_depth_model(self.depth_backend, device=self.device)
         self._started = True
 
     def stop(self) -> None:
         self.source.stop()
+        close = getattr(self.depth_model, "close", None)
+        if close is not None:
+            close()
         self._started = False
 
     def __enter__(self) -> "GraspPipeline":
@@ -135,7 +141,7 @@ class GraspPipeline:
         # came from Q, so CGN and every back-projection must use P1, not K1.
         K_rect = calib_mod.get_rectified_K(params)
 
-        # Stage outputs (GroundingDINO / SAM2 / CREStereo)
+        # Stage outputs (GroundingDINO / SAM2 / depth backend)
         save_grounding_dino(
             run_dir,
             image_bgr=left,
@@ -160,6 +166,7 @@ class GraspPipeline:
             right_bgr=right,
             disp=disp,
             depth=depth,
+            stage=self.depth_backend,
         )
 
         # Root-level convenience copies (backward compatible)
@@ -219,10 +226,11 @@ class GraspPipeline:
             "eye_size": [int(left.shape[1]), int(left.shape[0])],
             "baseline_m": calib_mod.get_baseline_m(params),
             "timestamp": stereo.timestamp,
+            "depth_backend": self.depth_backend,
             "stages": {
                 "grounding_dino": "grounding_dino/",
                 "sam2": "sam2/",
-                "crestereo": "crestereo/",
+                self.depth_backend: f"{self.depth_backend}/",
                 "grasp_map": "grasp_map.png",
             },
         }
