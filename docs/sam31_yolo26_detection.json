@@ -1,0 +1,2274 @@
+{
+  "scenes": {
+    "remote_tape": {
+      "prompt": "remote control. tape.",
+      "objects": [
+        [
+          "remote control",
+          203,
+          293
+        ],
+        [
+          "tape",
+          343,
+          261
+        ]
+      ]
+    },
+    "box_remote": {
+      "prompt": "remote control. cardboard box.",
+      "objects": [
+        [
+          "remote control",
+          253,
+          288
+        ],
+        [
+          "cardboard box",
+          350,
+          320
+        ]
+      ]
+    },
+    "desk_A": {
+      "prompt": "scissors. red flower.",
+      "objects": [
+        [
+          "scissors",
+          491,
+          205
+        ],
+        [
+          "red flower",
+          414,
+          133
+        ],
+        [
+          "red flower",
+          451,
+          179
+        ],
+        [
+          "red flower",
+          469,
+          240
+        ],
+        [
+          "red flower",
+          504,
+          239
+        ]
+      ]
+    },
+    "desk_B": {
+      "prompt": "scissors. red flower.",
+      "objects": [
+        [
+          "scissors",
+          491,
+          205
+        ],
+        [
+          "red flower",
+          414,
+          133
+        ],
+        [
+          "red flower",
+          451,
+          179
+        ],
+        [
+          "red flower",
+          444,
+          205
+        ],
+        [
+          "red flower",
+          504,
+          239
+        ]
+      ]
+    }
+  },
+  "captures": {
+    "20261105_020554": {
+      "scene": "remote_tape",
+      "kind": "recorded",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "remote control",
+            "tape"
+          ],
+          "scores": [
+            0.805,
+            0.961
+          ],
+          "gt": [
+            "remote control",
+            "tape"
+          ],
+          "hits": [
+            0,
+            1
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "remote control",
+            "tape"
+          ],
+          "scores": [
+            0.66,
+            0.595
+          ],
+          "gt": [
+            "remote control",
+            "tape"
+          ],
+          "hits": [
+            0,
+            1
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "tape",
+            "remote control"
+          ],
+          "scores": [
+            0.939,
+            0.426
+          ],
+          "gt": [
+            "remote control",
+            "tape"
+          ],
+          "hits": [
+            1,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9730769230769231,
+          0.9380410022779043
+        ],
+        "yoloe_vs_sam31": [
+          0.9541531823085221,
+          0.6264912817375344
+        ]
+      },
+      "remote_footprint": {
+        "sam31": {
+          "length_mm": 126.74787414600053,
+          "width_mm": 37.07224981040022,
+          "mask_px": 1772,
+          "err_length_mm": 12.747874146000527,
+          "err_width_mm": 3.0722498104002227
+        },
+        "gdino_sam2": {
+          "length_mm": 127.30393121607042,
+          "width_mm": 38.58256824817141,
+          "mask_px": 1819,
+          "err_length_mm": 13.303931216070424,
+          "err_width_mm": 4.5825682481714125
+        },
+        "yoloe": {
+          "length_mm": 127.6719583441533,
+          "width_mm": 38.63897544277806,
+          "mask_px": 1851,
+          "err_length_mm": 13.671958344153296,
+          "err_width_mm": 4.638975442778062
+        }
+      }
+    },
+    "20261101_075536": {
+      "scene": "box_remote",
+      "kind": "recorded",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "remote control",
+            "cardboard box"
+          ],
+          "scores": [
+            0.941,
+            0.973
+          ],
+          "gt": [
+            "remote control",
+            "cardboard box"
+          ],
+          "hits": [
+            0,
+            1
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "cardboard box",
+            "remote control"
+          ],
+          "scores": [
+            0.737,
+            0.674
+          ],
+          "gt": [
+            "remote control",
+            "cardboard box"
+          ],
+          "hits": [
+            1,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "cardboard box",
+            "remote control"
+          ],
+          "scores": [
+            0.543,
+            0.512
+          ],
+          "gt": [
+            "remote control",
+            "cardboard box"
+          ],
+          "hits": [
+            1,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 2,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9709887507400828,
+          0.9130855413038729
+        ],
+        "yoloe_vs_sam31": [
+          0.932609937178755,
+          0.8803941658630665
+        ]
+      },
+      "remote_footprint": {
+        "sam31": {
+          "length_mm": 127.36596421050672,
+          "width_mm": 36.65518412447712,
+          "mask_px": 1640,
+          "err_length_mm": 13.365964210506718,
+          "err_width_mm": 2.655184124477117
+        }
+      }
+    },
+    "20261109_065510": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.965,
+            0.934,
+            0.934,
+            0.926,
+            0.926
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            4,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.743,
+            0.581,
+            0.434,
+            0.387,
+            0.554
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            4,
+            1,
+            2,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.686,
+            0.393,
+            0.279,
+            0.262
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            3,
+            2
+          ],
+          "tp": 4,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.8915779283639884,
+          0.9485714285714286,
+          0.9545844044558698,
+          0.9781368821292775,
+          0.9615023474178404
+        ],
+        "yoloe_vs_sam31": [
+          0.789875835721108,
+          null,
+          0.9221556886227545,
+          0.45450346420323323,
+          0.9392523364485982
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065539": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.934,
+            0.934,
+            0.93,
+            0.914
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.585,
+            0.73,
+            0.549,
+            0.457,
+            0.407
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            2,
+            0,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.542,
+            0.386,
+            0.255
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            2,
+            null
+          ],
+          "tp": 3,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.8982725527831094,
+          0.9574223245109321,
+          0.9573378839590444,
+          0.9762131303520457,
+          0.9643527204502814
+        ],
+        "yoloe_vs_sam31": [
+          0.8063314711359404,
+          null,
+          0.9317988064791134,
+          0.46985157699443414,
+          null
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065558": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.965,
+            0.926,
+            0.922,
+            0.922,
+            0.91
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.583,
+            0.698,
+            0.378,
+            0.398,
+            0.547
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            4,
+            0,
+            3,
+            2
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.678,
+            0.324,
+            0.311,
+            0.297
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            3,
+            1,
+            2
+          ],
+          "tp": 4,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9140926640926641,
+          0.9527104959630911,
+          0.9605150214592275,
+          0.9743833017077799,
+          0.9625117150890347
+        ],
+        "yoloe_vs_sam31": [
+          0.8185219831618334,
+          null,
+          0.9289383561643836,
+          0.46321147616844055,
+          0.9311926605504587
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065617": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.93,
+            0.93,
+            0.918,
+            0.902
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.587,
+            0.543,
+            0.676,
+            0.389,
+            0.413
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            2,
+            1,
+            0,
+            4,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower"
+          ],
+          "scores": [
+            0.669,
+            0.417
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            null,
+            null
+          ],
+          "tp": 2,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9090029041626331,
+          0.9528735632183908,
+          0.9581196581196582,
+          0.9771863117870723,
+          0.9662605435801312
+        ],
+        "yoloe_vs_sam31": [
+          0.8055028462998103,
+          null,
+          0.9313304721030042,
+          null,
+          null
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065656": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.938,
+            0.938,
+            0.934,
+            0.926
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.583,
+            0.703,
+            0.385,
+            0.43,
+            0.537
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            4,
+            0,
+            3,
+            2
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.443,
+            0.395,
+            0.293
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            2,
+            null
+          ],
+          "tp": 3,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9396299902629016,
+          0.9496567505720824,
+          0.9581554227156277,
+          0.9780324737344794,
+          0.9588400374181478
+        ],
+        "yoloe_vs_sam31": [
+          0.8303655107778819,
+          null,
+          0.9319552110249785,
+          0.4662973222530009,
+          null
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065714": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.926,
+            0.926,
+            0.918,
+            0.902
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.583,
+            0.547,
+            0.662,
+            0.39,
+            0.447
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            2,
+            1,
+            0,
+            4,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.413,
+            0.29,
+            0.289,
+            0.274
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            null,
+            0,
+            3,
+            2
+          ],
+          "tp": 4,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9161041465766635,
+          0.9529816513761468,
+          0.9588688946015425,
+          0.9781368821292775,
+          0.9653233364573571
+        ],
+        "yoloe_vs_sam31": [
+          0.8105849582172702,
+          null,
+          0.9268707482993197,
+          0.46814404432132967,
+          0.9253867151956324
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_065731": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.93,
+            0.93,
+            0.922,
+            0.91
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.581,
+            0.648,
+            0.43,
+            0.558,
+            0.385
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            3,
+            0,
+            2,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower",
+            "scissors"
+          ],
+          "scores": [
+            0.467,
+            0.377,
+            0.265,
+            0.25
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            3,
+            null,
+            0,
+            1,
+            2
+          ],
+          "tp": 4,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.8978805394990366,
+          0.9541284403669725,
+          0.9621016365202412,
+          0.9761904761904762,
+          0.961646398503274
+        ],
+        "yoloe_vs_sam31": [
+          0.7939282428702852,
+          null,
+          0.9259574468085107,
+          0.46192430460556316,
+          0.9354243542435424
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_070119": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.949,
+            0.949,
+            0.938,
+            0.922
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.717,
+            0.57,
+            0.539,
+            0.372,
+            0.419
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            4,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.562,
+            0.419,
+            0.29
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            null,
+            2
+          ],
+          "tp": 3,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.8993288590604027,
+          0.9506314580941446,
+          0.9621993127147767,
+          0.9818355640535373,
+          0.963276836158192
+        ],
+        "yoloe_vs_sam31": [
+          0.8106343283582089,
+          null,
+          0.928082191780822,
+          null,
+          0.9354838709677419
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_070139": {
+      "scene": "desk_A",
+      "kind": "live",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.969,
+            0.949,
+            0.949,
+            0.941,
+            0.934
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            1,
+            3,
+            4
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.57,
+            0.708,
+            0.539,
+            0.383,
+            0.409
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            1,
+            2,
+            0,
+            4,
+            3
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.432,
+            0.341,
+            0.339,
+            0.259
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            null,
+            1,
+            2,
+            3
+          ],
+          "tp": 4,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9201154956689124,
+          0.9459148446490219,
+          0.9637618636755824,
+          0.9779482262703739,
+          0.9634489222118088
+        ],
+        "yoloe_vs_sam31": [
+          0.8214616096207216,
+          null,
+          0.9301724137931034,
+          0.46241979835013747,
+          0.9347426470588235
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_072823": {
+      "scene": "desk_B",
+      "kind": "live (fresh, SAM 3.1 era)",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.934,
+            0.945,
+            0.941,
+            0.941,
+            0.938
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            1,
+            4,
+            3,
+            2
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower",
+            "scissors",
+            "red flower"
+          ],
+          "scores": [
+            0.535,
+            0.504,
+            0.463,
+            0.606,
+            0.5
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            3,
+            1,
+            4,
+            2,
+            0
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.548,
+            0.317
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            null,
+            1,
+            null,
+            null,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9531615925058547,
+          0.9494252873563218,
+          0.9497716894977168,
+          0.953970080552359,
+          0.9776536312849162
+        ],
+        "yoloe_vs_sam31": [
+          null,
+          0.9079401611047181,
+          null,
+          null,
+          0.9270462633451957
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_073304": {
+      "scene": "desk_B",
+      "kind": "live (fresh, SAM 3.1 era)",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.918,
+            0.941,
+            0.938,
+            0.938,
+            0.938
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            1,
+            3,
+            4,
+            2
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower",
+            "scissors"
+          ],
+          "scores": [
+            0.455,
+            0.486,
+            0.459,
+            0.413,
+            0.516
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            4,
+            0,
+            2,
+            3,
+            1
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.505,
+            0.284
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            null,
+            1,
+            null,
+            null,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9465737514518002,
+          0.9537037037037037,
+          0.9489516864175023,
+          0.9538638985005767,
+          0.9776744186046512
+        ],
+        "yoloe_vs_sam31": [
+          null,
+          0.9021864211737629,
+          null,
+          null,
+          0.9256637168141593
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_073328": {
+      "scene": "desk_B",
+      "kind": "live (fresh, SAM 3.1 era)",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.926,
+            0.949,
+            0.949,
+            0.945,
+            0.945
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            2,
+            4,
+            3,
+            1
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower",
+            "scissors",
+            "red flower"
+          ],
+          "scores": [
+            0.496,
+            0.467,
+            0.463,
+            0.518,
+            0.421
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            3,
+            1,
+            2,
+            4,
+            0
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.542,
+            0.337,
+            0.26
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            null,
+            1,
+            null,
+            null,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 5,
+          "fp_idx": [
+            2
+          ],
+          "fp_labels": [
+            "red flower"
+          ]
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9431554524361949,
+          0.9550691244239631,
+          0.9507299270072993,
+          0.9506314580941446,
+          0.974907063197026
+        ],
+        "yoloe_vs_sam31": [
+          null,
+          0.9131428571428571,
+          null,
+          null,
+          0.9164467897977133
+        ]
+      },
+      "remote_footprint": {}
+    },
+    "20261109_073350": {
+      "scene": "desk_B",
+      "kind": "live (fresh, SAM 3.1 era)",
+      "per_segmenter": {
+        "sam31": {
+          "labels": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.914,
+            0.949,
+            0.945,
+            0.945,
+            0.941
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            0,
+            1,
+            4,
+            3,
+            2
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "gdino_sam2": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower",
+            "scissors"
+          ],
+          "scores": [
+            0.516,
+            0.471,
+            0.475,
+            0.432,
+            0.494
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            4,
+            1,
+            2,
+            3,
+            0
+          ],
+          "tp": 5,
+          "n_gt": 5,
+          "fp_idx": [],
+          "fp_labels": []
+        },
+        "yoloe": {
+          "labels": [
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "scores": [
+            0.526,
+            0.316,
+            0.279
+          ],
+          "gt": [
+            "scissors",
+            "red flower",
+            "red flower",
+            "red flower",
+            "red flower"
+          ],
+          "hits": [
+            null,
+            1,
+            null,
+            null,
+            0
+          ],
+          "tp": 2,
+          "n_gt": 5,
+          "fp_idx": [
+            2
+          ],
+          "fp_labels": [
+            "red flower"
+          ]
+        }
+      },
+      "mask_iou": {
+        "sam31_vs_gdino_sam2": [
+          0.9411764705882353,
+          0.9504608294930875,
+          0.9515539305301646,
+          0.9473081328751431,
+          0.9685185185185186
+        ],
+        "yoloe_vs_sam31": [
+          null,
+          0.9152348224513173,
+          null,
+          null,
+          0.9196822594880847
+        ]
+      },
+      "remote_footprint": {}
+    }
+  },
+  "summary": {
+    "sam31": {
+      "captures": 15,
+      "gt_objects": 69,
+      "tp": 69,
+      "recall": 1.0,
+      "false_positives": 0,
+      "per_class": {
+        "remote control": {
+          "tp": 2,
+          "n": 2,
+          "recall": 1.0
+        },
+        "tape": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "cardboard box": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "scissors": {
+          "tp": 13,
+          "n": 13,
+          "recall": 1.0
+        },
+        "red flower": {
+          "tp": 52,
+          "n": 52,
+          "recall": 1.0
+        }
+      }
+    },
+    "gdino_sam2": {
+      "captures": 15,
+      "gt_objects": 69,
+      "tp": 69,
+      "recall": 1.0,
+      "false_positives": 0,
+      "per_class": {
+        "remote control": {
+          "tp": 2,
+          "n": 2,
+          "recall": 1.0
+        },
+        "tape": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "cardboard box": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "scissors": {
+          "tp": 13,
+          "n": 13,
+          "recall": 1.0
+        },
+        "red flower": {
+          "tp": 52,
+          "n": 52,
+          "recall": 1.0
+        }
+      }
+    },
+    "yoloe": {
+      "captures": 15,
+      "gt_objects": 69,
+      "tp": 43,
+      "recall": 0.6231884057971014,
+      "false_positives": 2,
+      "per_class": {
+        "remote control": {
+          "tp": 2,
+          "n": 2,
+          "recall": 1.0
+        },
+        "tape": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "cardboard box": {
+          "tp": 1,
+          "n": 1,
+          "recall": 1.0
+        },
+        "scissors": {
+          "tp": 9,
+          "n": 13,
+          "recall": 0.6923076923076923
+        },
+        "red flower": {
+          "tp": 30,
+          "n": 52,
+          "recall": 0.5769230769230769
+        }
+      }
+    }
+  },
+  "per_object_hits": {
+    "sam31|remote_tape|remote control#0": [
+      1
+    ],
+    "sam31|remote_tape|tape#1": [
+      1
+    ],
+    "gdino_sam2|remote_tape|remote control#0": [
+      1
+    ],
+    "gdino_sam2|remote_tape|tape#1": [
+      1
+    ],
+    "yoloe|remote_tape|remote control#0": [
+      1
+    ],
+    "yoloe|remote_tape|tape#1": [
+      1
+    ],
+    "sam31|box_remote|remote control#0": [
+      1
+    ],
+    "sam31|box_remote|cardboard box#1": [
+      1
+    ],
+    "gdino_sam2|box_remote|remote control#0": [
+      1
+    ],
+    "gdino_sam2|box_remote|cardboard box#1": [
+      1
+    ],
+    "yoloe|box_remote|remote control#0": [
+      1
+    ],
+    "yoloe|box_remote|cardboard box#1": [
+      1
+    ],
+    "sam31|desk_A|scissors#0": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_A|red flower#1": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_A|red flower#2": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_A|red flower#3": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_A|red flower#4": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_A|scissors#0": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_A|red flower#1": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_A|red flower#2": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_A|red flower#3": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_A|red flower#4": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "yoloe|desk_A|scissors#0": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "yoloe|desk_A|red flower#1": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "yoloe|desk_A|red flower#2": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "yoloe|desk_A|red flower#3": [
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      1
+    ],
+    "yoloe|desk_A|red flower#4": [
+      1,
+      0,
+      1,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_B|scissors#0": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_B|red flower#1": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_B|red flower#2": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_B|red flower#3": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "sam31|desk_B|red flower#4": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_B|scissors#0": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_B|red flower#1": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_B|red flower#2": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_B|red flower#3": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "gdino_sam2|desk_B|red flower#4": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "yoloe|desk_B|scissors#0": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "yoloe|desk_B|red flower#1": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "yoloe|desk_B|red flower#2": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "yoloe|desk_B|red flower#3": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "yoloe|desk_B|red flower#4": [
+      1,
+      1,
+      1,
+      1
+    ]
+  }
+}

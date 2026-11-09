@@ -6,6 +6,7 @@ Examples:
   python -m pipeline.compute_grasp --prompt "bottle." --ssh-calib --no-cgn
   python -m pipeline.compute_grasp --prompt "cup." --preview
   python -m pipeline.compute_grasp --prompt "cup." --no-cgn --depth-backend crestereo
+  python -m pipeline.compute_grasp --prompt "cup." --no-cgn --seg-backend gdino-sam2
 """
 
 from __future__ import annotations
@@ -48,6 +49,12 @@ def parse_args():
         choices=("ffs", "crestereo"),
         default=None,
         help="Stereo depth network (default: env OPENARM_DEPTH_BACKEND, else ffs)",
+    )
+    p.add_argument(
+        "--seg-backend",
+        choices=("sam3.1", "gdino-sam2"),
+        default=None,
+        help="Open-vocabulary segmenter (default: env OPENARM_SEG_BACKEND, else sam3.1)",
     )
     p.add_argument(
         "--preview",
@@ -113,6 +120,7 @@ def main():
         start_stream=True,
         out_root=args.out_root,
         depth_backend=args.depth_backend,
+        seg_backend=args.seg_backend,
     )
 
     try:

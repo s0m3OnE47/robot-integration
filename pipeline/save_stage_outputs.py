@@ -83,8 +83,10 @@ def save_grounding_dino(
     boxes_xyxy: np.ndarray,
     labels: List[str],
     confidences: np.ndarray,
+    stage: str = "grounding_dino",
 ) -> Path:
-    d = Path(run_dir) / "grounding_dino"
+    """Detection stage outputs under ``run_dir/<stage>/`` (``grounding_dino`` or ``sam31``)."""
+    d = Path(run_dir) / stage
     d.mkdir(parents=True, exist_ok=True)
     boxes = np.asarray(boxes_xyxy, dtype=np.float32)
     scores = np.asarray(confidences, dtype=np.float32)

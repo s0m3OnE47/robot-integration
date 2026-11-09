@@ -14,7 +14,9 @@ import numpy as np
 from . import calib as calib_mod
 from .export_cgn import export_scene_npy, refine_grasps_on_mask, run_contact_graspnet
 from .save_stage_outputs import save_crestereo, save_grounding_dino, save_sam2
-from .segment import Segmenter
+import time
+
+from .segment import make_segmenter, resolve_seg_backend
 from .stereo_depth import make_depth_model, resolve_backend
 from .stereo_source import DEFAULT_JETSON_IP, StereoFrame, StereoSource
 from .viz_grasps import save_grasp_maps
@@ -54,6 +56,7 @@ class GraspPipeline:
         start_stream: bool = True,
         out_root: Optional[Union[str, Path]] = None,
         depth_backend: Optional[str] = None,
+        seg_backend: Optional[str] = None,
     ):
         self.cgn_python = Path(cgn_python) if cgn_python else None
         self.cgn_ckpt = cgn_ckpt
@@ -61,6 +64,9 @@ class GraspPipeline:
         self.device = device
         # "ffs" (default on this branch) or "crestereo"; env OPENARM_DEPTH_BACKEND
         self.depth_backend = resolve_backend(depth_backend)
+        # "sam3.1" (default on this branch) or "gdino-sam2"; env OPENARM_SEG_BACKEND
+        self.seg_backend = resolve_seg_backend(seg_backend)
+        self._det_stage = "sam31" if self.seg_backend == "sam3.1" else "grounding_dino"
 
         self.source = StereoSource(
             jetson=jetson,
@@ -70,7 +76,7 @@ class GraspPipeline:
             ssh_calib=ssh_calib,
             calib_yaml=calib_yaml,
         )
-        self.segmenter: Optional[Segmenter] = None
+        self.segmenter = None  # Sam31Segmenter | Segmenter
         self.depth_model = None  # FFSDepth | CREStereoDepth
         self._started = False
         if start_stream:
@@ -85,15 +91,16 @@ class GraspPipeline:
             self.source.get_latest(timeout=10.0)
         except TimeoutError:
             pass
-        self.segmenter = Segmenter(device=self.device)
+        self.segmenter = make_segmenter(self.seg_backend, device=self.device)
         self.depth_model = make_depth_model(self.depth_backend, device=self.device)
         self._started = True
 
     def stop(self) -> None:
         self.source.stop()
-        close = getattr(self.depth_model, "close", None)
-        if close is not None:
-            close()
+        for m in (self.depth_model, self.segmenter):
+            close = getattr(m, "close", None)
+            if close is not None:
+                close()
         self._started = False
 
     def __enter__(self) -> "GraspPipeline":
@@ -132,11 +139,15 @@ class GraspPipeline:
         run_dir.mkdir(parents=True, exist_ok=True)
 
         left, right = stereo.left_bgr, stereo.right_bgr
+        t_seg = time.perf_counter()
         segmap, labels, boxes, masks, confidences = self.segmenter.run(left, prompt)
+        t_seg = (time.perf_counter() - t_seg) * 1e3
         if len(labels) == 0:
             raise RuntimeError(f"No detections for prompt {prompt!r}")
 
+        t_depth = time.perf_counter()
         depth, disp = self.depth_model.depth(left, right, params)
+        t_depth = (time.perf_counter() - t_depth) * 1e3
         # Rectified intrinsics: the stream is already rectified and the depth
         # came from Q, so CGN and every back-projection must use P1, not K1.
         K_rect = calib_mod.get_rectified_K(params)
@@ -149,6 +160,7 @@ class GraspPipeline:
             boxes_xyxy=boxes,
             labels=labels,
             confidences=confidences,
+            stage=self._det_stage,
         )
         save_sam2(
             run_dir,
@@ -227,9 +239,14 @@ class GraspPipeline:
             "baseline_m": calib_mod.get_baseline_m(params),
             "timestamp": stereo.timestamp,
             "depth_backend": self.depth_backend,
+            "seg_backend": self.seg_backend,
+            "seg_model": getattr(self.segmenter, "model", "GroundingDINO tiny + SAM 2.1 hiera tiny"),
+            "timing_ms": {"segment": t_seg, "depth": t_depth,
+                          "segment_detail": getattr(self.segmenter, "last_ms", {}),
+                          "depth_inference": getattr(self.depth_model, "last_ms", None)},
             "stages": {
-                "grounding_dino": "grounding_dino/",
-                "sam2": "sam2/",
+                self._det_stage: f"{self._det_stage}/",
+                "sam2": "sam2/",  # segmentation stage; folder name kept for downstream readers
                 self.depth_backend: f"{self.depth_backend}/",
                 "grasp_map": "grasp_map.png",
             },
