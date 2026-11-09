@@ -1,0 +1,2210 @@
+{
+  "remote_gt": {
+    "height_mm": 11.0,
+    "length_mm": 114.0,
+    "width_mm": 34.0
+  },
+  "tape_top_reference_mm_unconfirmed": 35.0,
+  "table_taped_z_m": {
+    "20261101_075536": 0.2123
+  },
+  "captures": [
+    {
+      "run": "20261105_020554",
+      "kind": "recorded",
+      "depth_backend_at_capture": "crestereo",
+      "labels": [
+        "remote control",
+        "tape"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261105_020554/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261105_020554/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261105_020554/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261105_020554/depth_compare"
+      },
+      "points": [
+        {
+          "name": "remote control #1 interior",
+          "u": 203,
+          "v": 293,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 506.77353143692017,
+            "std_mm": 1.9108682172372937,
+            "iqr_mm": 3.269672393798828
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 506.5462589263916,
+            "std_mm": 2.3220209404826164,
+            "iqr_mm": 3.957808017730713
+          },
+          "ffs_minus_cre_mm": -0.22727251052856445
+        },
+        {
+          "name": "tape #2 interior",
+          "u": 343,
+          "v": 261,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 536.5716814994812,
+            "std_mm": 11.157869361341,
+            "iqr_mm": 12.575328350067139
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 529.9208760261536,
+            "std_mm": 8.570907637476921,
+            "iqr_mm": 4.521548748016357
+          },
+          "ffs_minus_cre_mm": -6.650805473327637
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 203,
+          "v": 268,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 539.7549867630005,
+            "std_mm": 4.365639761090279,
+            "iqr_mm": 7.120609283447266
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 536.80419921875,
+            "std_mm": 4.607135429978371,
+            "iqr_mm": 7.934927940368652
+          },
+          "ffs_minus_cre_mm": -2.9507875442504883
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "remote control",
+          "xy_body_m": [
+            0.2699,
+            0.1729
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.8164644241333008,
+          "crestereo": {
+            "top_p95_mm": 10.355614018862825,
+            "top_median_mm": 7.100712063465742,
+            "support_rms_mm": 1.0410668364292186,
+            "length_mm": 127.2943683819377,
+            "width_mm": 37.6102208671403
+          },
+          "ffs": {
+            "top_p95_mm": 5.469900807481509,
+            "top_median_mm": 4.440213524779302,
+            "support_rms_mm": 1.1737723979540042,
+            "length_mm": 127.30210250585309,
+            "width_mm": 38.58250669393469
+          }
+        },
+        {
+          "id": 2,
+          "label": "tape",
+          "xy_body_m": [
+            0.2818,
+            -0.0225
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.09813904762268066,
+          "crestereo": {
+            "top_p95_mm": 53.01891415292396,
+            "top_median_mm": 35.655090969957115,
+            "support_rms_mm": 0.5406393458504823,
+            "length_mm": 93.90589354179698,
+            "width_mm": 96.02546367348633
+          },
+          "ffs": {
+            "top_p95_mm": 51.87426626677216,
+            "top_median_mm": 33.114390145499385,
+            "support_rms_mm": 0.470429652891423,
+            "length_mm": 90.8325485617791,
+            "width_mm": 94.77005970426414
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.2241,
+            "n_points": 2119,
+            "rms_mm": 10.8,
+            "tilt_deg": 0.94,
+            "xy_lo": [
+              0.202,
+              -0.509
+            ],
+            "xy_hi": [
+              0.986,
+              0.351
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 5.24821798136193,
+          "support_ring_rms_mm_median": 0.7908530911398505
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2234,
+            "n_points": 2118,
+            "rms_mm": 10.9,
+            "tilt_deg": 0.99,
+            "xy_lo": [
+              0.198,
+              -0.53
+            ],
+            "xy_hi": [
+              1.001,
+              0.347
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 3.2632532371438487,
+          "support_ring_rms_mm_median": 0.8221010254227137
+        },
+        "ffs_minus_cre_patch_median_mm": -2.8821229934692383
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 2.513408660888672
+    },
+    {
+      "run": "20261101_075536",
+      "kind": "recorded",
+      "depth_backend_at_capture": "crestereo",
+      "labels": [
+        "remote control"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261101_075536/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261101_075536/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261101_075536/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261101_075536/depth_compare"
+      },
+      "points": [
+        {
+          "name": "remote control #1 interior",
+          "u": 253,
+          "v": 288,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 528.893768787384,
+            "std_mm": 1.9078796030953526,
+            "iqr_mm": 3.019571304321289
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 528.9426445960999,
+            "std_mm": 2.1507975179702044,
+            "iqr_mm": 3.6078691482543945
+          },
+          "ffs_minus_cre_mm": 0.04887580871582031
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 228,
+          "v": 288,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 541.4190888404846,
+            "std_mm": 2.048616297543049,
+            "iqr_mm": 3.2525062561035156
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 542.0337915420532,
+            "std_mm": 2.8726384043693542,
+            "iqr_mm": 4.829764366149902
+          },
+          "ffs_minus_cre_mm": 0.6147027015686035
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "remote control",
+          "xy_body_m": [
+            0.2984,
+            0.1376
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.24253129959106445,
+          "crestereo": {
+            "top_p95_mm": 18.21259119098786,
+            "top_median_mm": 8.200150386533323,
+            "support_rms_mm": 1.6654032858623584,
+            "length_mm": 124.87027683624663,
+            "width_mm": 39.48324585936525
+          },
+          "ffs": {
+            "top_p95_mm": 15.45707662373168,
+            "top_median_mm": 12.674040155194689,
+            "support_rms_mm": 1.8822509031272365,
+            "length_mm": 129.01719716360427,
+            "width_mm": 38.46850123190125
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.212,
+            "n_points": 940,
+            "rms_mm": 14.7,
+            "tilt_deg": 0.26,
+            "xy_lo": [
+              0.222,
+              -0.443
+            ],
+            "xy_hi": [
+              0.997,
+              0.452
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 6.365290475050274,
+          "support_ring_rms_mm_median": 1.6654032858623584,
+          "taped_top_z_m": 0.2123,
+          "error_vs_taped_mm": -0.32243795330250125
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2144,
+            "n_points": 765,
+            "rms_mm": 13.4,
+            "tilt_deg": 0.5,
+            "xy_lo": [
+              0.232,
+              -0.376
+            ],
+            "xy_hi": [
+              0.886,
+              0.392
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 5.341584422559921,
+          "support_ring_rms_mm_median": 1.8822509031272365,
+          "taped_top_z_m": 0.2123,
+          "error_vs_taped_mm": 2.098114710352539
+        },
+        "ffs_minus_cre_patch_median_mm": 0.7709264755249023
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.030810832977295
+    },
+    {
+      "run": "20261109_065510",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "control",
+        "control"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065510/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065510/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065510/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065510/depth_compare"
+      },
+      "points": [
+        {
+          "name": "control #1 interior",
+          "u": 628,
+          "v": 251,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 654.4585227966309,
+            "std_mm": 1.9681970588862896,
+            "iqr_mm": 3.161311149597168
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 655.3085446357727,
+            "std_mm": 2.131399232894182,
+            "iqr_mm": 3.742218017578125
+          },
+          "ffs_minus_cre_mm": 0.8500218391418457
+        },
+        {
+          "name": "control #2 interior",
+          "u": 309,
+          "v": 345,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 577.8820514678955,
+            "std_mm": 2.7135047130286694,
+            "iqr_mm": 4.447579383850098
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 575.4074454307556,
+            "std_mm": 3.130192868411541,
+            "iqr_mm": 3.9076805114746094
+          },
+          "ffs_minus_cre_mm": -2.4746060371398926
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 628,
+          "v": 211,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 734.319269657135,
+            "std_mm": 4.202235024422407,
+            "iqr_mm": 7.097363471984863
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 753.8608312606812,
+            "std_mm": 2.3674024268984795,
+            "iqr_mm": 3.7978291511535645
+          },
+          "ffs_minus_cre_mm": 19.541561603546143
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "control",
+          "xy_body_m": [
+            0.3943,
+            -0.6105
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.46503543853759766,
+          "crestereo": {
+            "top_p95_mm": 37.23440730450241,
+            "top_median_mm": 29.334704680217648,
+            "support_rms_mm": 1.9668347613723547,
+            "length_mm": 157.96134279457897,
+            "width_mm": 123.33275697989609
+          },
+          "ffs": {
+            "top_p95_mm": 48.98751194084194,
+            "top_median_mm": 36.972389659139296,
+            "support_rms_mm": 3.6070317251559563,
+            "length_mm": 166.90164986395726,
+            "width_mm": 121.88501039329874
+          }
+        },
+        {
+          "id": 2,
+          "label": "control",
+          "xy_body_m": [
+            0.2202,
+            0.0865
+          ],
+          "ffs_minus_cre_mask_median_mm": -1.5759170055389404,
+          "crestereo": {
+            "top_p95_mm": 5.5769947981185455,
+            "top_median_mm": 3.532401227770765,
+            "support_rms_mm": 1.6706066103922594,
+            "length_mm": 153.8689714451912,
+            "width_mm": 38.56390628970454
+          },
+          "ffs": {
+            "top_p95_mm": 10.973850314500405,
+            "top_median_mm": 6.952958359262129,
+            "support_rms_mm": 2.438625988688192,
+            "length_mm": 155.09048721483697,
+            "width_mm": 31.006872750772843
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.2466,
+            "n_points": 329,
+            "rms_mm": 16.8,
+            "tilt_deg": 0.52,
+            "xy_lo": [
+              0.189,
+              -0.536
+            ],
+            "xy_hi": [
+              1.03,
+              0.515
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 7.383773152531765,
+          "support_ring_rms_mm_median": 1.818720685882307
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.25,
+            "n_points": 284,
+            "rms_mm": 15.9,
+            "tilt_deg": 0.23,
+            "xy_lo": [
+              0.188,
+              -0.545
+            ],
+            "xy_hi": [
+              1.017,
+              0.518
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": 8.668107135463668,
+          "support_ring_rms_mm_median": 3.0228288569220743
+        },
+        "ffs_minus_cre_patch_median_mm": 19.337236881256104
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.4160356521606445
+    },
+    {
+      "run": "20261109_065539",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "scissors"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065539/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065539/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065539/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065539/depth_compare"
+      },
+      "points": [
+        {
+          "name": "scissors #1 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 756.1649084091187,
+            "std_mm": 3.953163977712393,
+            "iqr_mm": 5.641281604766846
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 753.9183497428894,
+            "std_mm": 4.4860863126814365,
+            "iqr_mm": 7.245838642120361
+          },
+          "ffs_minus_cre_mm": -2.246558666229248
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 491,
+          "v": 179,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 798.7290024757385,
+            "std_mm": 8.785427547991276,
+            "iqr_mm": 12.947142124176025
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 806.5640926361084,
+            "std_mm": 9.804830886423588,
+            "iqr_mm": 16.775846481323242
+          },
+          "ffs_minus_cre_mm": 7.835090160369873
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5121,
+            -0.3992
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.7086734771728516,
+          "crestereo": {
+            "top_p95_mm": -27.986701224533572,
+            "top_median_mm": -31.538704532448115,
+            "support_rms_mm": 3.028799437019924,
+            "length_mm": 194.523775037248,
+            "width_mm": 61.58417116663864
+          },
+          "ffs": {
+            "top_p95_mm": 12.968780772959931,
+            "top_median_mm": 11.358702175895019,
+            "support_rms_mm": 2.6996492583090093,
+            "length_mm": 201.646090110061,
+            "width_mm": 62.46970689560492
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 3.028799437019924
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2504,
+            "n_points": 300,
+            "rms_mm": 16.7,
+            "tilt_deg": 0.29,
+            "xy_lo": [
+              0.708,
+              -0.544
+            ],
+            "xy_hi": [
+              1.021,
+              0.512
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.6996492583090093
+        },
+        "ffs_minus_cre_patch_median_mm": 4.885971546173096
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.3015947341918945
+    },
+    {
+      "run": "20261109_065558",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "scissors"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065558/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065558/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065558/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065558/depth_compare"
+      },
+      "points": [
+        {
+          "name": "scissors #1 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 753.5719275474548,
+            "std_mm": 3.938961774110794,
+            "iqr_mm": 6.448984146118164
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.6731491088867,
+            "std_mm": 4.184964578598738,
+            "iqr_mm": 6.654560565948486
+          },
+          "ffs_minus_cre_mm": -0.8987784385681152
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 498,
+          "v": 230,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 680.5978417396545,
+            "std_mm": 6.847599986940622,
+            "iqr_mm": 6.338775157928467
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 675.162136554718,
+            "std_mm": 9.493601508438587,
+            "iqr_mm": 7.431507110595703
+          },
+          "ffs_minus_cre_mm": -5.435705184936523
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5123,
+            -0.3987
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.6533007621765137,
+          "crestereo": {
+            "top_p95_mm": -25.87459459656003,
+            "top_median_mm": -29.45876726963137,
+            "support_rms_mm": 3.6055528638788235,
+            "length_mm": 193.53249534785226,
+            "width_mm": 62.30859549044048
+          },
+          "ffs": {
+            "top_p95_mm": 9.321215856058084,
+            "top_median_mm": 7.886474494902984,
+            "support_rms_mm": 1.9509155516606156,
+            "length_mm": 197.92526114392834,
+            "width_mm": 60.61339048954018
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 3.6055528638788235
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2501,
+            "n_points": 315,
+            "rms_mm": 16.8,
+            "tilt_deg": 0.26,
+            "xy_lo": [
+              0.71,
+              -0.545
+            ],
+            "xy_hi": [
+              1.02,
+              0.514
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.9509155516606156
+        },
+        "ffs_minus_cre_patch_median_mm": -5.258083343505859
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.89144229888916
+    },
+    {
+      "run": "20261109_065617",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "scissors"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065617/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065617/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065617/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065617/depth_compare"
+      },
+      "points": [
+        {
+          "name": "scissors #1 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 755.4487586021423,
+            "std_mm": 3.9569567888975143,
+            "iqr_mm": 6.300806999206543
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.753496170044,
+            "std_mm": 4.88219503313303,
+            "iqr_mm": 7.408082485198975
+          },
+          "ffs_minus_cre_mm": -2.6952624320983887
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 498,
+          "v": 230,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 681.5161108970642,
+            "std_mm": 6.164550315588713,
+            "iqr_mm": 6.797432899475098
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 675.2763390541077,
+            "std_mm": 10.145429521799088,
+            "iqr_mm": 6.178677082061768
+          },
+          "ffs_minus_cre_mm": -6.239771842956543
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5116,
+            -0.3989
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.715170383453369,
+          "crestereo": {
+            "top_p95_mm": 3.5571028316899342,
+            "top_median_mm": 2.8503958175639665,
+            "support_rms_mm": 2.5586154951565185,
+            "length_mm": 194.09666750130506,
+            "width_mm": 62.047904131197164
+          },
+          "ffs": {
+            "top_p95_mm": 11.164769409414763,
+            "top_median_mm": 9.341725972755121,
+            "support_rms_mm": 2.146727321833307,
+            "length_mm": 199.61028866244445,
+            "width_mm": 60.921751396730386
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.229,
+            "n_points": 325,
+            "rms_mm": 16.9,
+            "tilt_deg": 0.27,
+            "xy_lo": [
+              0.176,
+              -0.543
+            ],
+            "xy_hi": [
+              1.039,
+              0.515
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.5586154951565185
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2503,
+            "n_points": 285,
+            "rms_mm": 16.8,
+            "tilt_deg": 0.16,
+            "xy_lo": [
+              0.281,
+              -0.545
+            ],
+            "xy_hi": [
+              1.022,
+              0.519
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.146727321833307
+        },
+        "ffs_minus_cre_patch_median_mm": -6.324410438537598
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.118370056152344
+    },
+    {
+      "run": "20261109_065656",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "red flower",
+        "scissors",
+        "red flower",
+        "red flower",
+        "red flower"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065656/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065656/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065656/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065656/depth_compare"
+      },
+      "points": [
+        {
+          "name": "red flower #1 interior",
+          "u": 451,
+          "v": 179,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 745.9664344787598,
+            "std_mm": 1.7492983024567366,
+            "iqr_mm": 2.7036070823669434
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 750.9142160415649,
+            "std_mm": 4.761692602187395,
+            "iqr_mm": 7.357656955718994
+          },
+          "ffs_minus_cre_mm": 4.947781562805176
+        },
+        {
+          "name": "scissors #2 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 754.7097206115723,
+            "std_mm": 4.6534244902431965,
+            "iqr_mm": 6.361067295074463
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.1670460700989,
+            "std_mm": 5.080728325992823,
+            "iqr_mm": 7.287919521331787
+          },
+          "ffs_minus_cre_mm": -2.5426745414733887
+        },
+        {
+          "name": "red flower #3 interior",
+          "u": 504,
+          "v": 239,
+          "mask_id": 3,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 671.6863512992859,
+            "std_mm": 2.6400890201330185,
+            "iqr_mm": 4.649817943572998
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 668.6223149299622,
+            "std_mm": 2.4413634091615677,
+            "iqr_mm": 4.100203514099121
+          },
+          "ffs_minus_cre_mm": -3.0640363693237305
+        },
+        {
+          "name": "red flower #4 interior",
+          "u": 469,
+          "v": 240,
+          "mask_id": 4,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 668.0797338485718,
+            "std_mm": 2.568071009591222,
+            "iqr_mm": 4.126369953155518
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 671.4997291564941,
+            "std_mm": 2.012132201343775,
+            "iqr_mm": 3.2785534858703613
+          },
+          "ffs_minus_cre_mm": 3.4199953079223633
+        },
+        {
+          "name": "red flower #5 interior",
+          "u": 414,
+          "v": 133,
+          "mask_id": 5,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 831.2317132949829,
+            "std_mm": 4.283505491912365,
+            "iqr_mm": 7.296085357666016
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 825.4939913749695,
+            "std_mm": 1.4069147873669863,
+            "iqr_mm": 2.2710561752319336
+          },
+          "ffs_minus_cre_mm": -5.737721920013428
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 443,
+          "v": 148,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 815.0750994682312,
+            "std_mm": 4.185280296951532,
+            "iqr_mm": 6.042659282684326
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 811.8566870689392,
+            "std_mm": 4.3442947790026665,
+            "iqr_mm": 6.994664669036865
+          },
+          "ffs_minus_cre_mm": -3.218412399291992
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "red flower",
+          "xy_body_m": [
+            0.5776,
+            -0.318
+          ],
+          "ffs_minus_cre_mask_median_mm": 3.045707941055298,
+          "crestereo": {
+            "top_p95_mm": 61.23612869872179,
+            "top_median_mm": 52.62408464717938,
+            "support_rms_mm": 2.6479600769358402,
+            "length_mm": 113.60919327475128,
+            "width_mm": 90.7641921148172
+          },
+          "ffs": {
+            "top_p95_mm": 65.67649186197987,
+            "top_median_mm": 50.753618031544214,
+            "support_rms_mm": 1.8170044716446907,
+            "length_mm": 138.80922399085247,
+            "width_mm": 92.55593308261086
+          }
+        },
+        {
+          "id": 2,
+          "label": "scissors",
+          "xy_body_m": [
+            0.512,
+            -0.4002
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.47206878662109375,
+          "crestereo": {
+            "top_p95_mm": 7.666354447962542,
+            "top_median_mm": 4.821514157460738,
+            "support_rms_mm": 2.0531608670458015,
+            "length_mm": 195.86472848491587,
+            "width_mm": 63.536813174064676
+          },
+          "ffs": {
+            "top_p95_mm": 14.645839569952246,
+            "top_median_mm": 12.478208215811081,
+            "support_rms_mm": 2.014329588337116,
+            "length_mm": 196.72178652907243,
+            "width_mm": 64.81687694562982
+          }
+        },
+        {
+          "id": 3,
+          "label": "red flower",
+          "xy_body_m": [
+            0.419,
+            -0.4002
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.8238852024078369,
+          "crestereo": {
+            "top_p95_mm": 40.14891352996457,
+            "top_median_mm": 37.37159493935122,
+            "support_rms_mm": 0.9626475857436261,
+            "length_mm": 95.42184263036891,
+            "width_mm": 73.74408318039762
+          },
+          "ffs": {
+            "top_p95_mm": 46.63569506119426,
+            "top_median_mm": 41.485377579433106,
+            "support_rms_mm": 1.9066023469053452,
+            "length_mm": 116.68231274553168,
+            "width_mm": 76.73898118471497
+          }
+        },
+        {
+          "id": 4,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4162,
+            -0.3192
+          ],
+          "ffs_minus_cre_mask_median_mm": 2.569913864135742,
+          "crestereo": {
+            "top_p95_mm": 44.33169556689568,
+            "top_median_mm": 42.012356292598696,
+            "support_rms_mm": 1.8013605677440925,
+            "length_mm": 80.35575839230742,
+            "width_mm": 75.16562413585486
+          },
+          "ffs": {
+            "top_p95_mm": 45.27718332668192,
+            "top_median_mm": 39.65743215650364,
+            "support_rms_mm": 1.0293968924998362,
+            "length_mm": 83.77332165627399,
+            "width_mm": 78.66989567025887
+          }
+        },
+        {
+          "id": 5,
+          "label": "red flower",
+          "xy_body_m": [
+            0.7375,
+            -0.2564
+          ],
+          "ffs_minus_cre_mask_median_mm": -4.780322313308716,
+          "crestereo": {
+            "top_p95_mm": 7.6708906158480366,
+            "top_median_mm": 5.2263571838147005,
+            "support_rms_mm": 3.026543987440805,
+            "length_mm": 143.4495501760354,
+            "width_mm": 86.89469346439499
+          },
+          "ffs": {
+            "top_p95_mm": 13.807990151667854,
+            "top_median_mm": 6.066411432428421,
+            "support_rms_mm": 3.844337260819082,
+            "length_mm": 111.81421200994009,
+            "width_mm": 80.19347927151125
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.0531608670458015
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2501,
+            "n_points": 276,
+            "rms_mm": 16.5,
+            "tilt_deg": 0.14,
+            "xy_lo": [
+              0.13,
+              -0.545
+            ],
+            "xy_hi": [
+              1.031,
+              0.518
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.9066023469053452
+        },
+        "ffs_minus_cre_patch_median_mm": -4.981398582458496
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.625128746032715
+    },
+    {
+      "run": "20261109_065714",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "red flower",
+        "red flower",
+        "scissors",
+        "red flower",
+        "red flower"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065714/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065714/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065714/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065714/depth_compare"
+      },
+      "points": [
+        {
+          "name": "red flower #1 interior",
+          "u": 451,
+          "v": 179,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 747.6069331169128,
+            "std_mm": 1.6997281927615404,
+            "iqr_mm": 2.8766393661499023
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 746.9784617424011,
+            "std_mm": 4.092672374099493,
+            "iqr_mm": 5.4326653480529785
+          },
+          "ffs_minus_cre_mm": -0.6284713745117188
+        },
+        {
+          "name": "red flower #2 interior",
+          "u": 414,
+          "v": 133,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 826.9380331039429,
+            "std_mm": 4.144324921071529,
+            "iqr_mm": 6.614565849304199
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 824.2422938346863,
+            "std_mm": 1.1988693149760365,
+            "iqr_mm": 2.093017101287842
+          },
+          "ffs_minus_cre_mm": -2.695739269256592
+        },
+        {
+          "name": "scissors #3 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 3,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 754.7383308410645,
+            "std_mm": 4.889954812824726,
+            "iqr_mm": 6.413161754608154
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.6045441627502,
+            "std_mm": 4.438125062733889,
+            "iqr_mm": 6.6460371017456055
+          },
+          "ffs_minus_cre_mm": -2.133786678314209
+        },
+        {
+          "name": "red flower #4 interior",
+          "u": 504,
+          "v": 239,
+          "mask_id": 4,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 669.468104839325,
+            "std_mm": 2.8268531896173954,
+            "iqr_mm": 4.922330379486084
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 664.8446917533875,
+            "std_mm": 2.138358075171709,
+            "iqr_mm": 3.4987926483154297
+          },
+          "ffs_minus_cre_mm": -4.6234130859375
+        },
+        {
+          "name": "red flower #5 interior",
+          "u": 469,
+          "v": 240,
+          "mask_id": 5,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 668.0598855018616,
+            "std_mm": 2.408226951956749,
+            "iqr_mm": 3.9902329444885254
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 673.2033491134644,
+            "std_mm": 2.044420689344406,
+            "iqr_mm": 3.1850337982177734
+          },
+          "ffs_minus_cre_mm": 5.143463611602783
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 443,
+          "v": 148,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 810.9981417655945,
+            "std_mm": 6.075548008084297,
+            "iqr_mm": 9.637773036956787
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 811.5147948265076,
+            "std_mm": 5.252441391348839,
+            "iqr_mm": 8.300185203552246
+          },
+          "ffs_minus_cre_mm": 0.5166530609130859
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "red flower",
+          "xy_body_m": [
+            0.5775,
+            -0.3186
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.5048513412475586,
+          "crestereo": {
+            "top_p95_mm": 55.80851980985654,
+            "top_median_mm": 46.5930598057272,
+            "support_rms_mm": 2.1977609847935047,
+            "length_mm": 100.08102382133812,
+            "width_mm": 95.19355133164851
+          },
+          "ffs": {
+            "top_p95_mm": 65.41288704642318,
+            "top_median_mm": 52.86798548017446,
+            "support_rms_mm": 1.9935532345412648,
+            "length_mm": 131.79983182563868,
+            "width_mm": 93.52015744344463
+          }
+        },
+        {
+          "id": 2,
+          "label": "red flower",
+          "xy_body_m": [
+            0.7353,
+            -0.2544
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.825915813446045,
+          "crestereo": {
+            "top_p95_mm": 19.381043546240484,
+            "top_median_mm": 16.352333005968777,
+            "support_rms_mm": 4.166214814080765,
+            "length_mm": 96.97127563624097,
+            "width_mm": 87.3318955574514
+          },
+          "ffs": {
+            "top_p95_mm": 15.430071426875507,
+            "top_median_mm": 6.834990700125553,
+            "support_rms_mm": 3.4199454590356795,
+            "length_mm": 104.18608557727647,
+            "width_mm": 78.69716908989707
+          }
+        },
+        {
+          "id": 3,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5119,
+            -0.3998
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.6287436485290527,
+          "crestereo": {
+            "top_p95_mm": 3.1338437609972347,
+            "top_median_mm": 1.3354013575098689,
+            "support_rms_mm": 1.5749341221173403,
+            "length_mm": 193.50767920585676,
+            "width_mm": 61.525305637196766
+          },
+          "ffs": {
+            "top_p95_mm": 12.081300761107583,
+            "top_median_mm": 10.089929026871003,
+            "support_rms_mm": 1.9046480963353662,
+            "length_mm": 195.03976808369515,
+            "width_mm": 62.51689255713971
+          }
+        },
+        {
+          "id": 4,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4184,
+            -0.3998
+          ],
+          "ffs_minus_cre_mask_median_mm": -3.243178129196167,
+          "crestereo": {
+            "top_p95_mm": 42.88601308224111,
+            "top_median_mm": 41.07504837089182,
+            "support_rms_mm": 1.4911479657194102,
+            "length_mm": 100.41953052268197,
+            "width_mm": 74.37449245992073
+          },
+          "ffs": {
+            "top_p95_mm": 48.06576412872221,
+            "top_median_mm": 43.81076709918341,
+            "support_rms_mm": 1.5583870029183837,
+            "length_mm": 113.51525022538081,
+            "width_mm": 76.14652926317711
+          }
+        },
+        {
+          "id": 5,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4158,
+            -0.3194
+          ],
+          "ffs_minus_cre_mask_median_mm": 2.6432275772094727,
+          "crestereo": {
+            "top_p95_mm": 45.40792349137981,
+            "top_median_mm": 44.01372775908319,
+            "support_rms_mm": 2.5720723362636626,
+            "length_mm": 78.4047845788597,
+            "width_mm": 75.51785382865643
+          },
+          "ffs": {
+            "top_p95_mm": 45.19995934663826,
+            "top_median_mm": 38.15929759149883,
+            "support_rms_mm": 1.748616088551667,
+            "length_mm": 87.60898372166042,
+            "width_mm": 79.36730645944421
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.2517,
+            "n_points": 301,
+            "rms_mm": 16.5,
+            "tilt_deg": 0.18,
+            "xy_lo": [
+              0.13,
+              -0.545
+            ],
+            "xy_hi": [
+              1.027,
+              0.517
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.1977609847935047
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2502,
+            "n_points": 283,
+            "rms_mm": 16.6,
+            "tilt_deg": 0.31,
+            "xy_lo": [
+              0.705,
+              -0.534
+            ],
+            "xy_hi": [
+              1.026,
+              0.517
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.9046480963353662
+        },
+        "ffs_minus_cre_patch_median_mm": 0.2415180206298828
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.283832550048828
+    },
+    {
+      "run": "20261109_065731",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "red flower",
+        "scissors",
+        "red flower",
+        "red flower",
+        "red flower"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065731/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065731/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065731/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_065731/depth_compare"
+      },
+      "points": [
+        {
+          "name": "red flower #1 interior",
+          "u": 451,
+          "v": 179,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 748.4288811683655,
+            "std_mm": 1.5880244318395853,
+            "iqr_mm": 2.6612281799316406
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 749.1479516029358,
+            "std_mm": 3.2740761525928974,
+            "iqr_mm": 4.868924617767334
+          },
+          "ffs_minus_cre_mm": 0.7190704345703125
+        },
+        {
+          "name": "scissors #2 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 754.3616890907288,
+            "std_mm": 4.1735549457371235,
+            "iqr_mm": 6.503820419311523
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 753.2222270965576,
+            "std_mm": 4.6745664440095425,
+            "iqr_mm": 7.289767265319824
+          },
+          "ffs_minus_cre_mm": -1.1394619941711426
+        },
+        {
+          "name": "red flower #3 interior",
+          "u": 469,
+          "v": 240,
+          "mask_id": 3,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 673.3747124671936,
+            "std_mm": 2.4915251415222883,
+            "iqr_mm": 4.231691360473633
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 672.8997826576233,
+            "std_mm": 1.6145264962688088,
+            "iqr_mm": 2.3183822631835938
+          },
+          "ffs_minus_cre_mm": -0.4749298095703125
+        },
+        {
+          "name": "red flower #4 interior",
+          "u": 414,
+          "v": 133,
+          "mask_id": 4,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 822.8150010108948,
+            "std_mm": 2.033594762906432,
+            "iqr_mm": 3.147900104522705
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 824.3719339370728,
+            "std_mm": 1.194601645693183,
+            "iqr_mm": 1.945793628692627
+          },
+          "ffs_minus_cre_mm": 1.5569329261779785
+        },
+        {
+          "name": "red flower #5 interior",
+          "u": 504,
+          "v": 239,
+          "mask_id": 5,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 671.1348295211792,
+            "std_mm": 3.0005567241460085,
+            "iqr_mm": 5.087614059448242
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 666.2021279335022,
+            "std_mm": 2.2243871353566647,
+            "iqr_mm": 3.577709197998047
+          },
+          "ffs_minus_cre_mm": -4.932701587677002
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 444,
+          "v": 148,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 812.5510811805725,
+            "std_mm": 4.772217012941837,
+            "iqr_mm": 7.652640342712402
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 810.1252317428589,
+            "std_mm": 4.674441646784544,
+            "iqr_mm": 7.46917724609375
+          },
+          "ffs_minus_cre_mm": -2.425849437713623
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "red flower",
+          "xy_body_m": [
+            0.5786,
+            -0.3184
+          ],
+          "ffs_minus_cre_mask_median_mm": 1.730203628540039,
+          "crestereo": {
+            "top_p95_mm": 61.31962733768071,
+            "top_median_mm": 51.40778893544129,
+            "support_rms_mm": 1.690042222029373,
+            "length_mm": 104.0891887127869,
+            "width_mm": 94.22032704268058
+          },
+          "ffs": {
+            "top_p95_mm": 60.941076619021814,
+            "top_median_mm": 48.11738743115057,
+            "support_rms_mm": 1.604892973233784,
+            "length_mm": 124.611865534972,
+            "width_mm": 92.41116306723323
+          }
+        },
+        {
+          "id": 2,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5129,
+            -0.3995
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.1253228187561035,
+          "crestereo": {
+            "top_p95_mm": 2.7558638217486493,
+            "top_median_mm": 1.5909904148366794,
+            "support_rms_mm": 2.8855322513702704,
+            "length_mm": 195.06162175525773,
+            "width_mm": 61.674814700328895
+          },
+          "ffs": {
+            "top_p95_mm": 9.598205059101081,
+            "top_median_mm": 7.175743948164226,
+            "support_rms_mm": 1.704823242864408,
+            "length_mm": 197.20720182919405,
+            "width_mm": 61.46238951657668
+          }
+        },
+        {
+          "id": 3,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4177,
+            -0.3207
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.5469024181365967,
+          "crestereo": {
+            "top_p95_mm": 41.47238566106867,
+            "top_median_mm": 36.146587676738065,
+            "support_rms_mm": 1.4407331966844785,
+            "length_mm": 77.44018615201028,
+            "width_mm": 75.22327396887155
+          },
+          "ffs": {
+            "top_p95_mm": 43.609687847367105,
+            "top_median_mm": 36.14522163182266,
+            "support_rms_mm": 1.186673444778227,
+            "length_mm": 81.96708079455979,
+            "width_mm": 78.51383073381851
+          }
+        },
+        {
+          "id": 4,
+          "label": "red flower",
+          "xy_body_m": [
+            0.7324,
+            -0.2542
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.5428791046142578,
+          "crestereo": {
+            "top_p95_mm": 14.312388073731363,
+            "top_median_mm": 9.081513319738278,
+            "support_rms_mm": 3.3278138787032954,
+            "length_mm": 101.83291955032753,
+            "width_mm": 85.6779210017105
+          },
+          "ffs": {
+            "top_p95_mm": 15.179498799757019,
+            "top_median_mm": 6.40520330427774,
+            "support_rms_mm": 3.8354910100257804,
+            "length_mm": 106.49459699794393,
+            "width_mm": 79.17735251293828
+          }
+        },
+        {
+          "id": 5,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4191,
+            -0.4003
+          ],
+          "ffs_minus_cre_mask_median_mm": -4.129290580749512,
+          "crestereo": {
+            "top_p95_mm": 38.43078592109447,
+            "top_median_mm": 35.96547572666731,
+            "support_rms_mm": 1.1941389822700412,
+            "length_mm": 101.92287046793929,
+            "width_mm": 72.83893235378136
+          },
+          "ffs": {
+            "top_p95_mm": 44.76286837075824,
+            "top_median_mm": 41.22148994024588,
+            "support_rms_mm": 0.813478008130972,
+            "length_mm": 113.26038687733582,
+            "width_mm": 75.23498401195417
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.690042222029373
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.2507,
+            "n_points": 294,
+            "rms_mm": 16.1,
+            "tilt_deg": 0.18,
+            "xy_lo": [
+              0.695,
+              -0.535
+            ],
+            "xy_hi": [
+              1.039,
+              0.521
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.604892973233784
+        },
+        "ffs_minus_cre_patch_median_mm": -3.4940242767333984
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.0043463706970215
+    },
+    {
+      "run": "20261109_070119",
+      "kind": "live",
+      "depth_backend_at_capture": "ffs",
+      "labels": [
+        "scissors",
+        "red flower",
+        "red flower",
+        "red flower",
+        "red flower"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070119/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070119/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070119/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070119/depth_compare"
+      },
+      "points": [
+        {
+          "name": "scissors #1 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 752.5462508201599,
+            "std_mm": 4.057851620018482,
+            "iqr_mm": 5.958139896392822
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.5476813316345,
+            "std_mm": 5.406404845416546,
+            "iqr_mm": 8.211731910705566
+          },
+          "ffs_minus_cre_mm": 0.001430511474609375
+        },
+        {
+          "name": "red flower #2 interior",
+          "u": 451,
+          "v": 179,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 746.5904355049133,
+            "std_mm": 1.9153489265590906,
+            "iqr_mm": 3.229498863220215
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 746.6052174568176,
+            "std_mm": 3.43043589964509,
+            "iqr_mm": 5.91278076171875
+          },
+          "ffs_minus_cre_mm": 0.014781951904296875
+        },
+        {
+          "name": "red flower #3 interior",
+          "u": 414,
+          "v": 133,
+          "mask_id": 3,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 825.570285320282,
+            "std_mm": 2.480616793036461,
+            "iqr_mm": 4.128456115722656
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 825.1420855522156,
+            "std_mm": 1.2971083633601665,
+            "iqr_mm": 2.0368099212646484
+          },
+          "ffs_minus_cre_mm": -0.42819976806640625
+        },
+        {
+          "name": "red flower #4 interior",
+          "u": 504,
+          "v": 239,
+          "mask_id": 4,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 670.6171631813049,
+            "std_mm": 2.9833954758942127,
+            "iqr_mm": 4.988193511962891
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 668.3067679405212,
+            "std_mm": 2.1043710876256227,
+            "iqr_mm": 3.261685371398926
+          },
+          "ffs_minus_cre_mm": -2.3103952407836914
+        },
+        {
+          "name": "red flower #5 interior",
+          "u": 468,
+          "v": 239,
+          "mask_id": 5,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 672.1925139427185,
+            "std_mm": 2.8373566456139088,
+            "iqr_mm": 4.65160608291626
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 674.1430163383484,
+            "std_mm": 1.6676178202033043,
+            "iqr_mm": 2.7959346771240234
+          },
+          "ffs_minus_cre_mm": 1.9505023956298828
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 491,
+          "v": 179,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 804.4135570526123,
+            "std_mm": 11.61494292318821,
+            "iqr_mm": 17.383873462677002
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 807.4113130569458,
+            "std_mm": 11.388500221073627,
+            "iqr_mm": 15.529990196228027
+          },
+          "ffs_minus_cre_mm": 2.997756004333496
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5122,
+            -0.3982
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.3597140312194824,
+          "crestereo": {
+            "top_p95_mm": 9.845373058286055,
+            "top_median_mm": 8.149968756533287,
+            "support_rms_mm": 2.2658471979150367,
+            "length_mm": 192.61768202371803,
+            "width_mm": 62.58215154058999
+          },
+          "ffs": {
+            "top_p95_mm": 12.601090431031558,
+            "top_median_mm": 9.714664162217336,
+            "support_rms_mm": 2.2949040488004995,
+            "length_mm": 198.16488242787412,
+            "width_mm": 65.13534757217542
+          }
+        },
+        {
+          "id": 2,
+          "label": "red flower",
+          "xy_body_m": [
+            0.5778,
+            -0.3177
+          ],
+          "ffs_minus_cre_mask_median_mm": 0.46569108963012695,
+          "crestereo": {
+            "top_p95_mm": 62.98857465161542,
+            "top_median_mm": 53.71827088111281,
+            "support_rms_mm": 1.7111521318184517,
+            "length_mm": 110.55122995733923,
+            "width_mm": 95.66444079667842
+          },
+          "ffs": {
+            "top_p95_mm": 65.08021568306344,
+            "top_median_mm": 53.807110521721214,
+            "support_rms_mm": 2.1589584405938442,
+            "length_mm": 131.5799053660497,
+            "width_mm": 91.19790442683487
+          }
+        },
+        {
+          "id": 3,
+          "label": "red flower",
+          "xy_body_m": [
+            0.7333,
+            -0.255
+          ],
+          "ffs_minus_cre_mask_median_mm": -1.4777183532714844,
+          "crestereo": {
+            "top_p95_mm": 12.700449325762003,
+            "top_median_mm": 7.354800221027302,
+            "support_rms_mm": 3.130487563693106,
+            "length_mm": 106.52533688832192,
+            "width_mm": 86.93648216923955
+          },
+          "ffs": {
+            "top_p95_mm": 13.500684089135628,
+            "top_median_mm": 5.6851782407800755,
+            "support_rms_mm": 3.467574214584439,
+            "length_mm": 104.49527258446886,
+            "width_mm": 79.19321410097814
+          }
+        },
+        {
+          "id": 4,
+          "label": "red flower",
+          "xy_body_m": [
+            0.419,
+            -0.4005
+          ],
+          "ffs_minus_cre_mask_median_mm": -2.4083852767944336,
+          "crestereo": {
+            "top_p95_mm": 40.70246797732485,
+            "top_median_mm": 37.11246547981334,
+            "support_rms_mm": 1.8770717275713071,
+            "length_mm": 101.43776862996057,
+            "width_mm": 74.42363133454116
+          },
+          "ffs": {
+            "top_p95_mm": 45.22553382484778,
+            "top_median_mm": 40.52433970638669,
+            "support_rms_mm": 0.9041153692660997,
+            "length_mm": 112.66721080925063,
+            "width_mm": 75.36217954457533
+          }
+        },
+        {
+          "id": 5,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4176,
+            -0.3203
+          ],
+          "ffs_minus_cre_mask_median_mm": 1.2097656726837158,
+          "crestereo": {
+            "top_p95_mm": 41.77213435427898,
+            "top_median_mm": 38.16613537105235,
+            "support_rms_mm": 1.9661559433199685,
+            "length_mm": 77.47890919604242,
+            "width_mm": 74.9958106140076
+          },
+          "ffs": {
+            "top_p95_mm": 44.628139954408105,
+            "top_median_mm": 36.09638622519462,
+            "support_rms_mm": 1.781034712289915,
+            "length_mm": 81.08057922887443,
+            "width_mm": 81.47900674899951
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": {
+            "top_z": 0.23,
+            "n_points": 280,
+            "rms_mm": 16.9,
+            "tilt_deg": 0.1,
+            "xy_lo": [
+              0.713,
+              -0.545
+            ],
+            "xy_hi": [
+              1.032,
+              0.52
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 1.9661559433199685
+        },
+        "ffs": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.1589584405938442
+        },
+        "ffs_minus_cre_patch_median_mm": 1.9268393516540527
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 3.915131092071533
+    },
+    {
+      "run": "20261109_070139",
+      "kind": "live",
+      "depth_backend_at_capture": "crestereo",
+      "labels": [
+        "red flower",
+        "scissors",
+        "red flower",
+        "red flower",
+        "red flower"
+      ],
+      "images": {
+        "left": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070139/left.png",
+        "right": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070139/right.png",
+        "sam2_overlay": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070139/sam2/overlay.png",
+        "compare": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261109_070139/depth_compare"
+      },
+      "points": [
+        {
+          "name": "red flower #1 interior",
+          "u": 451,
+          "v": 179,
+          "mask_id": 1,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 752.0886659622192,
+            "std_mm": 2.04438460059464,
+            "iqr_mm": 3.477156162261963
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 749.0984797477722,
+            "std_mm": 3.792145289480686,
+            "iqr_mm": 5.8860182762146
+          },
+          "ffs_minus_cre_mm": -2.9901862144470215
+        },
+        {
+          "name": "scissors #2 interior",
+          "u": 491,
+          "v": 205,
+          "mask_id": 2,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 751.5600323677063,
+            "std_mm": 10.505465790629387,
+            "iqr_mm": 4.286646842956543
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 752.6673674583435,
+            "std_mm": 4.6970052644610405,
+            "iqr_mm": 7.385671138763428
+          },
+          "ffs_minus_cre_mm": 1.107335090637207
+        },
+        {
+          "name": "red flower #3 interior",
+          "u": 414,
+          "v": 133,
+          "mask_id": 3,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 826.6533613204956,
+            "std_mm": 2.4359950330108404,
+            "iqr_mm": 3.9562582969665527
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 827.5314569473267,
+            "std_mm": 1.0984204709529877,
+            "iqr_mm": 1.654505729675293
+          },
+          "ffs_minus_cre_mm": 0.8780956268310547
+        },
+        {
+          "name": "red flower #4 interior",
+          "u": 504,
+          "v": 239,
+          "mask_id": 4,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 672.213613986969,
+            "std_mm": 2.367699518799782,
+            "iqr_mm": 4.1304826736450195
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 664.3622517585754,
+            "std_mm": 1.958905952051282,
+            "iqr_mm": 3.084838390350342
+          },
+          "ffs_minus_cre_mm": -7.851362228393555
+        },
+        {
+          "name": "red flower #5 interior",
+          "u": 468,
+          "v": 239,
+          "mask_id": 5,
+          "crestereo": {
+            "n": 81,
+            "median_mm": 671.4272499084473,
+            "std_mm": 2.6397244073450565,
+            "iqr_mm": 4.181087017059326
+          },
+          "ffs": {
+            "n": 81,
+            "median_mm": 671.4266538619995,
+            "std_mm": 1.6406498616561294,
+            "iqr_mm": 2.7396678924560547
+          },
+          "ffs_minus_cre_mm": -0.0005960464477539062
+        },
+        {
+          "name": "table patch 15x15",
+          "u": 444,
+          "v": 148,
+          "mask_id": 0,
+          "crestereo": {
+            "n": 225,
+            "median_mm": 813.413143157959,
+            "std_mm": 4.065412562340498,
+            "iqr_mm": 6.655752658843994
+          },
+          "ffs": {
+            "n": 225,
+            "median_mm": 807.8689575195312,
+            "std_mm": 5.244577769190073,
+            "iqr_mm": 8.588135242462158
+          },
+          "ffs_minus_cre_mm": -5.544185638427734
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "label": "red flower",
+          "xy_body_m": [
+            0.5806,
+            -0.3199
+          ],
+          "ffs_minus_cre_mask_median_mm": -1.6365647315979004,
+          "crestereo": {
+            "top_p95_mm": 65.4139977396812,
+            "top_median_mm": 55.290619649965286,
+            "support_rms_mm": 3.827326374828253,
+            "length_mm": 120.18530948742628,
+            "width_mm": 91.31399277104454
+          },
+          "ffs": {
+            "top_p95_mm": 65.94347081178331,
+            "top_median_mm": 53.54242068567944,
+            "support_rms_mm": 2.02813826010681,
+            "length_mm": 124.67581114801258,
+            "width_mm": 94.22283764185605
+          }
+        },
+        {
+          "id": 2,
+          "label": "scissors",
+          "xy_body_m": [
+            0.5135,
+            -0.4011
+          ],
+          "ffs_minus_cre_mask_median_mm": -5.455195903778076,
+          "crestereo": {
+            "top_p95_mm": 16.58932959807971,
+            "top_median_mm": 10.399171526829454,
+            "support_rms_mm": 3.082266914249642,
+            "length_mm": 190.19994877195535,
+            "width_mm": 60.55185645135247
+          },
+          "ffs": {
+            "top_p95_mm": 11.320280209258941,
+            "top_median_mm": 9.487766114292306,
+            "support_rms_mm": 2.023981503453374,
+            "length_mm": 195.13150538332593,
+            "width_mm": 63.5920982344287
+          }
+        },
+        {
+          "id": 3,
+          "label": "red flower",
+          "xy_body_m": [
+            0.7336,
+            -0.2549
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.02777576446533203,
+          "crestereo": {
+            "top_p95_mm": 14.169765064822649,
+            "top_median_mm": 8.217673033315053,
+            "support_rms_mm": 3.0451778595625303,
+            "length_mm": 94.2822923185682,
+            "width_mm": 86.36286946786007
+          },
+          "ffs": {
+            "top_p95_mm": 12.861787693132598,
+            "top_median_mm": 3.779863217971191,
+            "support_rms_mm": 3.492890862927685,
+            "length_mm": 105.72364312030649,
+            "width_mm": 75.64211462352068
+          }
+        },
+        {
+          "id": 4,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4192,
+            -0.4009
+          ],
+          "ffs_minus_cre_mask_median_mm": -5.5694580078125,
+          "crestereo": {
+            "top_p95_mm": 52.09566881783356,
+            "top_median_mm": 44.87873111683571,
+            "support_rms_mm": 0.9408842407392781,
+            "length_mm": 103.49214699029748,
+            "width_mm": 73.13981296100374
+          },
+          "ffs": {
+            "top_p95_mm": 44.836830621020624,
+            "top_median_mm": 40.36582897727325,
+            "support_rms_mm": 0.7067898220980908,
+            "length_mm": 106.16317371599155,
+            "width_mm": 76.69959250706037
+          }
+        },
+        {
+          "id": 5,
+          "label": "red flower",
+          "xy_body_m": [
+            0.4172,
+            -0.3203
+          ],
+          "ffs_minus_cre_mask_median_mm": -0.1462101936340332,
+          "crestereo": {
+            "top_p95_mm": 48.19388429905946,
+            "top_median_mm": 42.59913051313413,
+            "support_rms_mm": 1.6357022168963142,
+            "length_mm": 79.21525803631745,
+            "width_mm": 76.07002411870917
+          },
+          "ffs": {
+            "top_p95_mm": 44.9401424010339,
+            "top_median_mm": 36.687541141802726,
+            "support_rms_mm": 1.6532825581755317,
+            "length_mm": 81.14048874972784,
+            "width_mm": 77.65697384134268
+          }
+        }
+      ],
+      "table": {
+        "crestereo": {
+          "pipeline_fit": null,
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 3.0451778595625303
+        },
+        "ffs": {
+          "pipeline_fit": {
+            "top_z": 0.229,
+            "n_points": 298,
+            "rms_mm": 16.8,
+            "tilt_deg": 0.06,
+            "xy_lo": [
+              0.712,
+              -0.545
+            ],
+            "xy_hi": [
+              1.026,
+              0.521
+            ],
+            "source": ""
+          },
+          "pixel_plane_local_rms_mm": null,
+          "support_ring_rms_mm_median": 2.023981503453374
+        },
+        "ffs_minus_cre_patch_median_mm": -6.775081157684326
+      },
+      "ffs_minus_cre_frame_median_abs_mm": 5.659371614456177
+    }
+  ]
+}

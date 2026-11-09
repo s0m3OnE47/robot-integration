@@ -141,9 +141,10 @@ the SAM2 outline). `metrics.json` and `repeatability.json` are in
 
 ### What these numbers do not settle
 
-* **There is no ground truth for object heights.** FFS reads the remote 4.9 mm lower and
-  the scissors 7.6 mm higher than CREStereo. Measure the remote, the scissors handle,
-  a red cup and the tape with calipers to decide which network is biased.
+* **Object heights against ground truth: see `docs/FFS_VS_CRESTEREO_TEST_REPORT.md`.**
+  * Remote, 11 mm real: both networks are within 7 mm, and neither is consistently closer.
+  * Table, taped at 212.3 mm: CREStereo −0.3 mm, FFS +2.1 mm.
+  * The tape, the scissors handle and a red cup still need caliper values.
 * **The body-frame table at the live pose is at z ≈ 0.250 m, against 0.224 m in the
   recorded run.** Both networks agree on this, so it is geometry or calibration, not
   depth. The live view (a door on the left, a different desk area) suggests the head or
