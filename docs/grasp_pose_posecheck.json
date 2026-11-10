@@ -1,0 +1,80 @@
+{
+ "pytorch|20261105_020554": {
+  "silhouette_iou_vs_sam31_mask": 0.8799775659001683,
+  "centre_height_above_support_mm": -2.147578750889556,
+  "bottom_face_vs_support_mm": -7.647578750889556,
+  "thin_axis_tilt_from_support_normal_deg": 1.9894006116116076,
+  "long_axis_yaw_body_deg": -89.02463788487862,
+  "long_axis_yaw_error_deg": 1.024637884878615,
+  "centre_cam_mm": [
+   -125.80420076847076,
+   165.70082306861877,
+   517.3673629760742
+  ],
+  "centre_body_mm": [
+   271.96153593832673,
+   165.80418431281092,
+   236.29655415904483
+  ]
+ },
+ "pytorch|20261101_075536": {
+  "silhouette_iou_vs_sam31_mask": 0.84232868405094,
+  "centre_height_above_support_mm": 6.356225632595414,
+  "bottom_face_vs_support_mm": 0.856225632595414,
+  "thin_axis_tilt_from_support_normal_deg": 4.263238560877818,
+  "long_axis_yaw_body_deg": 1.847872078562716,
+  "long_axis_yaw_error_deg": 89.84787207856272,
+  "centre_cam_mm": [
+   -98.29546511173248,
+   148.27796816825867,
+   542.5219535827637
+  ],
+  "centre_body_mm": [
+   300.4389143346279,
+   138.29544862968436,
+   225.10065224400398
+  ]
+ },
+ "trt|20261105_020554": {
+  "silhouette_iou_vs_sam31_mask": 0.8813654168998322,
+  "centre_height_above_support_mm": -2.323609031686602,
+  "bottom_face_vs_support_mm": -7.823609031686602,
+  "thin_axis_tilt_from_support_normal_deg": 2.1383889156924623,
+  "long_axis_yaw_body_deg": 90.5938153183219,
+  "long_axis_yaw_error_deg": 1.4061846816780985,
+  "centre_cam_mm": [
+   -125.58087706565857,
+   165.7516211271286,
+   517.5743699073792
+  ],
+  "centre_body_mm": [
+   272.0345854762628,
+   165.5808606022955,
+   236.09631411828536
+  ]
+ },
+ "trt|20261101_075536": {
+  "silhouette_iou_vs_sam31_mask": 0.84232868405094,
+  "centre_height_above_support_mm": 6.312790723443262,
+  "bottom_face_vs_support_mm": 0.8127907234432626,
+  "thin_axis_tilt_from_support_normal_deg": 4.366707693906102,
+  "long_axis_yaw_body_deg": -178.1315053676211,
+  "long_axis_yaw_error_deg": 89.86849463237891,
+  "centre_cam_mm": [
+   -98.23576360940933,
+   148.3791619539261,
+   542.5217151641846
+  ],
+  "centre_body_mm": [
+   300.3547206311359,
+   138.23574712346652,
+   225.04451260623904
+  ]
+ },
+ "trt_minus_pytorch|20261105_020554": {
+  "centre_mm": 0.30871635621457116
+ },
+ "trt_minus_pytorch|20261101_075536": {
+  "centre_mm": 0.11749258904613365
+ }
+}

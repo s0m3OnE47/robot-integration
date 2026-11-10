@@ -68,6 +68,7 @@ class ConveyorFrame:
     detections: List[ConveyorDetection]
     timings_ms: Dict[str, float]
     depth: Optional[np.ndarray] = None
+    pose_cam: Optional[np.ndarray] = None  # FoundationPose object-in-camera, when tracking is on
 
 
 class ConveyorPerception:
@@ -76,7 +77,7 @@ class ConveyorPerception:
     def __init__(self, model: str = DEFAULT_MODEL, classes: Sequence[str] = DEFAULT_CLASSES, *,
                  conf: float = 0.25, imgsz: int = 640, depth_backend: Optional[str] = None,
                  hand_eye: Optional[Path] = None, grasps: bool = False, depth: bool = True,
-                 device: str = "cuda"):
+                 device: str = "cuda", track_object: Optional[str] = None):
         import torch
         from ultralytics import YOLO, YOLOE
 
@@ -99,6 +100,11 @@ class ConveyorPerception:
         self.classes = list(classes)
         self.conf, self.imgsz, self.device = conf, imgsz, device
         self.want_grasps = grasps
+        self.tracker = None
+        if track_object:
+            from pipeline.pose import FoundationPoseTracker
+
+            self.tracker = FoundationPoseTracker(track_object)
         self.depth_model = None
         if depth:
             from pipeline.stereo_depth import make_depth_model
@@ -114,8 +120,9 @@ class ConveyorPerception:
                 self.T_body_cam = None
 
     def close(self) -> None:
-        if self.depth_model is not None and hasattr(self.depth_model, "close"):
-            self.depth_model.close()
+        for m in (self.depth_model, self.tracker):
+            if m is not None and hasattr(m, "close"):
+                m.close()
 
     def segment(self, left_bgr: np.ndarray):
         r = self.yolo.predict(left_bgr, conf=self.conf, imgsz=self.imgsz, retina_masks=True,
@@ -173,10 +180,19 @@ class ConveyorPerception:
             for d in dets:
                 d.grasps = sample_mask(depth, d.mask, K, self.T_body_cam, stride=2)
         g_ms = (time.perf_counter() - tg) * 1e3
+        pose, p_ms = None, 0.0
+        if self.tracker is not None and depth is not None:
+            # FoundationPose: register on the first frame with a detection, then track
+            tp = time.perf_counter()
+            if self.tracker.pose is None and dets:
+                pose = self.tracker.register(left_bgr, depth, dets[0].mask, K)
+            elif self.tracker.pose is not None:
+                pose = self.tracker.track(left_bgr, depth, K)
+            p_ms = (time.perf_counter() - tp) * 1e3
         return ConveyorFrame(time.time(), dets, {"segment": seg_ms, "depth": box.get("ms", 0.0),
-                                                 "mask_depth": md_ms, "grasp": g_ms,
+                                                 "mask_depth": md_ms, "grasp": g_ms, "pose": p_ms,
                                                  "depth_inference": float(getattr(self.depth_model, "last_ms", 0.0) or 0.0),
-                                                 "total": (time.perf_counter() - t0) * 1e3}, depth)
+                                                 "total": (time.perf_counter() - t0) * 1e3}, depth, pose)
 
 
 def annotate(left_bgr: np.ndarray, frame: ConveyorFrame) -> np.ndarray:
@@ -192,7 +208,7 @@ def run_live(a: argparse.Namespace) -> int:
 
     classes = [c.strip() for c in a.classes.split(".") if c.strip()]
     cp = ConveyorPerception(a.model, classes, conf=a.conf, imgsz=a.imgsz, depth_backend=a.depth_backend,
-                            grasps=a.grasps, depth=not a.no_depth)
+                            grasps=a.grasps, depth=not a.no_depth, track_object=a.track_object)
     src = StereoSource(jetson=a.jetson, port=a.port, matrix_port=a.matrix_port)
     src.start()
     out_dir = Path(a.log).parent if a.log else None
@@ -223,6 +239,8 @@ def run_live(a: argparse.Namespace) -> int:
                      "z_mm": round(d.depth.get("depth_eroded_median_mm", float("nan")), 1),
                      "h_mm": round(d.depth.get("height_median_mm", float("nan")), 1),
                      "n_grasps": len(d.grasps)} for d in out.detections]
+            if out.pose_cam is not None:
+                desc.append({"pose_cam_mm": [round(float(v) * 1e3, 1) for v in out.pose_cam[:3, 3]]})
             if w:
                 t = out.timings_ms
                 w.writerow([i, round(time.time() - t_start, 3), fr.timestamp, len(out.detections),
@@ -260,7 +278,9 @@ def main(argv=None) -> int:
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--depth-backend", choices=("ffs", "crestereo"), default=None)
     ap.add_argument("--no-depth", action="store_true", help="segmentation only")
-    ap.add_argument("--grasps", action="store_true", help="also run the antipodal sampler per mask")
+    ap.add_argument("--grasps", action="store_true", help="also run the grasp source per mask")
+    ap.add_argument("--track-object", default=None,
+                    help="FoundationPose 6D tracking of the first detection: remote | box:LxWxH (mm) | mesh path")
     ap.add_argument("--duration", type=float, default=30.0, help="seconds")
     ap.add_argument("--max-frames", type=int, default=0)
     ap.add_argument("--warmup", type=int, default=5, help="frames excluded from the FPS statistics")

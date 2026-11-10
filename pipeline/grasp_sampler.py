@@ -192,8 +192,66 @@ def sample_mask(
     *,
     cfg: Optional[SamplingConfig] = None,
     stride: int = 1,
+    source: Optional[str] = None,
 ) -> List[Candidate]:
-    """Antipodal candidates for one mask, best first."""
+    """Grasp candidates for one mask from the selected source, best first.
+
+    ``source`` (default env ``OPENARM_GRASP_SOURCE``, else ``graspgenx``):
+      * ``graspgenx`` - GraspGen-X (NVlabs, CVPR 2026) on the mask's point cloud, through
+        pipeline/graspgen.py; falls back to ``analytic`` (logged) if its venv is missing;
+      * ``analytic``  - the antipodal sampler below (:func:`sample_mask_analytic`).
+    Both return :class:`Candidate` in the same frame convention, so callers such as
+    ``perceive.perception_from_run`` and ``to_cgn_json`` are unchanged.
+    """
+    from .graspgen import resolve_source
+
+    src = resolve_source(source)
+    if src == "graspgenx":
+        try:
+            return sample_mask_graspgenx(depth, mask, K, T_body_cam)
+        except (FileNotFoundError, RuntimeError) as e:
+            import sys as _sys
+
+            print(f"[grasp_sampler] GraspGen-X unavailable ({e}); FALLING BACK to the analytic sampler",
+                  file=_sys.stderr, flush=True)
+    return sample_mask_analytic(depth, mask, K, T_body_cam, cfg=cfg, stride=stride)
+
+
+def sample_mask_graspgenx(depth: np.ndarray, mask: np.ndarray, K: np.ndarray,
+                          T_body_cam: np.ndarray, *, client: Any = None) -> List[Candidate]:
+    """GraspGen-X grasps for one mask as :class:`Candidate` (TCP origin, +Z approach, +X closing)."""
+    from .graspgen import graspgenx_segment
+
+    p = graspgenx_segment(depth, mask, K, T_body_cam, client=client)
+    if not p:
+        return []
+    T = np.asarray(T_body_cam, dtype=np.float64).reshape(4, 4)
+    out: List[Candidate] = []
+    for Tc, sc, w, br in zip(p["grasps"], p["scores"], p["widths"], p.get("branches", [])):
+        if w is None:
+            continue  # no object points in the jaw slab: the pose is off the object
+        Tc = np.asarray(Tc, dtype=np.float64)
+        Tb = T @ Tc
+        half = 0.5 * w
+        c0 = Tc[:3, 3] + Tc[:3, 0] * half
+        c1 = Tc[:3, 3] - Tc[:3, 0] * half
+        out.append(Candidate(T_cam=Tc, T_base=Tb, width_m=float(w),
+                             score=float(sc), approach=tuple(np.round(Tb[:3, 2], 4)),
+                             closing_axis=tuple(np.round(Tb[:3, 0], 4)), contacts_cam=(c0, c1),
+                             reason=f"graspgenx:{br}"))
+    return out
+
+
+def sample_mask_analytic(
+    depth: np.ndarray,
+    mask: np.ndarray,
+    K: np.ndarray,
+    T_body_cam: np.ndarray,
+    *,
+    cfg: Optional[SamplingConfig] = None,
+    stride: int = 1,
+) -> List[Candidate]:
+    """Analytic antipodal candidates for one mask, best first."""
     cfg = cfg or SamplingConfig()
     body, _, _ = mask_points(depth, mask, K, T_body_cam, stride=stride)
     stats = {"points": int(len(body)), "flat": 0, "slab_empty": 0,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -57,6 +58,7 @@ class GraspPipeline:
         out_root: Optional[Union[str, Path]] = None,
         depth_backend: Optional[str] = None,
         seg_backend: Optional[str] = None,
+        grasp_source: Optional[str] = None,
     ):
         self.cgn_python = Path(cgn_python) if cgn_python else None
         self.cgn_ckpt = cgn_ckpt
@@ -67,6 +69,9 @@ class GraspPipeline:
         # "sam3.1" (default on this branch) or "gdino-sam2"; env OPENARM_SEG_BACKEND
         self.seg_backend = resolve_seg_backend(seg_backend)
         self._det_stage = "sam31" if self.seg_backend == "sam3.1" else "grounding_dino"
+        # grasps written by compute_grasp when Contact-GraspNet is not run:
+        # "graspgenx" (default), "analytic", or "none"; env OPENARM_GRASP_SOURCE
+        self.grasp_source = (grasp_source or os.environ.get("OPENARM_GRASP_SOURCE") or "graspgenx").lower()
 
         self.source = StereoSource(
             jetson=jetson,
@@ -229,6 +234,22 @@ class GraspPipeline:
                 top_k=40,
             )
             print(f"Grasp map: {maps['grasp_map']}")
+        elif self.grasp_source != "none":
+            from .grasp_sampler import load_T_body_cam, sample_mask, to_cgn_json
+
+            T_body_cam = load_T_body_cam()
+            t_g = time.perf_counter()
+            grasps = {"segments": {}}
+            for sid in [int(v) for v in np.unique(segmap) if int(v) > 0]:
+                lab = labels[sid - 1] if sid - 1 < len(labels) else ""
+                cands = sample_mask(depth, segmap == sid, K_rect, T_body_cam, source=self.grasp_source)
+                if cands:
+                    grasps["segments"][str(sid)] = to_cgn_json(cands, seg_id=str(sid), label=lab)["segments"][str(sid)]
+            self._grasp_ms = (time.perf_counter() - t_g) * 1e3
+            with (run_dir / "grasps.json").open("w", encoding="utf-8") as f:
+                json.dump(grasps, f, indent=2)
+            n = sum(len(v["grasps"]) for v in grasps["segments"].values())
+            print(f"grasps: {n} from {self.grasp_source} in {self._grasp_ms:.0f} ms")
 
         meta = {
             "prompt": prompt,
@@ -243,7 +264,8 @@ class GraspPipeline:
             "seg_runtime": getattr(self.segmenter, "runtime", "pytorch"),
             "depth_runtime": getattr(self.depth_model, "runtime", "pytorch"),
             "seg_model": getattr(self.segmenter, "model", "GroundingDINO tiny + SAM 2.1 hiera tiny"),
-            "timing_ms": {"segment": t_seg, "depth": t_depth,
+            "grasp_source": "cgn" if run_cgn else self.grasp_source,
+            "timing_ms": {"segment": t_seg, "depth": t_depth, "grasps": getattr(self, "_grasp_ms", None),
                           "segment_detail": getattr(self.segmenter, "last_ms", {}),
                           "depth_inference": getattr(self.depth_model, "last_ms", None)},
             "stages": {

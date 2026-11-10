@@ -57,6 +57,13 @@ def parse_args():
         help="Open-vocabulary segmenter (default: env OPENARM_SEG_BACKEND, else sam3.1)",
     )
     p.add_argument(
+        "--grasp-source",
+        choices=("graspgenx", "analytic", "none"),
+        default=None,
+        help="Grasps written to grasps.json when Contact-GraspNet is not run "
+        "(default: env OPENARM_GRASP_SOURCE, else graspgenx)",
+    )
+    p.add_argument(
         "--preview",
         action="store_true",
         help="Show left eye; press g to grasp, q to quit (manual test)",
@@ -121,6 +128,7 @@ def main():
         out_root=args.out_root,
         depth_backend=args.depth_backend,
         seg_backend=args.seg_backend,
+        grasp_source=args.grasp_source,
     )
 
     try:

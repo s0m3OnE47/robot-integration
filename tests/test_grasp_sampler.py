@@ -123,7 +123,7 @@ def test_width_and_pose_of_a_known_box():
     mask = object_mask(depth, T, centre, size)
     assert mask.sum() > 200, mask.sum()
 
-    cands = gs.sample_mask(depth, mask, K, T)
+    cands = gs.sample_mask_analytic(depth, mask, K, T)
     assert cands, "no candidates for a plain box"
     best = cands[0]
     dw = abs(best.width_m - 0.042) * 1000.0
@@ -147,7 +147,7 @@ def test_cylinder_width_is_the_diameter():
     size = np.array([0.050, 0.050, 0.05])                # 50 mm diameter
     depth = render_object(T, centre, size, shape="cylinder")
     mask = object_mask(depth, T, centre, size, shape="cylinder")
-    cands = gs.sample_mask(depth, mask, K, T)
+    cands = gs.sample_mask_analytic(depth, mask, K, T)
     assert cands
     best = cands[0]
     dw = abs(best.width_m - 0.050) * 1000.0
@@ -161,7 +161,7 @@ def test_object_wider_than_the_jaws_is_refused():
     size = np.array([0.11, 0.10, 0.04])                  # 100 mm - jaw max is 80
     depth = render_object(T, centre, size)
     mask = object_mask(depth, T, centre, size)
-    cands = gs.sample_mask(depth, mask, K, T)
+    cands = gs.sample_mask_analytic(depth, mask, K, T)
     print(f"    too-wide object -> {len(cands)} candidates")
     assert cands == [], "the sampler must not propose a grasp wider than the jaws"
 
@@ -173,7 +173,7 @@ def test_json_round_trip_through_rank_candidates():
     size = np.array([0.09, 0.042, 0.06])
     depth = render_object(T, centre, size)
     mask = object_mask(depth, T, centre, size)
-    cands = gs.sample_mask(depth, mask, K, T)
+    cands = gs.sample_mask_analytic(depth, mask, K, T)
     doc = gs.to_cgn_json(cands, seg_id="1")
 
     box = autonomy.WorkspaceBox(frame="openarm_body_link0",
@@ -228,7 +228,7 @@ def test_recorded_run_gives_candidates_with_widths():
     params = json.loads((run / "params.json").read_text())
     K_r = calib.get_rectified_K(params)
     T = ob.load_T_body_cam()
-    cands = gs.sample_mask(depth, seg == 1, K_r, T)
+    cands = gs.sample_mask_analytic(depth, seg == 1, K_r, T)
     assert cands, "no candidates on the recorded remote"
     widths = sorted(c.width_m for c in cands)
     print(f"    remote: {len(cands)} candidates, width {widths[0]*1000:.1f}-"

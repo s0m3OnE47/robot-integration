@@ -17,6 +17,10 @@ Steps (each runs in the venv that owns the model; ``--all`` runs them in order):
                 with Meta's real-valued RoPE (use_rope_real=True); the fused bf16
                 addmm+GELU MLP op is replaced by fc2(GELU(fc1(x))) for export only
   sam31-engine  sam3/.venv  TensorRT Python builder, FP16
+  fp-onnx       foundationpose env  FoundationPose refiner/scorer -> ONNX (pipeline/fp_trt.py)
+  fp-engine     foundationpose env  FP16 engines, dynamic batch 1..128
+  graspgen-engine  GraspGen-X Torch-TensorRT denoiser (compiled + cached by the official code)
+  (Contact-GraspNet ops for TF 2.15: scripts/build_cgn_tf215_ops.sh, not TensorRT)
 
 Usage:
   python3 scripts/build_trt_engines.py --all
@@ -322,7 +326,42 @@ def sam31_hf_engine() -> None:
                         "output_note": "1x1024x72x72 float32 features"})
 
 
+FP_PY = Path(os.environ.get("OPENARM_FP_PYTHON", Path.home() / "miniconda3/envs/foundationpose/bin/python"))
+FP_ROOT = Path(os.environ.get("OPENARM_FP_ROOT", Path.home() / "Projects/Work/grasp-candidates/FoundationPose"))
+
+
+def _fp_env() -> dict:
+    E = FP_PY.parents[1]
+    return dict(os.environ, LD_LIBRARY_PATH=f"{E}/targets/x86_64-linux/lib:{E}/lib",
+                PYTHONPATH=f"{FP_ROOT}:{FP_ROOT}/mycpp/build", TMPDIR=os.environ.get("TMPDIR", str(ROOT / "weights" / "trt")))
+
+
+def fp_onnx() -> None:
+    """FoundationPose refiner + scorer -> ONNX (pipeline/fp_trt.py export), foundationpose env."""
+    subprocess.run([str(FP_PY), str(ROOT / "pipeline" / "fp_trt.py"), "export"], env=_fp_env(), check=True)
+
+
+def fp_engine() -> None:
+    """FoundationPose FP16 engines, batch 1..128 (pipeline/fp_trt.py build fp16)."""
+    subprocess.run([str(FP_PY), str(ROOT / "pipeline" / "fp_trt.py"), "build",
+                    os.environ.get("OPENARM_FP_TRT_PRECISION", "fp16")], env=_fp_env(), check=True)
+
+
+def graspgen_engine() -> None:
+    """GraspGen-X: the official Torch-TensorRT path compiles the diffusion denoiser on the
+    worker's first start and caches it in <GraspGenX>/ext/trt_engines (keyed by GPU + TRT);
+    starting the worker once with runtime=trt (re)builds it."""
+    sys.path.insert(0, str(ROOT))
+    from pipeline.graspgen import GraspGenX
+
+    c = GraspGenX(runtime="trt")
+    print("GraspGen-X runtime:", c.runtime)
+    c.close()
+
+
 STEPS = {"ffs-onnx": (FFS_PY, ffs_onnx), "ffs-engine": (FFS_PY, ffs_engine),
+         "fp-onnx": (sys.executable, fp_onnx), "fp-engine": (sys.executable, fp_engine),
+         "graspgen-engine": (ROOT / "Grounded-SAM-2" / ".venv" / "bin" / "python", graspgen_engine),
          "sam31-hf-onnx": (SAM3_PY, sam31_hf_onnx), "sam31-hf-engine": (SAM3_PY, sam31_hf_engine),
          "sam31-onnx": (SAM3_PY, sam31_onnx), "sam31-engine": (SAM3_PY, sam31_engine)}
 

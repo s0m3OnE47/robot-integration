@@ -1,0 +1,50 @@
+{
+ "20261105_020554|cgn": {
+  "mask_long_axis_yaw_deg": 91.5,
+  "n": 100,
+  "jaw_vs_short_axis_median_deg": 52.2,
+  "within_15deg_share": 0.22
+ },
+ "20261105_020554|analytic": {
+  "mask_long_axis_yaw_deg": 91.5,
+  "n": 4,
+  "jaw_vs_short_axis_median_deg": 1.5,
+  "within_15deg_share": 1.0
+ },
+ "20261105_020554|graspgenx_pytorch": {
+  "mask_long_axis_yaw_deg": 91.5,
+  "n": 60,
+  "jaw_vs_short_axis_median_deg": 11.5,
+  "within_15deg_share": 0.567
+ },
+ "20261105_020554|graspgenx_trt": {
+  "mask_long_axis_yaw_deg": 91.5,
+  "n": 60,
+  "jaw_vs_short_axis_median_deg": 14.0,
+  "within_15deg_share": 0.5
+ },
+ "20261101_075536|cgn": {
+  "mask_long_axis_yaw_deg": -176.7,
+  "n": 51,
+  "jaw_vs_short_axis_median_deg": 52.9,
+  "within_15deg_share": 0.059
+ },
+ "20261101_075536|analytic": {
+  "mask_long_axis_yaw_deg": -176.7,
+  "n": 5,
+  "jaw_vs_short_axis_median_deg": 3.3,
+  "within_15deg_share": 1.0
+ },
+ "20261101_075536|graspgenx_pytorch": {
+  "mask_long_axis_yaw_deg": -176.7,
+  "n": 60,
+  "jaw_vs_short_axis_median_deg": 11.8,
+  "within_15deg_share": 0.6
+ },
+ "20261101_075536|graspgenx_trt": {
+  "mask_long_axis_yaw_deg": -176.7,
+  "n": 60,
+  "jaw_vs_short_axis_median_deg": 9.0,
+  "within_15deg_share": 0.683
+ }
+}
