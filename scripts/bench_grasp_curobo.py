@@ -1095,13 +1095,15 @@ SYMMETRIC = os.environ.get("BENCH12_SYMMETRIC", "1") == "1"
 # BENCH12_BF=1 (§12.11): branch-first cuRobo (normal branch first, folded only as a labelled fallback),
 # the jaw-width guard after the guard chain, and the reach-aware sampler as a fifth source
 BF = os.environ.get("BENCH12_BF", "") == "1"
+# BENCH12_NOFOLD=1: normal branch only (operator decision 2026-11-12 with the approved WorkspaceBox)
+NOFOLD = os.environ.get("BENCH12_NOFOLD", "") == "1"
 KNOWN = os.environ.get("BENCH12_KNOWN", "") == "1"
 KNOWN_HEIGHTS = {"remote control": 0.011}  # pipeline/pose.py OBJECT_DIMS_MM remote (11 mm): not calipered
 TABLE_SIGMA = 0.00145  # median plane-fit rms of the geometry step (1.4-1.5 mm)
 # the pipeline executes with the LEFT arm (run_instruction --arm left, auto_session); BENCH12_ARM=auto
 # picks per object by centroid y (left if y >= 0), as a comparison
 ARM_MODE = os.environ.get("BENCH12_ARM", "left")
-VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym") + ("_bf" if BF else "")
+VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym") + ("_bf" if BF else "") + ("_nofold" if NOFOLD else "")
 
 
 def arm_for(y: float) -> str:
@@ -1210,7 +1212,7 @@ def step_reach12() -> None:
     if BF:
         from pipeline.curobo_reach import BranchFirstReach
 
-        RR = {a: BranchFirstReach(a) for a in arms}
+        RR = {a: BranchFirstReach(a, allow_folded=not NOFOLD) for a in arms}
     else:
         RR = {a: CuroboReach(a, variant=VARIANT) for a in arms}
     startup = time.time() - t0

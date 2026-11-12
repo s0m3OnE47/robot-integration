@@ -127,3 +127,17 @@ def test_reach_aware_leaves_compact_objects_to_other_sources():
     cands, info = sample_reachable_long(depth, mask, K, T, FakeReach(lambda t: True), gm=None,
                                         table_top_z=TOP, floor_z=0.251)
     assert cands == [] and "not elongated" in info["skipped"]
+
+
+def test_branch_first_without_folded_never_falls_back():
+    from pipeline.curobo_reach import BranchFirstReach
+
+    bf = BranchFirstReach.__new__(BranchFirstReach)
+    bf.arm, bf.allow_folded, bf.free = "left", False, None
+    bf.normal = FakeReach(lambda t: t[0, 3] < 0.30)
+    T = np.stack([np.eye(4), np.eye(4)])
+    T[0, 0, 3], T[1, 0, 3] = 0.25, 0.35
+    r = bf.reach(T, gm=None)
+    assert list(r.feasible) == [True, False] and r.branch == ["normal", ""]
+    with pytest.raises(ValueError):
+        bf.solver_for("free")

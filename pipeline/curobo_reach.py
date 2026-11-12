@@ -441,28 +441,35 @@ class BranchFirstReach:
     plan cannot end on the folded branch. Costs one extra solver (~1.2 GB VRAM).
     """
 
-    def __init__(self, arm: str = "left", **kw: Any):
+    def __init__(self, arm: str = "left", *, allow_folded: bool = True, **kw: Any):
+        """``allow_folded=False``: normal branch only (no free solver is loaded; nothing falls back)."""
         self.arm = arm
+        self.allow_folded = allow_folded
         self.normal = CuroboReach(arm, variant="branch", **kw)
-        try:
-            self.free = CuroboReach(arm, variant="free", **kw)
-        except Exception:
-            self.normal.close()
-            raise
+        self.free = None
+        if allow_folded:
+            try:
+                self.free = CuroboReach(arm, variant="free", **kw)
+            except Exception:
+                self.normal.close()
+                raise
         self.joint_names = self.normal.joint_names
 
     def set_world(self, **kw: Any) -> Dict[str, int]:
-        self.free.set_world(**kw)
+        if self.free is not None:
+            self.free.set_world(**kw)
         return self.normal.set_world(**kw)
 
     def solver_for(self, name: str) -> CuroboReach:
+        if name != "branch" and self.free is None:
+            raise ValueError("folded-branch solver not loaded (allow_folded=False)")
         return self.normal if name == "branch" else self.free
 
     def fk(self, q: np.ndarray) -> np.ndarray:
         return self.normal.fk(q)
 
     def collide(self, q: np.ndarray):
-        return self.free.collide(q)
+        return (self.free or self.normal).collide(q)
 
     def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, symmetric: bool = True, **kw: Any) -> ReachResult:
         from .droop import is_normal_branch
@@ -475,7 +482,7 @@ class BranchFirstReach:
                           rb.settled_collision_free.copy(), list(rb.reason), {"branch": rb.timing_ms},
                           None if rb.flipped is None else rb.flipped.copy(),
                           ["branch" if f else "" for f in rb.feasible], ["" for _ in range(n)])
-        todo = [i for i in range(n) if not rb.feasible[i]]
+        todo = [i for i in range(n) if not rb.feasible[i]] if self.free is not None else []
         if todo:
             rf = self.free.reach(T[todo], gm, symmetric=symmetric, normal_branch=False, **kw)
             res.timing_ms["free"] = rf.timing_ms
@@ -501,7 +508,7 @@ class BranchFirstReach:
 
     @property
     def peak_mib(self) -> float:
-        return float(max(self.normal.peak_mib, self.free.peak_mib))
+        return float(max(self.normal.peak_mib, self.free.peak_mib if self.free is not None else 0.0))
 
     def close(self) -> None:
         for r in (self.normal, getattr(self, "free", None)):

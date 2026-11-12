@@ -963,3 +963,22 @@ BENCH12_BF=1 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --ste
 BENCH12_BF=1 BENCH12_KNOWN=1 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step reach12
 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step analyse12
 ```
+
+### 12.12 Approved WorkspaceBox, normal branch only (2026-11-12)
+
+The operator approved the §12.2 left-arm box. `pipeline/autonomy.py:115-118` (`WorkspaceBox` defaults) now read
+x 0.16–0.33, y −0.06–0.36 (were 0.15–0.34, ±0.20). That file holds the user's uncommitted work, so the edit is **left
+uncommitted** with it, as is the matching corner in `tests/test_autonomy.py:212` (0.15, −0.20 → 0.16, −0.06).
+`config/static_scene.yaml` is unchanged; the remote keeps the 8 mm rule (no 11 mm floor) until the caliper value.
+Normal branch only: `BranchFirstReach(allow_folded=False)` (`BENCH12_NOFOLD=1`) loads no free solver and never falls back.
+
+Rerun (`BENCH12_BF=1 BENCH12_NOFOLD=1`, same 4 captures, `rows_reach12_brushremote_bf_nofold.json`), against §12.11:
+
+| | §12.11 (old box, folded fallback allowed) | new box, normal branch only |
+|---|---|---|
+| brush / reach-aware: default-box survivors / collision-free | 27 / 27 (26 normal, 1 folded) | 27 / **25** (all normal) |
+| brush / executed grasp | (0.276, 0.023, 0.253), 12 mm handle, planned 4/4 | **same grasp, inside the new box, planned 4/4** (250–271 ms), goal set 4/4 |
+| brush / GraspGen-X default-box survivors | 56 | 40 (the y ≤ −0.06 head grasps now fall outside; none was reachable) |
+| remote / any source | none (too thin) | none (too thin), CGN default-box survivors 15 → 8, none reachable |
+| hybrid per frame (median) | 4547 ms | 3952 ms |
+| VRAM, cuRobo + GraspGen-X TRT (card total) | 6.5 GB | **4.5 GB** (no free solver) |
