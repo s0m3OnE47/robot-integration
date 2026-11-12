@@ -852,8 +852,12 @@ class RealBackend(SkillBackend):
         box: Optional[Any] = None,
         T_place: Optional[Any] = None,
         support_z: Optional[Any] = None,
+        plan_only: bool = False,
     ) -> None:
         self.executor = executor
+        # dry run: grasp() chooses and plans the pick (cuRobo + guards with a CuroboPickExecutor),
+        # records it and stops the plan there; nothing is sent to the arm
+        self.plan_only = bool(plan_only)
         # callable -> table top z (m); needed to know how far above its bottom an
         # object was gripped, which sets the release height for place_on
         self.support_z = support_z
@@ -970,8 +974,21 @@ class RealBackend(SkillBackend):
                                f"{object!r} is not in the world state",
                                evidence={"known": sorted(self.world.objects)},
                                object_id=object)
-        self._unfold_if_hanging()
         extra = {} if self.box is None else {"box": self.box}
+        if self.plan_only:
+            loop = autonomy.AutonomyLoop(perceive=self.perceive, execute=self.executor, hand_eye=self.hand_eye,
+                                         place=False, velocity_scale=self.velocity_scale,
+                                         acceleration_scale=self.acceleration_scale, log=self.log, **extra)
+            cand, plan, how = loop.plan_only(self._prompt_for(object))
+            evidence = {"object": object, "planner": getattr(self.executor, "planner_name", "moveit"),
+                        "selection": how}
+            if cand is not None:
+                evidence["grasp_tcp_xyz"] = [round(float(v), 4) for v in plan.grasp[:3, 3]]
+                evidence["width_mm"] = None if cand.width_m is None else round(float(cand.width_m) * 1e3, 1)
+            raise StagedStop(cand is not None,
+                             (f"dry run: grasp of {object} planned, nothing executed" if cand is not None
+                              else f"dry run: no plannable grasp for {object}: {how.get('reason')}"), evidence)
+        self._unfold_if_hanging()
         loop = autonomy.AutonomyLoop(
             perceive=self.perceive,
             execute=self.executor,

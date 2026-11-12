@@ -1,0 +1,373 @@
+{
+ "dry_run": true,
+ "planned": true,
+ "reason": "dry run: grasp of remote_control_2 planned, nothing executed",
+ "evidence": {
+  "object": "remote_control_2",
+  "planner": "curobo",
+  "selection": {
+   "planner": "curobo",
+   "tried": [
+    {
+     "key": "seg2#4",
+     "source": "perception",
+     "tcp_xyz": [
+      0.2845,
+      0.1235,
+      0.2515
+     ],
+     "width_mm": 39.6,
+     "branch": "normal",
+     "plan_ms": 276.5,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 53.6
+      },
+      "grasp": {
+       "ok": false,
+       "reason": "curobo_grasp: hand_tcp(0.0, 0.04, 0.005) comes +3.6 mm from static_table near waypoint 11 (need >= 4 mm, droop included)"
+      },
+      "lift": {}
+     },
+     "refused": "grasp refused by the guard: curobo_grasp: hand_tcp(0.0, 0.04, 0.005) comes +3.6 mm from static_table near waypoint 11 (need >= 4 mm, droop included)"
+    },
+    {
+     "key": "seg2#5",
+     "source": "perception",
+     "tcp_xyz": [
+      0.2845,
+      0.1235,
+      0.2515
+     ],
+     "width_mm": 39.6,
+     "branch": "normal",
+     "plan_ms": 261.6,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 58.2
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      }
+     }
+    }
+   ],
+   "chosen": {
+    "key": "seg2#5",
+    "source": "perception",
+    "tcp_xyz": [
+     0.2845,
+     0.1235,
+     0.2515
+    ],
+    "width_mm": 39.6,
+    "branch": "normal",
+    "plan_ms": 261.6,
+    "plan_status": "Planning to lift pose succeeded.",
+    "guard": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 58.2
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 5.4
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 5.4
+     }
+    }
+   },
+   "q_cmd": [
+    0.4276,
+    0.0275,
+    0.1221,
+    1.0524,
+    -0.0541,
+    0.1121,
+    1.3298
+   ],
+   "q_start": [
+    0.0378,
+    -0.8342,
+    1.0169,
+    0.9141,
+    -1.2116,
+    0.0369,
+    1.1234
+   ],
+   "select_ms": 49759.8
+  },
+  "grasp_tcp_xyz": [
+   0.2845,
+   0.1235,
+   0.2515
+  ],
+  "width_mm": 39.6
+ },
+ "planner": "curobo",
+ "guard_reports": [
+  {
+   "name": "curobo_approach",
+   "ok": true,
+   "min_clearance_mm": 53.6,
+   "required_mm": 36.4,
+   "worst_point": "hand_tcp(0.0, 0.04, 0.005)",
+   "worst_box": "static_table",
+   "worst_index": 7,
+   "samples": 69,
+   "reason": ""
+  },
+  {
+   "name": "curobo_grasp",
+   "ok": false,
+   "min_clearance_mm": 3.6,
+   "required_mm": 4.0,
+   "worst_point": "hand_tcp(0.0, 0.04, 0.005)",
+   "worst_box": "static_table",
+   "worst_index": 11,
+   "samples": 49,
+   "reason": "curobo_grasp: hand_tcp(0.0, 0.04, 0.005) comes +3.6 mm from static_table near waypoint 11 (need >= 4 mm, droop included)"
+  },
+  {
+   "name": "curobo_approach",
+   "ok": true,
+   "min_clearance_mm": 58.2,
+   "required_mm": 36.7,
+   "worst_point": "hand_tcp(0.0, 0.04, 0.005)",
+   "worst_box": "static_table",
+   "worst_index": 7,
+   "samples": 79,
+   "reason": ""
+  },
+  {
+   "name": "curobo_grasp",
+   "ok": true,
+   "min_clearance_mm": 5.4,
+   "required_mm": 4.0,
+   "worst_point": "hand_tcp(0.0, 0.04, 0.005)",
+   "worst_box": "static_table",
+   "worst_index": 10,
+   "samples": 47,
+   "reason": ""
+  },
+  {
+   "name": "curobo_lift",
+   "ok": true,
+   "min_clearance_mm": 5.4,
+   "required_mm": 4.0,
+   "worst_point": "hand_tcp(0.0, 0.04, 0.005)",
+   "worst_box": "static_table",
+   "worst_index": 0,
+   "samples": 39,
+   "reason": ""
+  }
+ ],
+ "legs": {
+  "approach": {
+   "points": 14,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 58.2
+   },
+   "q_first": [
+    0.0378,
+    -0.8342,
+    1.0169,
+    0.9141,
+    -1.2116,
+    0.0369,
+    1.1234
+   ],
+   "q_last": [
+    0.0521,
+    -0.5554,
+    1.0733,
+    1.4498,
+    -1.0103,
+    0.7372,
+    1.3396
+   ]
+  },
+  "grasp": {
+   "points": 12,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 5.4
+   },
+   "q_first": [
+    0.0521,
+    -0.5554,
+    1.0733,
+    1.4498,
+    -1.0103,
+    0.7372,
+    1.3396
+   ],
+   "q_last": [
+    0.157,
+    -0.3761,
+    1.057,
+    1.0524,
+    -1.0225,
+    0.5369,
+    1.0657
+   ]
+  },
+  "lift": {
+   "points": 11,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 5.4
+   },
+   "q_first": [
+    0.157,
+    -0.3761,
+    1.057,
+    1.0524,
+    -1.0225,
+    0.5369,
+    1.0657
+   ],
+   "q_last": [
+    0.0392,
+    -0.5026,
+    1.033,
+    1.3645,
+    -0.9711,
+    0.685,
+    1.363
+   ]
+  }
+ },
+ "vram": [
+  {
+   "stage": "perception models closed, before cuRobo",
+   "card_mib": 1014.0
+  },
+  {
+   "stage": "cuRobo loaded",
+   "card_mib": 2192.0
+  }
+ ],
+ "history": [
+  {
+   "select": {
+    "planner": "curobo",
+    "tried": [
+     {
+      "key": "seg2#4",
+      "source": "perception",
+      "tcp_xyz": [
+       0.2845,
+       0.1235,
+       0.2515
+      ],
+      "width_mm": 39.6,
+      "branch": "normal",
+      "plan_ms": 276.5,
+      "plan_status": "Planning to lift pose succeeded.",
+      "guard": {
+       "approach": {
+        "ok": true,
+        "min_clearance_mm": 53.6
+       },
+       "grasp": {
+        "ok": false,
+        "reason": "curobo_grasp: hand_tcp(0.0, 0.04, 0.005) comes +3.6 mm from static_table near waypoint 11 (need >= 4 mm, droop included)"
+       },
+       "lift": {}
+      },
+      "refused": "grasp refused by the guard: curobo_grasp: hand_tcp(0.0, 0.04, 0.005) comes +3.6 mm from static_table near waypoint 11 (need >= 4 mm, droop included)"
+     },
+     {
+      "key": "seg2#5",
+      "source": "perception",
+      "tcp_xyz": [
+       0.2845,
+       0.1235,
+       0.2515
+      ],
+      "width_mm": 39.6,
+      "branch": "normal",
+      "plan_ms": 261.6,
+      "plan_status": "Planning to lift pose succeeded.",
+      "guard": {
+       "approach": {
+        "ok": true,
+        "min_clearance_mm": 58.2
+       },
+       "grasp": {
+        "ok": true,
+        "min_clearance_mm": 5.4
+       },
+       "lift": {
+        "ok": true,
+        "min_clearance_mm": 5.4
+       }
+      }
+     }
+    ],
+    "chosen": {
+     "key": "seg2#5",
+     "source": "perception",
+     "tcp_xyz": [
+      0.2845,
+      0.1235,
+      0.2515
+     ],
+     "width_mm": 39.6,
+     "branch": "normal",
+     "plan_ms": 261.6,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 58.2
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      }
+     }
+    },
+    "q_cmd": [
+     0.4276,
+     0.0275,
+     0.1221,
+     1.0524,
+     -0.0541,
+     0.1121,
+     1.3298
+    ],
+    "q_start": [
+     0.0378,
+     -0.8342,
+     1.0169,
+     0.9141,
+     -1.2116,
+     0.0369,
+     1.1234
+    ],
+    "select_ms": 49759.8
+   }
+  }
+ ]
+}

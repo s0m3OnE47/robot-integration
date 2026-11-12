@@ -1,0 +1,15 @@
+dry run on capture outputs/grasp_runs/20261112_130235
+instruction: 'pick up the remote'
+pick planner: moveit (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'package. box. parcel. shipping label.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    seg 2 (remote control): 1718 px -> 33 candidates
+    19 candidate(s) kept, 36 rejected -> outputs/grasp_runs/20261112_130235
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 33 candidates
+    12 candidate(s) kept, 21 rejected -> outputs/grasp_runs/20261112_130235
+  grasp: sampled pose not holdable, using top-down -6 deg (joint margin 0.173 rad)
+
+PLANNED (dry run, nothing executed): dry run: grasp of remote_control_2 planned, nothing executed
+run record: /home/aniket/Projects/Work/robot-integration/outputs/instruction_runs/20261112_153930

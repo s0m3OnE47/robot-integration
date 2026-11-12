@@ -1,0 +1,54 @@
+{
+ "dry_run": true,
+ "planned": true,
+ "reason": "dry run: grasp of remote_control_2 planned, nothing executed",
+ "evidence": {
+  "object": "remote_control_2",
+  "planner": "moveit",
+  "selection": {
+   "planner": "legacy (droop IK per pose; MoveIt plans at execution)",
+   "tried": [
+    {
+     "variant": "sampled",
+     "margin_rad": 0.09
+    },
+    {
+     "variant": "top-down +0 deg",
+     "margin_rad": 0.09
+    },
+    {
+     "variant": "top-down flipped +0 deg",
+     "margin_rad": null,
+     "refused_at": "grasp"
+    },
+    {
+     "variant": "top-down +6 deg",
+     "margin_rad": 0.05
+    },
+    {
+     "variant": "top-down flipped +6 deg",
+     "margin_rad": null,
+     "refused_at": "pregrasp"
+    },
+    {
+     "variant": "top-down -6 deg",
+     "margin_rad": 0.173
+    }
+   ],
+   "variant": "top-down -6 deg",
+   "margin_rad": 0.173,
+   "closing_offset_deg": -6.0
+  },
+  "grasp_tcp_xyz": [
+   0.2845,
+   0.1235,
+   0.2515
+  ],
+  "width_mm": 39.6
+ },
+ "planner": "moveit",
+ "guard_reports": [],
+ "legs": {},
+ "vram": [],
+ "history": []
+}

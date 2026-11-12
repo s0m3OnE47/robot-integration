@@ -21,6 +21,7 @@ detector wants ``"package."``. :func:`detector_prompt` converts.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -38,6 +39,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GSM_PY = ROOT / "Grounded-SAM-2" / ".venv" / "bin" / "python"
 DEFAULT_SCAN_PROMPT = "package. box. parcel. shipping label."
 LABEL_WORDS = ("label", "sticker")
+TABLE_SIGMA_M = 0.00145  # FFS table-plane fit rms (report §12.3): noise floor of the height rule
 
 
 def detector_prompt(name: str, default: str = DEFAULT_SCAN_PROMPT) -> str:
@@ -86,9 +88,12 @@ def perception_from_run(
     table_top_z: Optional[float] = None,
     min_object_height_m: float = 0.008,
     scene: Any = None,
+    height_rule: Optional[str] = None,
 ) -> Perception:
     """Recorded/just-captured run directory -> :class:`autonomy.Perception`."""
     run_dir = Path(run_dir)
+    # "table" (default): object_height above the measured table; "median": segment_geometry's median
+    height_rule = (height_rule or os.environ.get("OPENARM_HEIGHT_RULE") or "table").lower()
     depth = np.load(run_dir / "depth.npy").astype(np.float64)
     params = json.loads((run_dir / "params.json").read_text())
     K = calib_mod.get_rectified_K(params)
@@ -98,6 +103,13 @@ def perception_from_run(
     notes: List[str] = []
     sizes: Dict[str, int] = {}
     seg_info = segment_geometry(depth, seg, K, T_base_cam, labels)
+    if table_top_z is not None and height_rule == "table":
+        # thin-object rule input: height above the measured table from the eroded mask core, with
+        # measured-object floors (object_height.KNOWN_OBJECT_HEIGHTS_M, e.g. the calipered remote);
+        # segment_geometry's median reads thin objects 1-2 mm tall (report §12.3)
+        from .object_height import seg_info_heights
+
+        seg_info = seg_info_heights(seg_info, depth, seg, K, T_base_cam, table_top_z, table_sigma_m=TABLE_SIGMA_M)
     for sid in [int(v) for v in np.unique(seg) if int(v) > 0]:
         lab = labels.get(str(sid), "")
         if any(w in lab.lower() for w in LABEL_WORDS):
@@ -115,6 +127,12 @@ def perception_from_run(
     else:
         kept, rejected = raise_thin_grasps(grasps, T_base_cam, box, seg_info, table_top_z,
                                            min_object_height_m=min_object_height_m, scene=scene)
+    # the jaws open 84 mm: refuse a grasp that needs more (or whose opening is unknown) (report §12.11)
+    from .grasp_guards import jaw_width_guard
+
+    kept, jaw_rej = jaw_width_guard(kept, depth=depth, K=K, T_body_cam=T_base_cam,
+                                    masks={str(int(v)): seg == int(v) for v in np.unique(seg) if int(v) > 0})
+    rejected = list(rejected) + jaw_rej
     centroid = None
     target_seg = kept[0].seg_id if kept else (max(sizes, key=sizes.get) if sizes else None)
     if target_seg is not None:
@@ -296,7 +314,10 @@ class StereoPerceiver:
         self.last_run = run_dir
         self.last_labels = segment_labels(run_dir)
         sc = None if self.scene is None else (self.scene.get() if hasattr(self.scene, "get") else self.scene)
-        p = perception_from_run(run_dir, self.T_base_cam, box=self.box,
+        # one named object (e.g. "brush."): keep only its segments, so a capture that also shows
+        # other objects (or a recorded one, whatever the prompt) yields candidates for this object only
+        only = dp.rstrip(".").strip() if prompt and dp.count(".") == 1 else None
+        p = perception_from_run(run_dir, self.T_base_cam, box=self.box, only_label=only,
                                 table_top_z=None if sc is None else sc.table_top_z, scene=sc)
         for n in p.notes:
             self.log(f"    {n}")

@@ -218,6 +218,7 @@ PUT_ON = re.compile(r"(?:put|place|keep|move|stack|set)\s+(?:the\s+)?(.+?)\s+(?:
                     r"(?:the\s+)?(.+?)\s*\.?$", re.I)
 INTO_BIN = re.compile(r"(?:pick up|take|put|move)\s+(?:the\s+)?(.+?)\s+(?:and put it\s+)?(?:in|into)\s+"
                       r"(?:the\s+)?reject bin", re.I)
+PICK_UP = re.compile(r"(?:pick up|pick|grab|grasp|lift)\s+(?:up\s+)?(?:the\s+)?(.+?)\s*\.?$", re.I)
 
 
 def match_object(phrase: str, ids: list) -> "str | None":
@@ -258,6 +259,16 @@ def fallback_plans(instruction: str, graspable: list, all_ids: list) -> dict:
                 {"skill": "place", "args": {"target": "reject_bin"}},
                 {"skill": "home", "args": {}},
             ], "reason": f"built-in plan: {obj} to reject_bin"}]
+        return plans
+    m = PICK_UP.search(instruction)
+    if m:
+        obj = match_object(m.group(1), graspable) or match_object(m.group(1), all_ids)
+        if obj:
+            plans[instruction] = [{"plan": [
+                {"skill": "scan", "args": {}},
+                {"skill": "grasp", "args": {"object": obj}},
+                {"skill": "lift", "args": {"dz": 0.06}},
+            ], "reason": f"built-in plan: pick up {obj} (it stays held: the validator refuses home while holding)"}]
     return plans
 
 
@@ -295,10 +306,85 @@ def finish_staged(s: Session, stage: str, rc: int, report: Path, out: Path) -> i
 # ------------------------------------------------------------------ main
 
 
+def _free_perception_gpu(s: "Session") -> None:
+    """VRAM in sequence: this process's GraspGen-X worker goes before run_instruction loads cuRobo."""
+    try:
+        from pipeline import graspgen
+
+        graspgen.close_client()
+        s.log("  perception GPU workers closed (cuRobo loads next, in run_instruction)")
+    except Exception as exc:  # noqa: BLE001
+        s.log(f"  warning: could not close the GraspGen-X worker: {exc}")
+
+
+def dry_run_plan(s: "Session", args, out: Path, run_dir: Path, world_path: Path, fb: Path) -> int:
+    """Plan the pick the way phase B would (perception, grasp choice, cuRobo MotionGen, guards), send nothing."""
+    cmd = [sys.executable, "scripts/run_instruction.py", args.instruction, "--dry-run-plan", "--capture", str(run_dir),
+           "--world", str(world_path), "--prompt", args.prompt]
+    if fb is not None and fb.exists() and args.instruction in json.loads(fb.read_text()):
+        cmd += ["--proposals", str(fb)]
+    if args.planner:
+        cmd += ["--planner", args.planner]
+    s.log("\n[A6] dry run of the pick: grasp choice + motion plan + guards, nothing sent")
+    rc = s.run(cmd, timeout=1200)
+    s.note(f"dry-run plan for {args.instruction!r}: {'PLANNED' if rc == 0 else 'not planned'} (exit {rc}); "
+           "nothing was sent to the arm")
+    return rc
+
+
+def dry_run_from_capture(s: "Session", args, out: Path) -> int:
+    """--dry-run --capture RUN: phases A4-A6 on a recorded capture, without robot, camera or scene writes."""
+    from pipeline.autonomy import WorkspaceBox
+    from pipeline.obstacles import load_T_body_cam
+    from pipeline.perceive import StereoPerceiver, perception_from_run, segment_labels
+    from pipeline.table_guard import StaticScene, workspace_zmin
+
+    run_dir = Path(args.capture)
+    s.note(f"dry run on recorded capture {run_dir}: A1-A3 skipped (no preflight, stream or table write)")
+    scene = StaticScene.load(SCENE_YAML)
+    s.note(f"table: configured top {scene.table_top_z:.4f} m (config/static_scene.yaml, read only)")
+    s.log("\n[A4] objects and grasp candidates")
+    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
+    perc = perception_from_run(run_dir, load_T_body_cam(None), box=box, table_top_z=scene.table_top_z, scene=scene)
+    _free_perception_gpu(s)
+    sp = StereoPerceiver(load_T_body_cam(None), capture_fn=lambda p: run_dir)
+    sp.last_labels = segment_labels(run_dir)
+    graspable = sorted({sp.labeller(c.seg_id, None) for c in perc.candidates})
+    all_ids = [sp.labeller(k, None) for k in perc.segments]
+    for k, v in perc.segments.items():
+        h = (v.get("height_estimate") or {}).get("height_m")
+        s.note(f"seen: {sp.labeller(k, None)} at {[round(float(x), 3) for x in v['xyz']]} m, top z {v.get('top_z')} m"
+               + (f" (height {h * 1e3:.1f} mm above the table)" if h is not None else ""))
+    world = json.loads((ROOT / "config" / "world_conveyor.json").read_text())
+    world["objects"] = {sp.labeller(k, None): {"label": sp.labeller(k, None), "xyz": v["xyz"], "top_z": v.get("top_z"),
+                                               "graspable": True if sp.labeller(k, None) in graspable else None}
+                        for k, v in perc.segments.items()}
+    world["scan_age_s"] = None
+    world_path = out / "world.json"
+    world_path.write_text(json.dumps(world, indent=1))
+    s.log("\n[A5] planning (built-in plans)")
+    fb = out / "fallback_plans.json"
+    fbp = fallback_plans(args.instruction, all_ids, all_ids)
+    fb.write_text(json.dumps(fbp, indent=1))
+    if args.instruction not in fbp:
+        s.note(f"STOP: no built-in plan for {args.instruction!r}")
+        s.write_summary("stopped: planning")
+        return 6
+    rc = dry_run_plan(s, args, out, run_dir, world_path, fb)
+    s.write_summary("dry run complete" if rc == 0 else "dry run: not planned")
+    s.log(f"\nsummary: {out / 'summary.md'}")
+    return 0 if rc == 0 else 5
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--instruction", default=DEFAULT_PICK)
     ap.add_argument("--dry-run", action="store_true", help="phase A only, no motion")
+    ap.add_argument("--capture", type=Path, default=None,
+                    help="with --dry-run: use this recorded run instead of the robot and camera (skips A1-A3: "
+                         "no preflight, no stream, no table write); the table is the configured one")
+    ap.add_argument("--planner", choices=["curobo", "moveit"], default=None,
+                    help="pick planner for run_instruction (default: env OPENARM_PICK_PLANNER, else curobo)")
     ap.add_argument("--stop-at", choices=["pregrasp"], default=None,
                     help="first run: unfold, home and pregrasp, log the measured sag, then send nothing further")
     ap.add_argument("--allow-side-swing", action="store_true",
@@ -314,6 +400,8 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.stop_at and args.allow_side_swing:
         ap.error("--stop-at is the first run: back route only, it cannot be combined with --allow-side-swing")
+    if args.capture is not None and not args.dry_run:
+        ap.error("--capture is for --dry-run only: a recorded capture cannot drive motion")
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = OUT_ROOT / ts
@@ -321,6 +409,9 @@ def main(argv=None) -> int:
     s = Session(out)
     py = sys.executable
     s.log(f"=== OpenArm autonomous session {ts} (left arm) ===")
+
+    if args.capture is not None:
+        return dry_run_from_capture(s, args, out)
 
     # ---- A1 preflight (the static table is (re)published below, so skip the scene check here)
     s.log("\n[A1] preflight")
@@ -413,6 +504,7 @@ def main(argv=None) -> int:
     box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
     perc = perception_from_run(run_dir, load_T_body_cam(None), box=box,
                                table_top_z=scene.table_top_z, scene=scene)
+    _free_perception_gpu(s)
     for n in perc.notes:
         s.log("  " + n)
     if not perc.candidates:
@@ -516,6 +608,7 @@ def main(argv=None) -> int:
             s.note(f"plan for {ins!r}: LLM plan validated")
 
     if args.dry_run:
+        dry_run_plan(s, args, out, run_dir, world_path, fb)
         s.note("dry run: no motion")
         s.write_summary("dry run complete")
         s.log(f"\nsummary: {out / 'summary.md'}")

@@ -171,7 +171,7 @@ class Runner:
             out[i, :3, 3] = pos[i]
         return out
 
-    def plan_grasp(self, q0: np.ndarray, G: np.ndarray, approach: float, lift: float):
+    def plan_grasp(self, q0: np.ndarray, G: np.ndarray, approach: float, lift: float, max_points: int = 200):
         from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
         from curobo.types import GoalToolPose, JointState
 
@@ -208,11 +208,28 @@ class Runner:
                "grasp_success": flag(r.grasp_success), "lift_success": flag(r.lift_success),
                "goalset_index": None if r.goalset_index is None else int(r.goalset_index.reshape(-1)[0].item()),
                "ms": ms, "status": str(r.status), "n_waypoints": 0, "q_end": None}
-        tr = r.grasp_interpolated_trajectory if out["grasp_success"] else r.approach_interpolated_trajectory
-        if tr is not None:
+        # every planned phase as a joint path (the interpolation buffer is padded past the last
+        # step: trimmed with *_interpolated_last_tstep), at most ``max_points`` per phase, end kept
+        out["traj"], out["dt"] = {}, 0.05
+        n_total, q_end = 0, None
+        for phase in ("approach", "grasp", "lift"):
+            tr = getattr(r, f"{phase}_interpolated_trajectory", None)
+            if tr is None or not out.get(f"{phase}_success"):
+                continue
             p = tr.position.detach().reshape(-1, self.dof).cpu().numpy()
-            out["n_waypoints"] = int(len(p))
-            out["q_end"] = [float(v) for v in p[-1]]
+            last = getattr(r, f"{phase}_interpolated_last_tstep", None)
+            if last is not None:
+                p = p[: int(last.reshape(-1)[0].item()) + 1]
+            n_total += len(p)
+            q_end = p[-1]
+            step = max(1, int(np.ceil(len(p) / max_points)))
+            keep = list(range(0, len(p), step))
+            if keep[-1] != len(p) - 1:
+                keep.append(len(p) - 1)
+            out["traj"][phase] = {"q": [[round(float(v), 6) for v in p[k]] for k in keep],
+                                  "dt": 0.05 * step, "n_full": int(len(p))}
+        out["n_waypoints"] = int(n_total)
+        out["q_end"] = None if q_end is None else [float(v) for v in q_end]
         return out
 
 

@@ -20,6 +20,13 @@ operator confirming every step on hardware.
     # offline / CI: replay recorded LLM proposals instead of calling a model
     python3 scripts/run_instruction.py "..." --simulate --proposals tests/data/proposals_conveyor.json
 
+    # dry run of the real pick path on a recorded capture: perception, cuRobo grasp selection,
+    # MotionGen home -> pre-grasp -> grasp -> lift and the guards; no ROS, nothing moves
+    python3 scripts/run_instruction.py "pick up the brush" --dry-run-plan --capture outputs/grasp_runs/<run>
+
+Pick planner: cuRobo (pipeline/curobo_pick.py) by default; ``--planner moveit`` or
+OPENARM_PICK_PLANNER=moveit restores the droop-IK + MoveIt planning of each leg.
+
 LLM: any OpenAI-compatible endpoint (LM Studio / Ollama / vLLM / a hosted API),
 configured by OPENARM_LLM_BASE_URL, OPENARM_LLM_MODEL, OPENARM_LLM_API_KEY.
 
@@ -29,7 +36,9 @@ Hardware stack composed here (each piece documented in its module):
       -> PlanRunner -> ConfirmingBackend      pipeline/skills.py   (operator says y per step)
         -> RetryingBackend -> RealBackend     pipeline/skills.py
           perceive: StereoPerceiver           pipeline/perceive.py (GDINO+SAM2+CREStereo+sampler)
-          execute:  SafeExecutor              pipeline/safe_executor.py (table, scene, droop)
+          execute:  CuroboPickExecutor        pipeline/curobo_pick.py (cuRobo select + MotionGen + guards;
+                                                                    --planner moveit skips it)
+                    -> SafeExecutor           pipeline/safe_executor.py (table, scene, droop)
                       -> MoveItExecutor(validator=TrajectoryGuard)   pipeline/autonomy.py, table_guard.py
 """
 
@@ -51,6 +60,7 @@ if str(ROOT) not in sys.path:
 
 from pipeline import planner as P  # noqa: E402
 from pipeline import skills as S  # noqa: E402
+from pipeline.curobo_pick import CuroboPickExecutor, DryRunInner, resolve_planner  # noqa: E402
 from pipeline.table_guard import LiveScene, StaticScene, check_target, workspace_zmin  # noqa: E402
 
 DEFAULT_WORLD = ROOT / "config" / "world_conveyor.json"
@@ -96,6 +106,10 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
     executor = SafeExecutor(inner, scene, arm=args.arm, droop_compensation=not args.no_droop,
                             allow_side_swing=args.allow_side_swing,
                             scene_check=live_scene_checker(inner.client), log=log)
+    planner = resolve_planner(args.planner)
+    log(f"pick planner: {planner}")
+    if planner == "curobo":
+        executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, log=log)
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, jetson=args.jetson, log=log,
                                 scene=scene, scan_prompt=args.prompt)
     real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None),
@@ -103,6 +117,78 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
                          acceleration_scale=args.speed, labeller=perceiver.labeller, log=log, box=box,
                          support_z=lambda: scene.get().table_top_z)
     return real, executor, guard
+
+
+def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD) -> S.WorldState:
+    """World for the planner from one capture (what auto_session's A4 writes): the cell's regions plus
+    every object seen, ``<label>_<seg>``, marked stale so the plan must start with scan()."""
+    from pipeline.autonomy import WorkspaceBox
+    from pipeline.obstacles import load_T_body_cam
+    from pipeline.perceive import StereoPerceiver, perception_from_run, segment_labels
+
+    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
+    perc = perception_from_run(run_dir, load_T_body_cam(None), box=box, table_top_z=scene.table_top_z, scene=scene)
+    sp = StereoPerceiver(load_T_body_cam(None), capture_fn=lambda p: run_dir)
+    sp.last_labels = segment_labels(run_dir)
+    graspable = {sp.labeller(c.seg_id, None) for c in perc.candidates}
+    world = json.loads(Path(base_world).read_text())
+    world["objects"] = {}
+    for k, v in perc.segments.items():
+        oid = sp.labeller(k, None)
+        world["objects"][oid] = {"label": oid, "xyz": v["xyz"], "top_z": v.get("top_z"),
+                                 # long objects with no perception candidate may still get a reach-aware one
+                                 "graspable": True if oid in graspable else None}
+    world["scan_age_s"] = None
+    return S.WorldState.from_dict(world)
+
+
+def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path, log):
+    """The real pick path without ROS or hardware: recorded capture, guards, cuRobo, nothing sent."""
+    from pipeline.autonomy import WorkspaceBox
+    from pipeline.droop import BIMANUAL_URDF, ChainModel
+    from pipeline.hand_eye import load_hand_eye
+    from pipeline.obstacles import load_T_body_cam
+    from pipeline.perceive import StereoPerceiver
+    from pipeline.safe_executor import SafeExecutor
+    from pipeline.table_guard import TrajectoryGuard
+    from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
+
+    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene.get())))
+    guard = TrajectoryGuard(scene, args.arm, droop=not args.no_droop, log=log)
+    home = world.regions.get("home")
+    home_xyz = home.xyz if home is not None else DEFAULT_HOME_XYZ
+    q_home = home_joints(ChainModel(BIMANUAL_URDF, arm=args.arm), home_xyz)
+    inner = DryRunInner(q_home, log=log)
+    executor = SafeExecutor(inner, scene, arm=args.arm, droop_compensation=not args.no_droop, log=log)
+    planner = resolve_planner(args.planner)
+    log(f"pick planner: {planner} (dry run: nothing is sent to the arm)")
+    if planner == "curobo":
+        executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, dry_run=True, log=log,
+                                      q_home=q_home, home_xyz=home_xyz)
+    perceiver = StereoPerceiver(load_T_body_cam(None), box=box, log=log, scene=scene, scan_prompt=args.prompt,
+                                capture_fn=lambda p: run_dir)
+    real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None), world=world,
+                         arm=args.arm, velocity_scale=args.speed, acceleration_scale=args.speed,
+                         labeller=perceiver.labeller, log=log, box=box,
+                         support_z=lambda: scene.get().table_top_z, plan_only=True)
+    return real, executor, guard
+
+
+def finish_dry_run(stop: S.StagedStop, args, out: Path, executor, guard, log) -> int:
+    record = {"dry_run": True, "planned": stop.reached, "reason": stop.reason, "evidence": stop.evidence,
+              "planner": getattr(executor, "planner_name", "moveit"),
+              "guard_reports": getattr(guard, "reports", []),
+              "legs": {k: {"points": int(len(v.q)), "dt": v.dt, "guard": v.guard,
+                           "q_first": [round(float(x), 4) for x in v.q[0]], "q_last": [round(float(x), 4) for x in v.q[-1]]}
+                       for k, v in (getattr(executor, "legs", {}) or {}).items()},
+              "vram": getattr(executor, "vram_log", []), "history": getattr(executor, "history", [])}
+    (out / "dry_run.json").write_text(json.dumps(record, indent=1, default=str))
+    log(f"\n{'PLANNED' if stop.reached else 'NOT PLANNED'} (dry run, nothing executed): {stop.reason}")
+    log(f"run record: {out}")
+    close = getattr(executor, "close", None)
+    if callable(close):
+        close()
+    return 0 if stop.reached else 3
 
 
 def finish_staged_stop(stop: S.StagedStop, args, out: Path, log) -> int:
@@ -131,6 +217,12 @@ def main(argv=None) -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--simulate", action="store_true", help="run the plan on the fake backend")
     mode.add_argument("--execute", action="store_true", help="run on the robot (asks before every step)")
+    mode.add_argument("--dry-run-plan", action="store_true",
+                      help="real pick path without ROS: perceive (--capture or a fresh capture), choose and plan the "
+                           "grasp (cuRobo + guards), log it; nothing is sent to the arm")
+    ap.add_argument("--capture", type=Path, default=None, help="recorded run dir for --dry-run-plan")
+    ap.add_argument("--planner", choices=["curobo", "moveit"], default=None,
+                    help="pick planner (default: env OPENARM_PICK_PLANNER, else curobo)")
     ap.add_argument("--proposals", help="recorded proposals JSON instead of the LLM")
     ap.add_argument("--arm", choices=["left", "right"], default="left")
     ap.add_argument("--speed", type=float, default=0.05, help="velocity/acceleration scale [0.05]")
@@ -161,7 +253,18 @@ def main(argv=None) -> int:
         logf.write(msg + "\n")
         logf.flush()
 
-    world = load_world(args.world)
+    live_for_world = LiveScene(args.scene) if args.scene else LiveScene()
+    run_dir = None
+    if args.dry_run_plan:
+        if args.capture is not None:
+            run_dir = Path(args.capture)
+        else:  # fresh capture: camera only, the arm is not involved
+            from pipeline.perceive import capture, detector_prompt
+
+            run_dir = capture(detector_prompt(args.prompt or ""), jetson=args.jetson)
+        log(f"dry run on capture {run_dir}")
+    world = (load_world(args.world) if (args.world != DEFAULT_WORLD or not args.dry_run_plan)
+             else world_from_capture(run_dir, live_for_world.get()))
     # LiveScene: the configured table, with the height tracked from perception by
     # publish_static_scene.py --watch --dynamic (outputs/table_live.json) when valid.
     live = LiveScene(args.scene) if args.scene else LiveScene()
@@ -173,8 +276,30 @@ def main(argv=None) -> int:
             log(f"  - {p_}")
         return 2
 
+    if args.dry_run_plan and not args.proposals:
+        # no LLM needed for the dry run: the built-in plans auto_session falls back to
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from auto_session import fallback_plans
+
+        ids = sorted(world.objects)
+        fb = fallback_plans(args.instruction, ids, ids)
+        if args.instruction not in fb:
+            log(f"no built-in plan for {args.instruction!r}; pass --proposals")
+            return 1
+        (out / "proposals.json").write_text(json.dumps(fb, indent=1))
+        args.proposals = str(out / "proposals.json")
     planner = P.Planner(make_proposer(args), log=lambda *_a: None)
     log(f"instruction: {args.instruction!r}")
+
+    if args.dry_run_plan:
+        real, executor, guard = build_dry_backend(args, world, live, run_dir, log)
+        try:
+            report = P.PlanRunner(planner, real, world, log=log).run(args.instruction)
+        except S.StagedStop as stop:
+            return finish_dry_run(stop, args, out, executor, guard, log)
+        log(f"\nplan ended before a grasp: {report.status}: {report.reason}")
+        (out / "report.json").write_text(json.dumps(report.to_dict(), indent=1, default=str))
+        return 3
 
     if not args.simulate and not args.execute:
         try:

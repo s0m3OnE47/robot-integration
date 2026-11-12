@@ -1,0 +1,25 @@
+dry run on capture outputs/grasp_runs/20261112_130235
+instruction: 'pick up the brush'
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'package. box. parcel. shipping label.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    seg 2 (remote control): 1718 px -> 33 candidates
+    19 candidate(s) kept, 36 rejected -> outputs/grasp_runs/20261112_130235
+  ok   scan()
+  perceive[pick #1]: 'brush.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    7 candidate(s) kept, 15 rejected -> outputs/grasp_runs/20261112_130235
+  cuRobo grasp selection: 7 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 1002 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 17.0 s
+  vram: cuRobo loaded: 2188 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 326 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 8 reachable grasp(s) (straight, elongation 8.43)
+  cuRobo reach seg 1: 8/15 feasible on the normal branch (757 ms)
+  table guard curobo_approach: min clearance +46.6 mm (need 40) at hand_tcp(0.0, -0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +7.4 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +7.4 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg1#0 [reach_aware] TCP [0.2764, 0.0135, 0.2515] width 10.8 mm: MotionGen ok in 275.2 ms; guards: approach ok (46.6 mm), grasp ok (7.4 mm), lift ok (7.4 mm)
+
+PLANNED (dry run, nothing executed): dry run: grasp of brush_1 planned, nothing executed
+run record: /home/aniket/Projects/Work/robot-integration/outputs/instruction_runs/20261112_153246

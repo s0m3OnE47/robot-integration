@@ -867,6 +867,14 @@ class AutonomyResult:
 # --- the loop ---------------------------------------------------------------
 
 
+def _curobo_select(executor: Any) -> Optional[Callable[..., Any]]:
+    """The executor's ``select_candidate`` if its class defines one (pipeline.curobo_pick), else None.
+
+    Looked up on the class: a wrapper or test double that answers every attribute through
+    ``__getattr__`` must not switch the loop to the cuRobo path by accident."""
+    return getattr(executor, "select_candidate") if callable(getattr(type(executor), "select_candidate", None)) else None
+
+
 class AutonomyLoop:
     """Perceive -> plan -> execute -> verify -> retry | succeed | abort."""
 
@@ -938,8 +946,19 @@ class AutonomyLoop:
                 rec = AttemptRecord(attempt=attempt, candidate=candidate)
                 attempts.append(rec)
 
+                select = _curobo_select(self.execute)
                 margin_of = getattr(self.execute, "pose_margin", None)
-                if callable(margin_of):
+                if callable(select):
+                    # cuRobo path (pipeline.curobo_pick): reach + MotionGen + guards decide the candidate
+                    resolved, _plan, how = select(perception, tried[:-1], plan_fn=self._plan_fn, box=self.box,
+                                                  prompt=prompt)
+                    if resolved is None:
+                        rec.outcome, rec.reason = "rejected_unreachable", how.get("reason", "")
+                        self.log(f"  rejected: {rec.reason}")
+                        return self._finish(attempts, "aborted", "no_plannable_candidate", perception)
+                    candidate = rec.candidate = resolved
+                    tried[-1] = candidate.T_base
+                elif callable(margin_of):
                     resolved, how = reachable_candidate(
                         candidate,
                         lambda c: plan_candidate(c, box=self.box, T_base_place=self.T_base_place,
@@ -997,6 +1016,41 @@ class AutonomyLoop:
         finally:
             self._safe_abort()
 
+    def _plan_fn(self, c: GraspCandidate) -> PickPlan:
+        return plan_candidate(c, box=self.box, T_base_place=self.T_base_place,
+                              standoff_m=self.standoff_m, lift_m=self.lift_m)
+
+    def plan_only(self, prompt: str) -> Tuple[Optional[GraspCandidate], Optional[PickPlan], Dict[str, Any]]:
+        """Dry run: perceive and choose + plan the grasp the way :meth:`run` would, send nothing.
+
+        With a cuRobo executor (``select_candidate``) the plan includes the guarded MotionGen
+        trajectory; otherwise the old per-pose reach check (``pose_margin``) decides.
+        """
+        check_hand_eye(self.hand_eye)
+        perception = self.perceive(prompt, attempt=1, purpose="pick")
+        select = _curobo_select(self.execute)
+        if callable(select):  # also with no perception candidate: the reach-aware sampler may find one
+            return select(perception, [], plan_fn=self._plan_fn, box=self.box, prompt=prompt)
+        if not perception.candidates:
+            return None, None, {"reason": f"no grasp candidate for {prompt!r}", "notes": perception.notes,
+                                "rejections": perception.rejections[:5]}
+        margin_of = getattr(self.execute, "pose_margin", None)
+        reasons: List[str] = []
+        for candidate in perception.candidates:
+            how: Dict[str, Any] = {"planner": "legacy (droop IK per pose; MoveIt plans at execution)"}
+            if callable(margin_of):
+                resolved, h2 = reachable_candidate(candidate, self._plan_fn, margin_of, log=self.log)
+                how.update(h2)
+                if resolved is None:
+                    reasons.append(h2["reason"])
+                    continue
+                candidate = resolved
+            try:
+                return candidate, self._plan_fn(candidate), how
+            except WorkspaceError as exc:
+                reasons.append(str(exc))
+        return None, None, {"reason": f"no candidate: {reasons[:3]}"}
+
     def approach(self, prompt: str) -> Tuple[GraspCandidate, PickPlan, Dict[str, Any]]:
         """First-run stage: perceive, choose the grasp, go to its pregrasp, and stop.
 
@@ -1011,6 +1065,13 @@ class AutonomyLoop:
             raise ExecutionError(f"no grasp candidate for {prompt!r}")
         plan_fn = lambda c: plan_candidate(c, box=self.box, T_base_place=self.T_base_place,  # noqa: E731
                                            standoff_m=self.standoff_m, lift_m=self.lift_m)
+        select = _curobo_select(self.execute)
+        if callable(select):
+            cand, plan, how = select(perception, [], plan_fn=plan_fn, box=self.box, prompt=prompt)
+            if cand is None:
+                raise ExecutionError(f"no candidate can be approached: {how.get('reason')}")
+            self.execute.move("pregrasp", plan.pregrasp)
+            return cand, plan, how
         reasons: List[str] = []
         for candidate in perception.candidates:
             how: Dict[str, Any] = {}

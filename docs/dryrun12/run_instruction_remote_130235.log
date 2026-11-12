@@ -1,0 +1,28 @@
+dry run on capture outputs/grasp_runs/20261112_130235
+instruction: 'pick up the remote'
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'package. box. parcel. shipping label.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    seg 2 (remote control): 1718 px -> 33 candidates
+    19 candidate(s) kept, 36 rejected -> outputs/grasp_runs/20261112_130235
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 33 candidates
+    12 candidate(s) kept, 21 rejected -> outputs/grasp_runs/20261112_130235
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1014 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 14.5 s
+  vram: cuRobo loaded: 2192 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 349 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.44)
+  cuRobo reach seg 2: 23/23 feasible on the normal branch (1086 ms)
+  table guard curobo_approach: min clearance +53.6 mm (need 36) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +3.6 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> REFUSED
+    seg2#4 [perception] TCP [0.2845, 0.1235, 0.2515] width 39.6 mm: MotionGen ok in 276.5 ms; guards: approach ok (53.6 mm), grasp REFUSED, lift REFUSED
+  table guard curobo_approach: min clearance +58.2 mm (need 37) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.4 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.4 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#5 [perception] TCP [0.2845, 0.1235, 0.2515] width 39.6 mm: MotionGen ok in 261.6 ms; guards: approach ok (58.2 mm), grasp ok (5.4 mm), lift ok (5.4 mm)
+
+PLANNED (dry run, nothing executed): dry run: grasp of remote_control_2 planned, nothing executed
+run record: /home/aniket/Projects/Work/robot-integration/outputs/instruction_runs/20261112_153359

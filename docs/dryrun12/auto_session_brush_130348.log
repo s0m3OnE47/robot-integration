@@ -1,0 +1,69 @@
+=== OpenArm autonomous session 20261112_153659 (left arm) ===
+  * dry run on recorded capture outputs/grasp_runs/20261112_130348: A1-A3 skipped (no preflight, stream or table write)
+  * table: configured top 0.2385 m (config/static_scene.yaml, read only)
+
+[A4] objects and grasp candidates
+
+
+
+  perception GPU workers closed (cuRobo loads next, in run_instruction)
+  * seen: brush_1 at [0.278, -0.088, 0.249] m, top z 0.253 m (height 14.5 mm above the table)
+  * seen: remote_control_2 at [0.279, 0.123, 0.244] m, top z 0.251 m (height 12.5 mm above the table)
+
+[A5] planning (built-in plans)
+
+[A6] dry run of the pick: grasp choice + motion plan + guards, nothing sent
+$ /home/aniket/Projects/Work/robot-integration/Grounded-SAM-2/.venv/bin/python scripts/run_instruction.py pick up the brush --dry-run-plan --capture outputs/grasp_runs/20261112_130348 --world /home/aniket/Projects/Work/robot-integration/outputs/auto_session/20261112_153659/world.json --prompt brush. remote control. --proposals /home/aniket/Projects/Work/robot-integration/outputs/auto_session/20261112_153659/fallback_plans.json
+  dry run on capture outputs/grasp_runs/20261112_130348
+  instruction: 'pick up the brush'
+  pick planner: curobo (dry run: nothing is sent to the arm)
+    perceive[scan #1]: 'brush. remote control.'
+  Discriminator checkpoint: /home/aniket/Projects/Work/grasp-candidates/GraspGenX/ext/graspgenx_checkpoints/release/dis/epoch_1056.pth
+  Generator      : backbone=ptv3vanilla, gripper=sweep_volume_v2, obj_dim=512, embed_dim=512, pointnet_ver=v2
+  Discriminator  : backbone=ptv3vanilla, gripper=sweep_volume_v2, obj_dim=512, embed_dim=256, pointnet_ver=v2
+      seg 1 (brush): 2374 px -> 24 candidates
+      seg 2 (remote control): 1718 px -> 30 candidates
+      21 candidate(s) kept, 33 rejected -> outputs/grasp_runs/20261112_130348
+    ok   scan()
+    perceive[pick #1]: 'brush.'
+      seg 1 (brush): 2374 px -> 24 candidates
+      7 candidate(s) kept, 17 rejected -> outputs/grasp_runs/20261112_130348
+    cuRobo grasp selection: 7 perception candidate(s) on seg(s) ['1']
+    vram: perception models closed, before cuRobo: 997 MiB card total
+  Module curobo._src.geom.transform fea7c75 load on device 'cuda:0' took 0.81 ms  (cached)
+  Module _goalset_pose_distance_template_4b0d195c 4b0d195 load on device 'cuda:0' took 0.88 ms  (cached)
+  Module _lm_step_template_0cf3e644 5a669c5 load on device 'cuda:0' took 163.85 ms  (cached)
+  Module forward_cspace_position_warp_1df3292a 1df3292 load on device 'cuda:0' took 0.60 ms  (cached)
+  Module tiled_collision_kernel_29df1072 e37050d load on device 'cuda:0' took 0.69 ms  (cached)
+  Module tiled_collision_kernel_a7c5c70a b7cf29c load on device 'cuda:0' took 0.87 ms  (cached)
+  Module curobo._src.solver.processor_ik_result a5c4c2b load on device 'cuda:0' took 0.68 ms  (cached)
+    cuRobo: BranchFirstReach(left, normal branch only) loaded in 14.3 s
+    vram: cuRobo loaded: 2185 MiB card total
+    cuRobo world for seg 1: table + 2 head boxes + 282 FFS voxels (target cut out)
+  Module tiled_collision_kernel_a3f4e0fb 9d30966 load on device 'cuda:0' took 0.80 ms  (cached)
+  Module tiled_collision_kernel_0d479873 e8365a7 load on device 'cuda:0' took 0.64 ms  (cached)
+    reach-aware sampler seg 1: 7 reachable grasp(s) (straight, elongation 8.76)
+    cuRobo reach seg 1: 7/14 feasible on the normal branch (716 ms)
+  Module _goalset_pose_distance_template_5ba54009 5ba5400 load on device 'cuda:0' took 0.86 ms  (cached)
+  Module tiled_collision_kernel_2f85157e b51a020 load on device 'cuda:0' took 0.79 ms  (cached)
+  Module tiled_collision_kernel_0c34e150 812ee00 load on device 'cuda:0' took 0.67 ms  (cached)
+  Module curobo._src.cost.wp_torch_cspace_dist 8a73b65 load on device 'cuda:0' took 0.75 ms  (cached)
+  Module curobo._src.cost.wp_cspace_state f70dd4b load on device 'cuda:0' took 0.63 ms  (cached)
+  Module tiled_swept_collision_kernel_6d26c26f 0e6dbd2 load on device 'cuda:0' took 0.64 ms  (cached)
+  Module tiled_swept_collision_kernel_22811361 a167028 load on device 'cuda:0' took 0.67 ms  (cached)
+  Module tiled_swept_collision_kernel_a61f7a96 c04c24f load on device 'cuda:0' took 0.76 ms  (cached)
+  Module tiled_swept_collision_kernel_3c42b3e8 6257474 load on device 'cuda:0' took 0.65 ms  (cached)
+  Module tiled_collision_kernel_19a3fac2 e0d772d load on device 'cuda:0' took 0.79 ms  (cached)
+  Module tiled_collision_kernel_5565ccd8 4c7d6eb load on device 'cuda:0' took 0.95 ms  (cached)
+  Module tiled_collision_kernel_a1b1c0a1 6894b17 load on device 'cuda:0' took 0.71 ms  (cached)
+  Module tiled_collision_kernel_6d57ad28 58d6073 load on device 'cuda:0' took 0.68 ms  (cached)
+  Module _sample_pose_reference_bb9efdeb e2d1f01 load on device 'cuda:0' took 0.58 ms  (cached)
+    table guard curobo_approach: min clearance +45.4 mm (need 40) at hand_tcp(0.0, -0.04, 0.005) -> ok
+    table guard curobo_grasp: min clearance +5.6 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    table guard curobo_lift: min clearance +5.7 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+      seg1#0 [reach_aware] TCP [0.2761, 0.0234, 0.2515] width 12.7 mm: MotionGen ok in 259.8 ms; guards: approach ok (45.4 mm), grasp ok (5.6 mm), lift ok (5.7 mm)
+  PLANNED (dry run, nothing executed): dry run: grasp of brush_1 planned, nothing executed
+  run record: /home/aniket/Projects/Work/robot-integration/outputs/instruction_runs/20261112_153709
+  * dry-run plan for 'pick up the brush': PLANNED (exit 0); nothing was sent to the arm
+
+summary: /home/aniket/Projects/Work/robot-integration/outputs/auto_session/20261112_153659/summary.md
