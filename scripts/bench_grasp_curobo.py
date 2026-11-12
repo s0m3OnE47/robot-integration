@@ -48,7 +48,7 @@ CAPS = [c.strip() for c in os.environ.get(
     "BENCH11_CAPS", "20261112_120645,20261112_120708,20261112_120730,20261112_120754").split(",") if c.strip()]
 TAG = os.environ.get("BENCH11_TAG", "_brush")
 PROMPT = os.environ.get("BENCH11_PROMPT", "brush.")
-CONFIG_TOP = 0.2518  # config/static_scene.yaml table.top_z at the time of this run (not edited)
+CONFIG_TOP = float(os.environ.get("BENCH11_CONFIG_TOP", 0.2385))  # config/static_scene.yaml table.top_z (read, not edited)
 JAW_MAX = 0.084      # mechanical gap (URDF finger limits); grasps are accepted to 0.080
 ENVELOPE_XMAX = 0.34  # autonomy.WorkspaceBox.xmax
 
@@ -1074,9 +1074,539 @@ def step_analyse() -> None:
     (DOCS / f"grasp_pose_curobo{TAG}.json").write_text(json.dumps(out, indent=1, default=float))
     print(json.dumps(summary, indent=1))
 
+
+# =================================================================== §12 (brush + remote, 2026-11-12)
+# Differences from §11: the arm is chosen per object (left if its centroid y >= 0, as the pipeline
+# does); cuRobo runs the "free" variant (URDF limits + measured stops, folded branch allowed) unless
+# BENCH12_VARIANT=branch; the guard floor is auto_session's max(0.15, workspace_zmin) (§11 passed
+# 0.15 / the table top, see §12.1); object heights come from pipeline/object_height.py
+# (BENCH12_KNOWN=1 also applies the remote's 11 mm model height as a floor, labelled).
+VARIANT = os.environ.get("BENCH12_VARIANT", "free")
+SYMMETRIC = os.environ.get("BENCH12_SYMMETRIC", "1") == "1"
+KNOWN = os.environ.get("BENCH12_KNOWN", "") == "1"
+KNOWN_HEIGHTS = {"remote control": 0.011}  # pipeline/pose.py OBJECT_DIMS_MM remote (11 mm): not calipered
+TABLE_SIGMA = 0.00145  # median plane-fit rms of the geometry step (1.4-1.5 mm)
+# the pipeline executes with the LEFT arm (run_instruction --arm left, auto_session); BENCH12_ARM=auto
+# picks per object by centroid y (left if y >= 0), as a comparison
+ARM_MODE = os.environ.get("BENCH12_ARM", "left")
+VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym")
+
+
+def arm_for(y: float) -> str:
+    return "left" if ARM_MODE == "left" else "right" if ARM_MODE == "right" else ("left" if y >= 0 else "right")
+
+
+def safe_home(R, gm, xyz) -> Dict[str, Any]:
+    """unfold.home_joints at ``xyz``; if cuRobo finds it in collision (self or scene), the first
+    collision-free droop-compensated top-down pose at ``xyz`` over 12 jaw yaws instead."""
+    from pipeline.unfold import home_joints
+
+    q = home_joints(gm.model, xyz)
+    if q is not None:
+        sd, cd = R.collide(np.asarray(q)[None])
+        if sd[0] <= 0 and cd[0] <= 0:
+            return {"q": np.asarray(q, float), "source": "unfold.home_joints"}
+    Hs = [_tcp_pose(list(xyz), (math.cos(math.radians(a)), math.sin(math.radians(a))), 0.0) for a in range(0, 180, 15)]
+    rh = R.reach(Hs, gm)
+    ok = np.nonzero(rh.feasible)[0]
+    if len(ok):
+        return {"q": rh.q_cmd[int(ok[0])], "source": f"cuRobo top-down, jaw yaw {int(ok[0]) * 15} deg",
+                "home_joints_rejected": "in collision" if q is not None else "no solution"}
+    return {"q": None, "source": "none feasible"}
+
+
+def pipeline_boxes(top: float):
+    """auto_session's box (zmin = max(0.15, workspace_zmin)) and a wide box with the same floor."""
+    from pipeline.autonomy import WorkspaceBox
+    from pipeline.table_guard import StaticScene, workspace_zmin
+
+    scene = StaticScene.from_dict({"table": {"top_z": top, "x_near": 0.161, "x_far": 1.0, "y_min": -0.70,
+                                             "y_max": 0.70, "measured": True}})
+    floor = max(WorkspaceBox().zmin, workspace_zmin(scene))
+    default = WorkspaceBox(zmin=floor)
+    wide = WorkspaceBox(xmin=0.05, xmax=0.90, ymin=-0.70, ymax=0.70, zmin=floor, zmax=0.70)
+    return scene, default, wide, floor
+
+
+def guard_chain12(payload_segments, T, top, seg_info, scene, box):
+    from pipeline.perceive import raise_thin_grasps
+    from pipeline.table_guard import check_target
+
+    kept, rej = raise_thin_grasps({"segments": payload_segments}, T, box, seg_info, top, scene=scene)
+    ok = [c for c in kept if check_target(scene, c.T_base).ok]
+    reasons: Dict[str, int] = {}
+    for r in rej:
+        k = r.get("reason", "").split(":")[0].split(" at z")[0][:48]
+        reasons[k] = reasons.get(k, 0) + 1
+    if len(ok) < len(kept):
+        reasons["check_target"] = len(kept) - len(ok)
+    return ok, reasons
+
+
+def object_profile(body: np.ndarray) -> Dict[str, Any]:
+    """Long axis, short axis and width profile of an object's body-frame points (table plane)."""
+    c = body.mean(0)
+    xy = body[:, :2] - c[:2]
+    ev, evec = np.linalg.eigh(np.cov(xy.T))
+    ax = evec[:, 1]
+    u, v = xy @ ax, xy @ evec[:, 0]
+    edges = np.linspace(np.percentile(u, 1), np.percentile(u, 99), 11)
+    w = []
+    for a, b in zip(edges[:-1], edges[1:]):
+        sel = (u >= a) & (u < b)
+        w.append(float(np.percentile(v[sel], 97) - np.percentile(v[sel], 3)) if sel.sum() >= 15 else float("nan"))
+    return {"c": c, "ax": np.array([ax[0], ax[1], 0.0]), "short": np.array([-ax[1], ax[0], 0.0]), "edges": edges,
+            "widths": np.array(w)}
+
+
+def local_width(prof: Dict[str, Any], p: np.ndarray) -> float:
+    u = float((p[:2] - prof["c"][:2]) @ prof["ax"][:2])
+    k = int(np.clip(np.searchsorted(prof["edges"], u) - 1, 0, len(prof["widths"]) - 1))
+    return float(prof["widths"][k])
+
+
+def _seg_info12(depth, masks, labels, K, T, top):
+    from pipeline.object_height import seg_info_heights
+    from pipeline.perceive import segment_geometry
+
+    seg = np.zeros(depth.shape, np.int32)
+    for i, m in enumerate(masks):
+        seg[m] = i + 1
+    si = segment_geometry(depth, seg, K, T, {str(i + 1): (labels[i] if i < len(labels) else "") for i in range(len(masks))})
+    return seg_info_heights(si, depth, seg, K, T, top, table_sigma_m=TABLE_SIGMA,
+                            known_heights_m=KNOWN_HEIGHTS if KNOWN else None)
+
+
+def step_reach12() -> None:
+    import cv2
+
+    from pipeline import obstacles as ob
+    from pipeline.curobo_reach import CuroboReach
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.grasp_sampler import load_T_body_cam, mask_points, sample_mask_analytic, sample_mask_graspgenx
+    from pipeline.graspgen import GraspGenX
+    from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
+
+    T = load_T_body_cam()
+    top = table_top()
+    scene, box_default, box_wide, floor = pipeline_boxes(top)
+    arms = ("left",) if ARM_MODE == "left" else ("right",) if ARM_MODE == "right" else ("left", "right")
+    gms = {a: GravityModel(model=ChainModel(BIMANUAL_URDF, arm=a)) for a in arms}
+    homes = {"left": DEFAULT_HOME_XYZ, "right": (DEFAULT_HOME_XYZ[0], -DEFAULT_HOME_XYZ[1], DEFAULT_HOME_XYZ[2])}
+    vram = {"before_mib": _gpu_used_mib()}
+    t0 = time.time()
+    RR = {a: CuroboReach(a, variant=VARIANT) for a in arms}
+    startup = time.time() - t0
+    for a in arms:
+        RR[a].set_world(table_top_z=top)
+    hh = {a: safe_home(RR[a], gms[a], homes[a]) for a in arms}
+    q_home = {a: hh[a]["q"] for a in arms}
+    out: Dict[str, Any] = {"variant": VARIANT, "known_height_floor": KNOWN, "arm_mode": ARM_MODE, "table_top_z": top,
+                           "floor_z": floor, "home": {a: {**{k: v for k, v in hh[a].items() if k != "q"},
+                                                          "q": None if hh[a]["q"] is None else hh[a]["q"].tolist(),
+                                                          "xyz": homes[a]} for a in arms},
+                           "curobo_startup_s": startup, "per": [], "hybrid": [], "heights": {}}
+    vram["curobo_left+right_mib"] = _gpu_used_mib()
+    methods = ("cgn", "analytic", "graspgenx_pytorch", "graspgenx_trt")
+    for run in CAPS:
+        L, depth, K, masks, labels, _ = load_capture(run)
+        si = _seg_info12(depth, masks, labels, K, T, top)
+        out["heights"][run] = {k: {"label": v.get("label"), "top_z": v["top_z"], "top_z_median": v.get("top_z_median"),
+                                   **{kk: v["height_estimate"].get(kk) for kk in ("height_m", "height_raw_m", "resolved",
+                                                                                 "known_height_floor", "noise_floor_m")}}
+                               for k, v in si.items()}
+        pts = ob.backproject_body(depth, K, T)
+        bodies = {i + 1: mask_points(depth, m, K, T)[0] for i, m in enumerate(masks)}
+        dil = [mask_points(depth, cv2.dilate(m.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0] for m in masks]
+        # each arm's world leaves out only the objects that arm grasps; the other object stays an obstacle
+        arm_of = {oid: arm_for(float(b[:, 1].mean())) for oid, b in bodies.items() if len(b)}
+        for a in RR:
+            ex = [dil[oid - 1] for oid, aa in arm_of.items() if aa == a]
+            out.setdefault("world", {})[f"{run}|{a}"] = RR[a].set_world(
+                table_top_z=top, points_body=pts, exclude_points=np.concatenate(ex) if ex else None)
+        for method in methods:
+            f = RUNS / run / "grasp_compare" / f"{method}{TAG}.json"
+            if not f.exists():
+                continue
+            segs = json.loads(f.read_text())["segments"]
+            for sid, payload in segs.items():
+                oid = int(sid)
+                body = bodies.get(oid)
+                if body is None or len(body) < 30:
+                    continue
+                prof = object_profile(body)
+                arm = arm_for(float(prof["c"][1]))
+                R, gm = RR[arm], gms[arm]
+                kd, _ = guard_chain12({sid: payload}, T, top, si, scene, box_default)
+                kw, reasons = guard_chain12({sid: payload}, T, top, si, scene, box_wide)
+                rec: Dict[str, Any] = {"run": run, "method": method, "object_id": oid,
+                                       "label": labels[oid - 1] if oid - 1 < len(labels) else "", "arm": arm,
+                                       "n_candidates": len(payload.get("grasps", [])), "guard_default_box": len(kd),
+                                       "guard_wide_box": len(kw), "guard_rejections_wide": reasons,
+                                       "object_top_used": si.get(sid, {}).get("top_z")}
+                if kw:
+                    Tb = np.stack([c.T_base for c in kw])
+                    t1 = time.perf_counter()
+                    rr = R.reach(Tb, gm, symmetric=SYMMETRIC)
+                    rec["curobo_ms"] = (time.perf_counter() - t1) * 1e3
+                    rec["feasible_only_as_jaw_twin"] = int(sum(rr.feasible[i] and rr.flipped[i] for i in range(len(Tb)))) if SYMMETRIC else 0
+                    rec.update({"ik_feasible": int(rr.ik_free.sum()), "ik_world_feasible": int(rr.ik_world.sum()),
+                                "droop_compensated": int(rr.compensated.sum()), "collision_free": int(rr.feasible.sum()),
+                                "in_default_box_and_feasible": int(sum(rr.feasible[i] for i, c in enumerate(kw)
+                                                                       if any(c.key() == d.key() for d in kd)))})
+                    rs: Dict[str, int] = {}
+                    for x in rr.reason:
+                        k = x.split(" (")[0] if x else "ok"
+                        rs[k] = rs.get(k, 0) + 1
+                    rec["curobo_reasons"] = rs
+                    dev = [jaw_deviation_deg(t, prof["short"]) for t in Tb]
+                    lw = [local_width(prof, t[:3, 3]) for t in Tb]
+                    rec["jaw_dev_median_deg"] = float(np.median(dev))
+                    rec["jaw_within_15deg_share"] = float(np.mean(np.asarray(dev) <= 15))
+                    from pipeline.grasp_sampler import FINGER_MAX_GAP_M
+
+                    wide = [i for i in range(len(kw)) if kw[i].width_m is not None and kw[i].width_m > FINGER_MAX_GAP_M]
+                    rec["wider_than_jaw"] = len(wide)
+                    rec["feasible_wider_than_jaw"] = int(sum(rr.feasible[i] for i in wide))
+                    # rank order of the guard chain; a pose that would have to close wider than the jaws is skipped
+                    feas = [i for i in range(len(kw)) if rr.feasible[i] and i not in wide]
+                    rec["feasible_within_jaw"] = len(feas)
+                    if feas and q_home.get(arm) is not None:
+                        i0 = feas[0]
+                        c0 = kw[i0]
+                        pl = R.plan_grasp(q_home[arm], R.fk(rr.q_cmd[i0][None]))
+                        rec["executed"] = {
+                            "rank": i0, "score": c0.score, "tcp_xyz": [round(float(v), 4) for v in Tb[i0][:3, 3]],
+                            "approach": [round(float(v), 3) for v in Tb[i0][:3, 2]],
+                            "tilt_deg": round(math.degrees(math.acos(min(1.0, -float(Tb[i0][2, 2])))), 1),
+                            "closing_width_mm": None if c0.width_m is None else round(c0.width_m * 1e3, 1),
+                            "object_width_here_mm": round(lw[i0] * 1e3, 1),
+                            "part": "handle" if lw[i0] < 0.025 else "body/head",
+                            "jaw_dev_deg": round(dev[i0], 1), "residual_mm": round(float(rr.residual_mm[i0]), 2),
+                            "jaw_twin_used": bool(rr.flipped[i0]) if rr.flipped is not None else False,
+                            "q_cmd": [round(float(v), 4) for v in rr.q_cmd[i0]],
+                            "plan": {k: pl.get(k) for k in ("success", "approach_success", "grasp_success", "lift_success",
+                                                            "ms", "status", "n_waypoints")}}
+                        Gc = R.fk(np.stack([rr.q_cmd[i] for i in feas[:8]]))
+                        pg = R.plan_grasp(q_home[arm], Gc)
+                        rec["goalset_plan"] = {k: pg.get(k) for k in ("success", "ms", "goalset_index", "status")}
+                        rec["feasible_widths_mm"] = [None if kw[i].width_m is None else round(kw[i].width_m * 1e3, 1)
+                                                     for i in feas]
+                        rec["feasible_jaw_dev_deg"] = [round(dev[i], 1) for i in feas]
+                        rec["feasible_parts"] = ["handle" if lw[i] < 0.025 else "body/head" for i in feas]
+                out["per"].append(rec)
+                ex = rec.get("executed") or {}
+                print(run, method, oid, rec["label"], arm, {k: rec.get(k) for k in (
+                    "n_candidates", "guard_default_box", "guard_wide_box", "ik_feasible", "ik_world_feasible",
+                    "droop_compensated", "collision_free")}, "exec", ex.get("tcp_xyz"), (ex.get("plan") or {}).get("success"),
+                    flush=True)
+    vram["after_reach_mib"] = _gpu_used_mib()
+    # hybrid: per object, analytic first; GraspGen-X TRT only when no cuRobo-feasible analytic grasp in its top 10
+    client = GraspGenX(runtime="trt")
+    vram["curobo_x2+graspgenx_trt_mib"] = _gpu_used_mib()
+    caps = {r: load_capture(r) for r in CAPS}
+
+    def hybrid_frame(run, phase, rep):
+        L, depth, K, masks, labels, _ = caps[run]
+        si = _seg_info12(depth, masks, labels, K, T, top)
+        t0 = time.perf_counter()
+        per = []
+        for i, m in enumerate(masks):
+            ts = time.perf_counter()
+            body = mask_points(depth, m, K, T)[0]
+            arm = arm_for(float(body[:, 1].mean()))
+            c = sample_mask_analytic(depth, m, K, T)
+            kw, _ = guard_chain12({str(i + 1): _cand_payload(c)}, T, top, si, scene, box_wide)
+            kw = kw[:10]
+            ok = int(RR[arm].reach(np.stack([k.T_base for k in kw]), gms[arm], symmetric=SYMMETRIC).feasible.sum()) if kw else 0
+            used, ok2 = "analytic", ok
+            if ok == 0:
+                c2 = sample_mask_graspgenx(depth, m, K, T, client=client)
+                kw2, _ = guard_chain12({str(i + 1): _cand_payload(c2)}, T, top, si, scene, box_wide)
+                kw2 = kw2[:10]
+                ok2 = int(RR[arm].reach(np.stack([k.T_base for k in kw2]), gms[arm], symmetric=SYMMETRIC).feasible.sum()) if kw2 else 0
+                used = "graspgenx_trt"
+            per.append({"object_id": i + 1, "label": labels[i] if i < len(labels) else "", "arm": arm, "used": used,
+                        "analytic_feasible_top10": ok, "final_feasible_top10": ok2,
+                        "object_ms": (time.perf_counter() - ts) * 1e3})
+        out["hybrid"].append({"run": run, "phase": phase, "rep": rep, "frame_ms": (time.perf_counter() - t0) * 1e3,
+                              "objects": per})
+
+    for i in range(WARMUP):
+        hybrid_frame(CAPS[0], "warmup", i)
+    for rep in range(REPEATS):
+        for run in CAPS:
+            hybrid_frame(run, "timed", rep)
+    client.close()
+    out["vram"] = vram
+    for R in RR.values():
+        R.close()
+    (TMP / f"rows_reach12{TAG}{VTAG}.json").write_text(json.dumps(out, default=float))
+    print("reach12 done; hybrid frame ms", _stats([h["frame_ms"] for h in out["hybrid"] if h["phase"] == "timed"]))
+
+
+def step_envelope() -> None:
+    """Where a straight-down grasp at the guard floor is feasible (cuRobo reach incl. droop + table + head),
+    per arm, for the "branch" (§11) and "free" variants: how much reach dropping the branch limit adds."""
+    from pipeline.curobo_reach import CuroboReach
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+
+    top = table_top()
+    _scene, _bd, _bw, floor = pipeline_boxes(top)
+    xs = np.round(np.arange(0.05, 0.551, 0.02), 3)
+    ys = np.round(np.arange(-0.40, 0.401, 0.02), 3)
+    yaws = [0.0, 45.0, 90.0, 135.0]
+    out: Dict[str, Any] = {"floor_z": floor, "x": xs.tolist(), "y": ys.tolist(), "jaw_yaws_deg": yaws, "grid": {}}
+    for arm in ("left", "right"):
+        gm = GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm))
+        for variant in ("branch", "free"):
+            R = CuroboReach(arm, variant=variant)
+            R.set_world(table_top_z=top)
+            poses, keys = [], []
+            for ix, x in enumerate(xs):
+                for iy, y in enumerate(ys):
+                    for w in yaws:
+                        a = math.radians(w)
+                        poses.append(_tcp_pose([x, y, floor], (math.cos(a), math.sin(a)), 0.0))
+                        keys.append((ix, iy))
+            t0 = time.perf_counter()
+            rr = R.reach(np.stack(poses), gm)
+            G = np.zeros((len(xs), len(ys)), int)
+            for (ix, iy), f in zip(keys, rr.feasible):
+                G[ix, iy] += int(f)
+            out["grid"][f"{arm}|{variant}"] = {"feasible_yaws": G.tolist(), "n_feasible": int(rr.feasible.sum()),
+                                               "n_poses": len(poses), "ms": (time.perf_counter() - t0) * 1e3,
+                                               "ik_free": int(rr.ik_free.sum())}
+            R.close()
+            cells = np.argwhere(G > 0)
+            xr = (float(xs[cells[:, 0]].min()), float(xs[cells[:, 0]].max())) if len(cells) else None
+            print(arm, variant, "feasible", int(rr.feasible.sum()), "/", len(poses), "cells", len(cells), "x range", xr, flush=True)
+    (TMP / f"rows_envelope{TAG}.json").write_text(json.dumps(out))
+
+
+def step_probe12() -> None:
+    """Along each object's long axis: which straight-down / 15 deg grasps across it are feasible, and plans."""
+    from pipeline import obstacles as ob
+    from pipeline.curobo_reach import CuroboReach
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.grasp_sampler import load_T_body_cam, mask_points
+    from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
+
+    T = load_T_body_cam()
+    top = table_top()
+    _scene, _bd, _bw, floor = pipeline_boxes(top)
+    run = CAPS[0]
+    L, depth, K, masks, labels, _ = load_capture(run)
+    allpts = np.concatenate([mask_points(depth, m, K, T)[0] for m in masks])
+    out: Dict[str, Any] = {"run": run, "floor_z": floor, "variant": VARIANT, "objects": []}
+    for i, m in enumerate(masks):
+        body = mask_points(depth, m, K, T)[0]
+        prof = object_profile(body)
+        arm = arm_for(float(prof["c"][1]))
+        gm = GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm))
+        home = DEFAULT_HOME_XYZ if arm == "left" else (DEFAULT_HOME_XYZ[0], -DEFAULT_HOME_XYZ[1], DEFAULT_HOME_XYZ[2])
+        R = CuroboReach(arm, variant=VARIANT)
+        R.set_world(table_top_z=top)
+        q_home = safe_home(R, gm, home)["q"]
+        others = [mask_points(depth, mm, K, T)[0] for j, mm in enumerate(masks) if j != i]
+        R.set_world(table_top_z=top, points_body=ob.backproject_body(depth, K, T), exclude_points=body)
+        u0, u1 = prof["edges"][0], prof["edges"][-1]
+        poses, meta = [], []
+        for u in np.arange(u0 + 0.005, u1 - 0.004, 0.01):
+            p = prof["c"][:2] + u * prof["ax"][:2]
+            # both jaw directions: the jaw is symmetric, but a 180 deg turn of the hand is a different J7
+            # (limited to +-88 deg), so either sign can be the only reachable one
+            for flip in (0.0, 180.0):
+                for dj in (-15.0, 0.0, 15.0):
+                    a = math.atan2(prof["short"][1], prof["short"][0]) + math.radians(dj + flip)
+                    for tilt in (0.0, 15.0):
+                        poses.append(_tcp_pose([p[0], p[1], floor], (math.cos(a), math.sin(a)), tilt))
+                        lw = local_width(prof, np.array([p[0], p[1], floor]))
+                        meta.append({"u_mm": round(float(u) * 1e3, 1), "x": round(float(p[0]), 4), "y": round(float(p[1]), 4),
+                                     "jaw_offset_deg": dj, "jaw_flip_deg": flip, "tilt_deg": tilt,
+                                     "object_width_mm": round(lw * 1e3, 1)})
+        rr = R.reach(np.stack(poses), gm)
+        rr = R.reach(np.stack(poses), gm)
+        feas = [k for k in range(len(poses)) if rr.feasible[k]]
+        plans = []
+        for k in (feas[:8] if q_home is not None else []):
+            pl = R.plan_grasp(q_home, R.fk(rr.q_cmd[k][None]))
+            plans.append({"i": k, **meta[k], **{kk: pl.get(kk) for kk in ("success", "ms", "status")}})
+        out["objects"].append({"object_id": i + 1, "label": labels[i] if i < len(labels) else "", "arm": arm,
+                               "n": len(poses), "feasible": len(feas), "timing_ms": rr.timing_ms,
+                               "rows": [{**mm, "feasible": bool(rr.feasible[k]), "reason": rr.reason[k]}
+                                        for k, mm in enumerate(meta)], "plans": plans})
+        R.close()
+        print(labels[i], arm, "feasible", len(feas), "/", len(poses), "plans", [(p["success"], round(p["ms"] or 0)) for p in plans], flush=True)
+    (TMP / f"rows_probe12{TAG}{VTAG}.json").write_text(json.dumps(out, default=float))
+
+
+def step_pose12() -> None:
+    """FoundationPose: the remote (box mesh from pose.py, 114 x 34 x 11 mm) and the approximate brush mesh."""
+    from pipeline.grasp_sampler import load_T_body_cam, mask_points
+    from pipeline.pose import FoundationPoseTracker, box_mesh_path, rot_deg
+
+    T = load_T_body_cam()
+    meshes = {"brush": str(brush_mesh_path()), "remote control": str(box_mesh_path("remote"))}
+    out: Dict[str, Any] = {"meshes": meshes, "rows": [], "poses": {}, "checks": []}
+    n_track = int(os.environ.get("BENCH11_TRACK_N", 30))
+    for rt in ("pytorch", "trt"):
+        for lab, mesh in meshes.items():
+            fp = FoundationPoseTracker(mesh, runtime=rt)
+            ext = np.asarray(fp.mesh_extents) / 2
+            for run in CAPS:
+                L, depth, K, masks, labels, _ = load_capture(run)
+                if lab not in labels:
+                    continue
+                m = masks[labels.index(lab)]
+                for i in range(WARMUP + REPEATS):
+                    Tc = fp.register(L, depth, m, K)
+                    out["rows"].append({"runtime": rt, "object": lab, "run": run, "op": "register", "ms": fp.last_ms,
+                                        "phase": "warmup" if (i < WARMUP and run == CAPS[0]) else "timed"})
+                out["poses"][f"{rt}|{lab}|{run}"] = Tc.tolist()
+                tr = []
+                for i in range(WARMUP + n_track):
+                    Tt = fp.track(L, depth, K)
+                    if i >= WARMUP:
+                        tr.append(Tt)
+                    out["rows"].append({"runtime": rt, "object": lab, "run": run, "op": "track", "ms": fp.last_ms,
+                                        "phase": "warmup" if i < WARMUP else "timed"})
+                P = np.array([t[:3, 3] for t in tr])
+                Tb = T @ Tc
+                body = mask_points(depth, m, K, T)[0]
+                prof = object_profile(body)
+                ax = Tb[:3, int(np.argmax(ext))]
+                yaw_fp = math.degrees(math.atan2(ax[1], ax[0]))
+                yaw_pca = math.degrees(math.atan2(prof["ax"][1], prof["ax"][0]))
+                corners = np.array([[sx * ext[0], sy * ext[1], sz * ext[2]] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+                zc = (Tb[:3, :3] @ corners.T).T[:, 2] + Tb[2, 3]
+                # footprint check (remote only: its 114 x 34 mm footprint is the one known dimension)
+                proj = (body[:, :2] - Tb[:2, 3]) @ np.stack([Tb[:2, int(np.argmax(ext))] /
+                                                             np.linalg.norm(Tb[:2, int(np.argmax(ext))]),
+                                                             np.array([-1, 1]) * Tb[:2, int(np.argmax(ext))][::-1] /
+                                                             np.linalg.norm(Tb[:2, int(np.argmax(ext))])], 1)
+                out["checks"].append({"runtime": rt, "object": lab, "run": run,
+                                      "track_jitter_mm": float(np.linalg.norm(P - P.mean(0), axis=1).max() * 1e3),
+                                      "track_jitter_deg": float(max(rot_deg(tr[0][:3, :3], t[:3, :3]) for t in tr)),
+                                      "yaw_diff_vs_mask_deg": abs(((yaw_fp - yaw_pca) + 90) % 180 - 90),
+                                      "centre_vs_mask_centroid_mm": float(np.linalg.norm(Tb[:2, 3] - body[:, :2].mean(0)) * 1e3),
+                                      "bottom_minus_table_mm": float((zc.min() - table_top()) * 1e3),
+                                      "tilt_from_table_deg": math.degrees(math.acos(min(1.0, abs(float(Tb[2, int(np.argmin(ext))]))))),
+                                      "mask_extent_along_mesh_axes_mm": [float(np.percentile(proj[:, 0], 99) - np.percentile(proj[:, 0], 1)) * 1e3,
+                                                                         float(np.percentile(proj[:, 1], 99) - np.percentile(proj[:, 1], 1)) * 1e3],
+                                      "mask_centre_offset_along_mesh_axes_mm": [float(np.median(proj[:, 0])) * 1e3,
+                                                                                float(np.median(proj[:, 1])) * 1e3]})
+            out[f"peak_mib_{rt}_{lab}"] = fp.peak_mib
+            fp.close()
+    for k in list(out["poses"]):
+        if k.startswith("pytorch|"):
+            a = np.asarray(out["poses"][k])
+            b = np.asarray(out["poses"].get("trt|" + k.split("|", 1)[1], a))
+            out.setdefault("parity", []).append({"key": k.split("|", 1)[1], "dt_mm": float(np.linalg.norm(a[:3, 3] - b[:3, 3]) * 1e3),
+                                                 "dR_deg": rot_deg(a[:3, :3], b[:3, :3])})
+    (TMP / f"rows_pose12{TAG}.json").write_text(json.dumps(out, default=float))
+    for rt in ("pytorch", "trt"):
+        for lab in meshes:
+            sel = lambda op: [r["ms"] for r in out["rows"] if r["runtime"] == rt and r["object"] == lab and r["op"] == op and r["phase"] == "timed"]  # noqa: E731
+            print(rt, lab, "register", _stats(sel("register")).get("median"), "track", _stats(sel("track")).get("median"))
+    print("parity", out.get("parity"))
+
+
+def step_analyse12() -> None:
+    """§12 raw rows -> docs/grasp_pose_{timing,quality}{TAG}.csv + docs/grasp_pose_curobo{TAG}.json."""
+    import csv
+    import glob
+
+    def load(name):
+        f = TMP / f"{name}{TAG}.json"
+        return json.loads(f.read_text()) if f.exists() else None
+
+    timing = []
+    for r in (load("rows_grasps") or {"rows": []})["rows"]:
+        timing.append({"stage": "grasp_only", "method": r["method"], "run": r["run"], "phase": r["phase"], "rep": r["rep"],
+                       "ms": r["grasp_ms"], "n_objects": r.get("n_objects", "")})
+    cg = load("rows_cgn") or {"rows": []}
+    for r in cg["rows"]:
+        timing.append({"stage": "grasp_only", "method": "cgn", "run": r["run"], "phase": r["phase"], "rep": r["rep"], "ms": r["grasp_ms"]})
+    e2e = load("rows_e2e") or {"rows": []}
+    for r in e2e["rows"]:
+        timing.append({"stage": "end_to_end", "method": r["method"], "run": r["run"], "phase": r["phase"], "rep": r["rep"],
+                       "ms": r["e2e_ms"], "segment_ms": r["segment_ms"], "depth_ms": r["depth_ms"], "grasp_ms": r["grasp_ms"]})
+    configs = {}
+    for f in sorted(glob.glob(str(TMP / f"rows_reach12{TAG}*.json"))):
+        cfg = Path(f).stem.replace(f"rows_reach12{TAG}", "") or "_main"
+        configs[cfg[1:]] = json.loads(Path(f).read_text())
+    for cfg, d in configs.items():
+        for h in d["hybrid"]:
+            timing.append({"stage": "hybrid_with_curobo", "method": f"hybrid[{cfg}]", "run": h["run"], "phase": h["phase"],
+                           "rep": h["rep"], "ms": h["frame_ms"], "used": ";".join(f"{o['label']}:{o['used']}" for o in h["objects"])})
+    pz = load("rows_pose12") or {"rows": []}
+    for r in pz["rows"]:
+        timing.append({"stage": f"pose_{r['op']}", "method": f"foundationpose_{r['runtime']}|{r['object']}", "run": r["run"],
+                       "phase": r["phase"], "rep": "", "ms": r["ms"]})
+    cols = ["stage", "method", "run", "phase", "rep", "ms", "n_objects", "segment_ms", "depth_ms", "grasp_ms", "used"]
+    with (DOCS / f"grasp_pose_timing{TAG}.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        for r in timing:
+            w.writerow({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()})
+    summary = {f"{st}|{m}": _stats([r["ms"] for r in timing if r["stage"] == st and r["method"] == m and r["phase"] == "timed"])
+               for st, m in sorted({(r["stage"], r["method"]) for r in timing})}
+    quality = []
+    for cfg, d in configs.items():
+        for r in d["per"]:
+            e = r.get("executed") or {}
+            pl = e.get("plan") or {}
+            quality.append({"config": cfg, "run": r["run"], "label": r["label"], "method": r["method"], "arm": r["arm"],
+                            "n_candidates": r["n_candidates"], "guard_default_box": r["guard_default_box"],
+                            "guard_wide_box": r["guard_wide_box"], "ik_feasible": r.get("ik_feasible", 0),
+                            "ik_world_feasible": r.get("ik_world_feasible", 0), "droop_compensated": r.get("droop_compensated", 0),
+                            "collision_free": r.get("collision_free", 0), "feasible_within_jaw": r.get("feasible_within_jaw", 0),
+                            "wider_than_jaw": r.get("wider_than_jaw", 0),
+                            "feasible_only_as_jaw_twin": r.get("feasible_only_as_jaw_twin", 0),
+                            "jaw_dev_median_deg": r.get("jaw_dev_median_deg"), "curobo_ms": r.get("curobo_ms"),
+                            "object_top_used_m": r.get("object_top_used"),
+                            "exec_tcp_xyz": json.dumps(e.get("tcp_xyz")) if e else "", "exec_tilt_deg": e.get("tilt_deg"),
+                            "exec_closing_width_mm": e.get("closing_width_mm"), "exec_object_width_mm": e.get("object_width_here_mm"),
+                            "exec_part": e.get("part"), "exec_jaw_dev_deg": e.get("jaw_dev_deg"),
+                            "exec_jaw_twin": e.get("jaw_twin_used"), "exec_planned": pl.get("success") if e else "",
+                            "exec_plan_ms": pl.get("ms") if e else "", "exec_plan_status": pl.get("status", "") if e else "",
+                            "goalset_planned": (r.get("goalset_plan") or {}).get("success", ""),
+                            "guard_rejections": json.dumps(r.get("guard_rejections_wide", {})),
+                            "curobo_reasons": json.dumps(r.get("curobo_reasons", {}))})
+    with (DOCS / f"grasp_pose_quality{TAG}.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(quality[0].keys()))
+        w.writeheader()
+        for r in quality:
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
+    env = load("rows_envelope")
+    env_sum = {}
+    if env:
+        xs, ys = np.array(env["x"]), np.array(env["y"])
+        for k, g in env["grid"].items():
+            G = np.array(g["feasible_yaws"]) > 0
+            per_y = [[round(float(y), 2), float(xs[G[:, j]].min()), float(xs[G[:, j]].max())] for j, y in enumerate(ys) if G[:, j].any()]
+            env_sum[k] = {"feasible": g["n_feasible"], "poses": g["n_poses"], "cells": int(G.sum()), "per_y_x_range": per_y,
+                          "y_range": [per_y[0][0], per_y[-1][0]] if per_y else None}
+    probes = {Path(f).stem.replace(f"rows_probe12{TAG}", "") or "_main": json.loads(Path(f).read_text())
+              for f in sorted(glob.glob(str(TMP / f"rows_probe12{TAG}*.json")))}
+    out = {"captures": CAPS, "prompt": PROMPT, "table_top_z_used": table_top(), "warmup_frames": WARMUP, "repeats": REPEATS,
+           "timing_summary_ms": summary, "e2e_vram_mib": e2e.get("vram"), "cgn_peak_mib": cg.get("peak_mib"),
+           "envelope": env_sum, "probe": {k[1:]: {"run": v["run"], "objects": [{kk: o[kk] for kk in ("label", "arm", "n", "feasible", "plans")}
+                                                                       for o in v["objects"]]} for k, v in probes.items()},
+           "reach_configs": {cfg: {"home": d.get("home"), "variant": d.get("variant"), "known": d.get("known_height_floor"),
+                                   "arm_mode": d.get("arm_mode"), "heights": d.get("heights"), "vram": d.get("vram")}
+                             for cfg, d in configs.items()},
+           "pose": {k: v for k, v in (pz or {}).items() if k != "rows"}}
+    (DOCS / f"grasp_pose_curobo{TAG}.json").write_text(json.dumps(out, indent=1, default=float))
+    for k, v in summary.items():
+        print(f"{k:60s} n={v.get('n')} med={v.get('median', 0):.1f} mean={v.get('mean', 0):.1f} std={v.get('std', 0):.1f} "
+              f"min={v.get('min', 0):.1f} max={v.get('max', 0):.1f}")
+
 STEPS = {"geometry": step_geometry, "grasps": step_grasps, "cgn": step_cgn, "e2e": step_e2e,
          "reach": step_reach, "probe": step_probe, "pose": step_pose,
-         "vram": step_vram, "analyse": step_analyse}
+         "vram": step_vram, "analyse": step_analyse, "reach12": step_reach12, "envelope": step_envelope,
+         "probe12": step_probe12, "pose12": step_pose12, "analyse12": step_analyse12}
 
 
 def main() -> int:

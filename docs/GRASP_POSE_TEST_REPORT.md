@@ -694,3 +694,205 @@ New: `pipeline/curobo_worker.py`, `pipeline/curobo_reach.py`, `scripts/curobo_ro
 `tests/test_grasp_pose.py` (+6 tests). Tests: 365 passed + 3 skipped (ROS-free suite, system python, torch-only
 modules excluded); 54 passed in the perception venv (`test_grasp_pose`, `test_grasp_sampler`, `test_ffs_depth`,
 `test_trt_backends`, `test_perception_and_tasks`); `test_perception_from_recorded_run` 6/6.
+
+## 12. Brush moved closer + TV remote; backward reach, height rule, rerun — 2026-11-12
+
+Four fresh live captures with the brush (now lying across, closer) and the TV remote: `20261112_130235`,
+`_130259`, `_130324`, `_130348` (SAM 3.1 TRT + FFS TRT, prompt `brush. remote control.`, both found in all four,
+scores 0.94–0.95). Same matrix as §11, N = 8 frames (4 captures × 2 reps, 1 warm-up excluded), now two objects per
+frame. Planning only: no motion, no plan executed.
+
+### 12.1 Geometry check and a correction to §11
+
+* **Table:** 0.2396 m median (0.2389–0.2405, spread 1.6 mm): **+1.1 mm against the approved 0.2385**, inside the
+  5 mm limit; `config/static_scene.yaml` was read, not edited. Plane tilt 0.5–0.9°, normal 33.4–33.8° to the
+  optical axis (head pitch unchanged). `docs/grasp_pose_geometry_brushremote.json`.
+* **Objects (stereo, no caliper):** brush 217 mm long, long axis along body y (yaw 92.5°), centroid (0.280,
+  −0.079), head + ferrule 36–44 mm wide at −y, handle 10.6–17 mm wide towards +y (to y +0.043). Remote 125 × 36
+  mm (stereo over-reads the 114 × 34 mm footprint by 11 / 2 mm), centroid (0.281, 0.124), along body x. Both are inside
+  x ≤ 0.34 m.
+* **§11 correction:** the §11 guard chain passed `raise_thin_grasps` a box floor of 0.15 m (default box) or the
+  table top (wide box), not `auto_session`'s `max(0.15, workspace_zmin)` = 0.251 m. `check_target` still ran,
+  so no table-dipping grasp was counted, but thin grasps were raised to the wrong floor. §12 uses the pipeline's
+  floor (`pipeline_boxes`). The §11 conclusion (no strict survivor on the brush) came from the height rule and is unchanged.
+
+### 12.2 Backward motion: what limited it, what changed
+
+Audit of everything between "nothing is behind the robot" and the reach numbers:
+
+| item | finding | action |
+|---|---|---|
+| cuRobo joint limits (§11 "branch" model) | **artificial**: the droop model's normal-branch window (left J1 > −1.0, J2 > −1.6, i.e. no arm-swung-back solutions) was written into the cuRobo URDF | **removed** in the default `free` variant (`scripts/curobo_robot.py`): URDF limits ∩ the measured stops of `config/static_scene.yaml` (left J1 upper 1.20 rad kept), minus the 0.03 rad margin. `branch` kept for comparison |
+| normal-branch acceptance in the reach check | same rule, applied after IK | off for `free`, on for `branch` (`CuroboReach.reach(normal_branch=)`); the droop model is characterised on the normal branch only, so folded-branch droop compensation is unvalidated |
+| jaw sign of each candidate | **artificial**: a grasp and its 180° twin about the approach are the same parallel-jaw grasp, but a different J7 (±88°); the reach check tested only the sign the generator happened to output | `reach(symmetric=True)` tries both and keeps the reachable one |
+| cuRobo world | no phantom obstacles: no scene voxel at x < 0.25 m on either capture set; voxels are the keyboard / monitor (y ≤ −0.4) and far table (x ≈ 0.8). The head is two boxes at its URDF pose (85 × 201 × 176 mm at z 0.86; faceplate 74 × 50 × 187 mm at z 0.76), real hardware. The table cuboid starts at the configured x_near 0.161. Nothing is modelled behind the robot | none needed; the other object now stays an obstacle (only the target is cut out) |
+| `WorkspaceBox` default (x 0.15–0.34, y ±0.20) | provisional box, not an obstacle; the wide box (x 0.05–0.90, y ±0.70) is what reaches cuRobo here | **proposal below**, not edited (`pipeline/autonomy.py` holds user changes) |
+| planner | no workspace bounds; start = `unfold.home_joints` at (0.30, ±0.30, 0.30). The right arm's home came out 0.7 mm into self-collision | `safe_home`: collision-checked home, else a collision-free cuRobo top-down home at the same point |
+| reach map | not used (§11) | — |
+
+**Reach added** (straight-down grasps at the guard floor z 0.251, 4 jaw yaws, x 0.05–0.55 × y −0.40–0.40 every
+2 cm, table + head world, droop-compensated, settled pose collision-free; `rows_envelope_brushremote.json`):
+
+| arm | §11 limits ("branch") | now ("free") | gain |
+|---|---|---|---|
+| left | 197 / 4264 poses, 139 cells, **y 0.12 … 0.40** | **792 / 4264, 307 cells, y −0.06 … 0.40** | 4.0× poses; the centre band y −0.06 … 0.12 (where both objects lie) opens up |
+| right | 949 / 4264, 304 cells, y −0.40 … 0.04 | identical (it never had a branch window) | — |
+
+x reach is unchanged: about 0.33 m at y 0.06–0.24 and 0.27 m at y 0.36. "Free" does not dominate on every pose,
+because cuRobo returns one solution per pose. On the brush probe, branch 45/252 against free 37/252. On the remote,
+free 143/144 against branch 78/144: 72 of free's poses are the flipped jaw sign, which the branch window rules out.
+
+**Envelope proposal for Bunty / the user** (left arm, straight-down grasps at the table floor, from the free grid):
+`WorkspaceBox` x 0.16–0.33, y −0.06–0.36 (today 0.15–0.34, ±0.20: it includes y −0.20 … −0.06, which the left
+arm cannot reach at the floor, and excludes 0.20–0.36, which it can). It is better still to drop the box and let the cuRobo
+check decide. Not edited.
+
+### 12.3 Thin-object height rule (`pipeline/object_height.py`, `tests/test_object_height.py`)
+
+`segment_geometry` (user file, not edited) reports `top_z` as the median of the mask's body z. On a thin or narrow object,
+stereo blends the rim into the table, so the brush read 1–2 mm (§11). The fix measures what the rule means:
+the 90th percentile of the **eroded** mask core above the **measured table plane**, accepted only if it exceeds
+max(3 σ_table, 2 mm) (σ = 1.45 mm from the plane fit, so 4.4 mm); otherwise it is 0. The rule's 8 mm minimum is unchanged.
+`seg_info_heights` feeds this into `raise_thin_grasps`. Optional `known_height_m` (from a measured model) raises a
+**resolved** object only. An unresolved mask (sticker, print) stays 0. A local ring-plane fit was tried first and dropped:
+next to the black remote it was 5 mm noisy and tilted up to 4.7°.
+
+| | median rule (old) | new | rule (≥ 8 mm) |
+|---|---|---|---|
+| brush §11 (`120645`, `120754`) | 1–2 mm | 8.4, 8.7 mm | passes |
+| brush §12 (4 captures) | 10–11 mm | 13.2–13.7 mm | passes |
+| remote §12 (4 captures) | 5–6 mm | **5.7–6.8 mm** | **rejected** |
+| remote with its 11 mm model height as a floor (`BENCH12_KNOWN=1`, labelled: 11 mm is from `pose.py`, not calipered) | — | 11 mm | passes |
+
+Tests (4, synthetic top-down scenes, all pass):
+- **Thin bar:** a 13 mm bar blurred like stereo reads 10–16 mm, above the old median.
+- **Sticker:** a flat sticker reads 0 and stays 0 even with a known-height floor.
+- **Known-height floor:** it lifts only a resolved 7 mm object.
+- **No table dipping:** through `raise_thin_grasps` + `check_target`, every kept grasp sits at or above the 0.251 m floor and passes the table guard. A 30°-tilted low grasp is never kept, and the sticker's grasps are rejected as "too thin".
+
+### 12.4 Benchmark (`docs/grasp_pose_{timing,quality}_brushremote.csv`, `grasp_pose_curobo_brushremote.json`)
+
+**Timing, median ms (N = 8, warm-up excluded; two objects per frame):**
+
+| method | grasps alone | end to end (SAM 3.1 TRT → FFS TRT → grasps) | §11 (1 object) alone / e2e |
+|---|---|---|---|
+| analytic | **28.4** (27.8 ± 2.0, 24.6–30.5) | **278.1** (278.7 ± 5.1, 270.1–288.7) | 15.2 / 191.7 |
+| Contact-GraspNet | 390.0 (389.1 ± 4.6, 379.6–394.8) | not one chain | 154.6 / — |
+| GraspGen-X PyTorch | 496.8 (499.0 ± 14.9, 476.0–526.0) | 778.0 (779.1 ± 7.3) | 212.1 / 393.3 |
+| GraspGen-X TRT | 406.1 (407.9 ± 16.0, 386.8–433.0) | 680.0 (678.8 ± 9.6) | 173.7 / 365.7 |
+| hybrid + cuRobo reach (left, free, symmetric) | 1645 (1757 ± 209) | — | 226.7 |
+| hybrid, per-object arm | 927 (976 ± 135) | — | — |
+
+Per object, grasp times match §11 (analytic ~14 ms, GraspGen-X TRT ~200 ms). The hybrid is slower because analytic
+found nothing reachable on either object, so every frame paid for both generators plus two symmetric
+cuRobo checks (each 2 × 64-padded batches).
+
+**Quality, summed over 4 captures. Left arm (the pipeline's arm), free variant, symmetric jaw:**
+
+| object / method | candidates | guard: default box | guard: wide box | cuRobo IK | IK + world | droop-comp. | collision-free | ≤ 80 mm jaw | executed grasp planned |
+|---|---|---|---|---|---|---|---|---|---|
+| brush / analytic | 12 | 12 | 12 | 0 | 0 | 0 | 0 | 0 | — |
+| brush / CGN | 492 | 16 | 16 | 0 | 0 | 0 | 0 | 0 (all 16 close 194–205 mm, along the brush) | — |
+| brush / GraspGen-X PyTorch | 94 | 56 | 56 | 0 | 0 | 0 | 0 | 0 | — |
+| brush / GraspGen-X TRT | 95 | 56 | 56 | 1 | 1 | 0 | 0 | 0 | — |
+| remote / any method | 11 / 364 / 128 / 128 | 0 / 15 / 0 / 0 | same | 0 | 0 | 0 | 0 | 0 | — (rejected: "too thin", CGN's 15 unreachable) |
+| **remote, 11 mm floor** / analytic | 11 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | **2 / 2** (258–261 ms) |
+| **remote, 11 mm floor** / CGN | 364 | 99 | 99 | 84 | 84 | 84 | 84 | 83 | 3 / 4 (one approach failed); goal set 4 / 4 |
+| **remote, 11 mm floor** / GraspGen-X PyTorch | 128 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | **4 / 4** (257–272 ms) |
+| **remote, 11 mm floor** / GraspGen-X TRT | 128 | 50 | 50 | 50 | 50 | 50 | 50 | 50 | 3 / 4 (one lift failed, 1.8 s, a folded-branch solution); goal set 4 / 4 |
+| remote, 11 mm floor, **branch limits** / GraspGen-X TRT | 128 | 50 | 50 | 50 | — | — | 49 | 49 | **4 / 4** (251–266 ms), all normal branch |
+| remote, 11 mm floor, branch limits / GraspGen-X PyTorch, analytic, CGN | 128 / 11 / 364 | 50 / 2 / 99 | same | 50 / 2 / 84 | — | — | 50 / 2 / 84 | 50 / 2 / 83 | 4 / 4, 2 / 2, 3 / 4 |
+
+* **Brush with the left arm:** every generator grasps the brush near its centroid, at the head/ferrule (y ≤ −0.05).
+  The left arm reaches the brush only from y −0.057 to +0.043 (§12.5), so nothing is feasible. CGN's guard
+  survivors close along the brush (194–205 mm). The guard chain does not compare the closing width with the jaw; the
+  benchmark skips them.
+* **Brush with the right arm** (`BENCH12_ARM=auto`, the brush's y is negative): analytic 12/12, GraspGen-X 112/112 and
+  CGN 15/16 are collision-free (symmetry doubled GraspGen-X from 56 to 112), but **0 of 12 executed grasps plan**. The
+  pre-grasp 80 mm straight above is out of the right arm's reach there (IK misses it by 8–9 mm; at 120 mm by 33 mm),
+  with or without the head boxes. The pipeline runs the left arm anyway (`run_instruction --arm left`).
+* **Jaw fit / alignment:** remote, executed grasps close 38.9–39.9 mm (GraspGen-X) and 39.3–39.7 mm (analytic) on a remote
+  the stereo reads 36–38 mm wide (true 34 mm), jaw 0.9–1.4° off the short axis; CGN 48–58 mm wide, 15–22° off.
+  Brush jaw fit: handle 10.6–17 mm, head 36–44 mm, everything within the 84 mm jaw.
+* **Symmetry / free vs branch:** on the left arm both made no difference to the generators' brush grasps (they lie
+  out of reach either way), and on the remote they added 0–2 grasps. Their value shows on the probe (12.5) and the
+  envelope (12.2).
+
+### 12.5 Probe along each object's axis (`rows_probe12_brushremote*.json`, capture `130235`)
+
+Straight-down and 15°-tilted grasps across each object every 10 mm, both jaw signs, ±15° jaw offsets, TCP at the
+floor (0.251 m), with the other object in the world:
+
+| object, arm, limits | feasible | where | MotionGen home → pre-grasp → grasp → lift |
+|---|---|---|---|
+| brush, left, free | 37 / 252 | y −0.057 … +0.043 (35 on the handle, 10.6–17 mm wide) | **8 / 8 planned**, 255–271 ms |
+| brush, left, branch (§11 limits) | 45 / 252 | same span | 8 / 8 |
+| brush, right, free | 68 / 252 | y −0.156 … +0.043 (all one jaw sign) | 2 / 8 (pre-grasp out of reach near the midline) |
+| remote, left, free | **143 / 144** | whole length | 6 / 8 (2 lifts failed after ~0.5 s) |
+| remote, left, branch | 78 / 144 | whole length (only 9 with the flipped jaw sign) | 7 / 8 |
+
+### 12.6 Which grasp would the arm execute?
+
+* **Remote:** as the rule stands, **none**: the stereo reads it 5.7–6.8 mm tall, under the 8 mm minimum. With its
+  model height (11 mm, *not calipered*) as a floor, the default source (GraspGen-X TRT) gives a **top-down grasp at TCP ≈
+  (0.284–0.301, 0.124–0.142, 0.253)**, closing **≈ 39–40 mm**, jaws 1.1–1.4° off the short axis, left arm.
+  * **With the normal-branch limits** (`BENCH12_VARIANT=branch BENCH12_KNOWN=1`, the configuration whose droop
+    compensation is characterised): droop residual 0.13–1.0 mm(+°), settled pose collision-free, **planned
+    collision-free home → pre-grasp → grasp → lift on 4 of 4 captures, 251–266 ms**. This is the grasp to execute.
+  * With the free limits, 3 of the 14 executed remote grasps (GraspGen-X PyTorch on `130259`/`130324`, TRT on
+    `130259`) came back on the **folded branch** (J1 ≈ −3.4 rad), whose droop is not characterised, and that TRT one is the
+    plan that failed at the lift. So: use the free model to find reach, and execute normal-branch solutions first
+    (a second, branch-limited solver), with the folded branch only as a fallback once its droop is measured.
+  * One caliper measurement of the remote's thickness settles whether the 11 mm floor is real.
+* **Brush:** **none from any generator.** The left arm cannot reach where they grasp (the head), and the right arm cannot
+  reach their pre-grasps. A collision-free, planned grasp exists on the **handle at x ≈ 0.277, y −0.047 … −0.017,
+  jaws across the 16–17 mm handle, tilted 15°** (probe; 8/8 planned, ~0.26 s). Producing it needs a reach-aware
+  sampler (sample along the object where cuRobo reaches), which is not implemented.
+
+### 12.7 FoundationPose
+
+| | brush (approx. two-box mesh) PyTorch / TRT | remote (114 × 34 × 11 mm box) PyTorch / TRT |
+|---|---|---|
+| registration (N = 11) | 1600 / **858** ms | 1605 / **856** ms |
+| tracking, static (N = 120) | 24.7 / **17.8** ms | 25.8 / **17.8** ms |
+| jitter (30 frames × 4 captures) | ≤ 0.5 mm, ≤ 0.9° | ≤ 0.1 mm, ≤ 0.6° |
+| centre vs mask centroid | 21–22 mm (expected: mesh centre vs area centroid of a T-shaped mask) | **1.2–2.3 mm** |
+| long axis vs mask PCA | 0.5–1.0° | 0.0–0.7° |
+| bottom vs table | −2 to −4 mm | −8 to −9 mm (mesh 11 mm vs stereo ~6–7 mm: the mesh is sunk, consistent with the height under-read) |
+| TRT vs PyTorch | 0.05–1.2 mm, 0.1–4.9° | 0.05–0.97 mm; 3 of 4 differ by 180° (box symmetry) |
+
+The remote's absolute position is consistent with the mask to 2 mm and its yaw to 0.7°. Its thickness and absolute
+accuracy are not checked against ground truth.
+
+### 12.8 VRAM
+
+cuRobo left + right arms: 2.1 GB card total (from 1.08 baseline), 2.96 GB after planning, **4.15 GB with GraspGen-X
+TRT** added. SAM 3.1 + FFS + GraspGen-X TRT measured 6.67 GB (e2e step). With §11's 8.18 GB for one cuRobo arm, a
+second arm (+~1 GB) is near the 10 GB edge, so load arms on demand. FoundationPose peak 2.6 GB, loaded in sequence.
+
+### 12.9 Not verified / open
+
+* The remote's real thickness (decides 12.6), the brush's dimensions, absolute FoundationPose accuracy, the hand-eye's yaw and x/y.
+* Droop compensation on folded-branch solutions (the model is characterised on the normal branch only): 3 of 14
+  free-limit executed remote grasps were folded-branch; the recommended execution (branch limits) has none.
+* Collision is checked on the settled grasp pose and along the commanded plan only; the right arm is not in the
+  left arm's world (and vice versa).
+* `WorkspaceBox` and `rank_candidates` (no jaw-width check) are user files: proposals only.
+
+### 12.10 Files and commands
+
+```bash
+python3 scripts/curobo_robot.py --arm left --skip-fit        # writes branch + free URDF/yml
+python3 scripts/curobo_robot.py --arm right                   # sphere fit, ~30 s
+Grounded-SAM-2/.venv/bin/python -m pipeline.compute_grasp --prompt "brush. remote control." --no-cgn --grasp-source none
+export BENCH11_CAPS=20261112_130235,20261112_130259,20261112_130324,20261112_130348 BENCH11_TAG=_brushremote \
+       BENCH11_PROMPT="brush. remote control."
+for s in geometry grasps cgn e2e envelope reach12 probe12 pose12 analyse12; do
+  Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step $s; done
+# variants: BENCH12_KNOWN=1 (remote 11 mm floor), BENCH12_VARIANT=branch, BENCH12_ARM=auto, BENCH12_SYMMETRIC=0
+```
+
+New: `pipeline/object_height.py`, `tests/test_object_height.py`, `docs/grasp_pose_{timing,quality}_brushremote.csv`,
+`docs/grasp_pose_{curobo,geometry}_brushremote.json`. Changed: `pipeline/curobo_reach.py` (variants, `normal_branch`,
+`symmetric`), `scripts/curobo_robot.py` (free/branch variants, right arm, measured stops), `scripts/bench_grasp_curobo.py`
+(§12 steps). Tests: 369 passed + 3 skipped (ROS-free suite), 58 passed in the perception venv (incl. `test_object_height`).

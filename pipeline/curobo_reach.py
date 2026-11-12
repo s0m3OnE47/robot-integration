@@ -18,7 +18,13 @@ normal branch, and every joint keeps ``MIN_JOINT_MARGIN_RAD`` to its stop. Colli
 twice: by the world-aware IK on the commanded pose and on the predicted settled configuration
 (q_cmd - dq). Plans run on commanded joints, i.e. the joint trajectory a controller would receive.
 
-The old solver stays available: ``OPENARM_REACH_IK=dls`` in callers, or ``GravityModel.compensate``.
+The old solver stays available: ``GravityModel.compensate``.
+
+Variants (scripts/curobo_robot.py): ``free`` (default) searches the URDF limits cut by the measured
+hard stops of config/static_scene.yaml, minus 0.03 rad, and does not require the droop model's
+"normal branch" (the folded, arm-swung-back branch is allowed: nothing is behind the robot);
+``branch`` restores the §11 behaviour (normal branch only). The droop model is characterised on
+the normal branch only.
 """
 
 from __future__ import annotations
@@ -46,8 +52,9 @@ ASSETS = Path(os.environ.get("OPENARM_DESCRIPTION_SHARE",
 URDF = ROOT / "pipeline" / "model" / "openarm_v10_bimanual.urdf"
 
 
-def robot_yml(arm: str) -> Path:
-    return CUROBO_HOME / "robot" / f"openarm_{arm}_v10.yml"
+def robot_yml(arm: str, variant: str = "free") -> Path:
+    """``free``: URDF limits + measured hard stops (default); ``branch``: also the normal-branch window."""
+    return CUROBO_HOME / "robot" / f"openarm_{arm}_v10{'' if variant == 'branch' else '_free'}.yml"
 
 
 def _stl_vertices(path: Path) -> np.ndarray:
@@ -137,6 +144,7 @@ class ReachResult:
     settled_collision_free: np.ndarray  # bool
     reason: List[str]
     timing_ms: Dict[str, float] = field(default_factory=dict)
+    flipped: Optional[np.ndarray] = None  # bool: the 180-deg jaw twin was the reachable one (symmetric=True)
 
     @property
     def compensated(self) -> np.ndarray:
@@ -148,14 +156,16 @@ class ReachResult:
 
 
 class CuroboReach:
-    def __init__(self, arm: str = "left", *, batch: int = 64, seeds: int = 32, activation: float = 0.0025,
+    def __init__(self, arm: str = "left", *, variant: str = "free", batch: int = 64, seeds: int = 32,
+                 activation: float = 0.0025,
                  startup_timeout_s: float = 900.0):
         if not CUROBO_PY.exists():
             raise FileNotFoundError(f"cuRobo venv not found at {CUROBO_PY}; see docs/GRASP_POSE_TEST_REPORT.md §11")
-        yml = robot_yml(arm)
+        yml = robot_yml(arm, variant)
         if not yml.exists():
             raise FileNotFoundError(f"{yml} missing: run python3 scripts/curobo_robot.py --arm {arm}")
         self.arm = arm
+        self.variant = variant
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH")}
         env.setdefault("TMPDIR", str(CUROBO_HOME.parent / "tmp"))
         self._proc = subprocess.Popen([str(CUROBO_PY), "-I", str(WORKER)], stdin=subprocess.PIPE,
@@ -313,8 +323,23 @@ class CuroboReach:
 
     # -- reach with droop ------------------------------------------------------
     def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, max_iters: int = 6, tol_m: float = 5e-4,
-              accept_mm: float = 5.0, min_margin_rad: Optional[float] = None) -> ReachResult:
-        """Batched ``GravityModel.compensate(T, orient=True)`` on cuRobo IK, plus collision."""
+              accept_mm: float = 5.0, min_margin_rad: Optional[float] = None,
+              normal_branch: Optional[bool] = None, symmetric: bool = False) -> ReachResult:
+        """Batched ``GravityModel.compensate(T, orient=True)`` on cuRobo IK, plus collision.
+
+        ``symmetric``: the OpenArm parallel jaw is symmetric, so a grasp and its twin turned 180 deg
+        about the approach axis are the same grasp, but a different J7 (+-88 deg). Each pose is tried
+        both ways; the original is kept when it is feasible, else the twin (``flipped``)."""
+        if symmetric:
+            T = np.asarray(T_des, dtype=np.float64).reshape(-1, 4, 4)
+            n = len(T)
+            Rz = np.diag([-1.0, -1.0, 1.0, 1.0])
+            both = self.reach(np.concatenate([T, T @ Rz]), gm, max_iters=max_iters, tol_m=tol_m, accept_mm=accept_mm,
+                              min_margin_rad=min_margin_rad, normal_branch=normal_branch, symmetric=False)
+            pick = [i if (both.feasible[i] or not both.feasible[i + n]) else i + n for i in range(n)]
+            return ReachResult(n, both.ik_free[:n] | both.ik_free[n:], both.ik_world[:n] | both.ik_world[n:],
+                               [both.q_cmd[j] for j in pick], both.residual_mm[pick], both.settled_collision_free[pick],
+                               [both.reason[j] for j in pick], both.timing_ms, np.array([j >= n for j in pick]))
         from .droop import MIN_JOINT_MARGIN_RAD, _rotvec, is_normal_branch
 
         min_margin = MIN_JOINT_MARGIN_RAD if min_margin_rad is None else min_margin_rad
@@ -382,7 +407,7 @@ class CuroboReach:
             if qi is None or best_res[i] > max(accept_mm, tol_m * 1000.0):
                 reason[i] = f"droop not compensable (best residual {best_res[i]:.1f} mm+deg)"
                 continue
-            if not is_normal_branch(qi, model.arm):
+            if (self.variant == "branch" if normal_branch is None else normal_branch) and not is_normal_branch(qi, model.arm):
                 reason[i] = "off the normal branch"
                 continue
             if float(np.min(np.minimum(qi - lo, hi - qi))) < min_margin:
