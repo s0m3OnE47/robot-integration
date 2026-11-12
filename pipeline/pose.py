@@ -15,7 +15,7 @@ CLI (live, Jetson UDP stream; perception only, nothing moves)
 
 Meshes. FoundationPose's model-based mode needs a mesh per object. ``OBJECT_MESHES`` holds
 primitive meshes built from dimensions we actually know:
-  * ``remote`` - 114 x 34 x 11 mm box (user-supplied footprint; 11 mm height);
+  * ``remote`` - 114 x 34 x 14.6 mm box (user-supplied footprint; calipered 12.5-16.7 mm taper, mean slab);
   * ``box:<L>x<W>x<H>`` - any box/package from tape-measured dimensions in mm.
 Tape, scissors and the lotus cups have no measured geometry, so they are not supported
 in model-based mode (model-free mode needs reference views and BundleSDF, not built).
@@ -45,7 +45,10 @@ FP_ROOT = Path(os.environ.get("OPENARM_FP_ROOT", Path.home() / "Projects/Work/gr
 FP_PY = Path(os.environ.get("OPENARM_FP_PYTHON", Path.home() / "miniconda3/envs/foundationpose/bin/python"))
 WORKER = Path(__file__).resolve().parent / "pose_worker.py"
 MESH_DIR = ROOT / "outputs" / "pose" / "meshes"
-OBJECT_DIMS_MM = {"remote": (114.0, 34.0, 11.0)}
+# remote: 114 x 34 mm footprint (user-supplied); thickness calipered 2026-11-12 at 12.5 mm (thin end)
+# to 16.7 mm (thick end). Which end is thick is not known (the stereo does not resolve the taper), so
+# the mesh is a slab of the mean, 14.6 mm.
+OBJECT_DIMS_MM = {"remote": (114.0, 34.0, 14.6)}
 
 
 def box_mesh_path(name: str) -> Path:
@@ -54,7 +57,8 @@ def box_mesh_path(name: str) -> Path:
         dims = tuple(float(v) for v in name[4:].lower().split("x"))
         tag = "box_" + "x".join(f"{d:g}" for d in dims)
     elif name in OBJECT_DIMS_MM:
-        dims, tag = OBJECT_DIMS_MM[name], name
+        dims = OBJECT_DIMS_MM[name]
+        tag = f"{name}_" + "x".join(f"{d:g}" for d in dims)  # dims in the name: a changed size is a new file
     else:
         raise ValueError(f"no geometry for {name!r}: known {sorted(OBJECT_DIMS_MM)} or box:LxWxH (mm)")
     MESH_DIR.mkdir(parents=True, exist_ok=True)

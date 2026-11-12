@@ -1098,12 +1098,15 @@ BF = os.environ.get("BENCH12_BF", "") == "1"
 # BENCH12_NOFOLD=1: normal branch only (operator decision 2026-11-12 with the approved WorkspaceBox)
 NOFOLD = os.environ.get("BENCH12_NOFOLD", "") == "1"
 KNOWN = os.environ.get("BENCH12_KNOWN", "") == "1"
-KNOWN_HEIGHTS = {"remote control": 0.011}  # pipeline/pose.py OBJECT_DIMS_MM remote (11 mm): not calipered
+# remote control: calipered 12.5-16.7 mm (2026-11-12), floor = 12.5 mm (object_height.KNOWN_OBJECT_HEIGHTS_M).
+# Runs before that (§12, §12.11 "_known") used the uncalipered 11 mm; BENCH12_KNOWN_LEGACY=1 reproduces them.
+KNOWN_HEIGHTS = ({"remote control": 0.011} if os.environ.get("BENCH12_KNOWN_LEGACY") == "1"
+                 else {"remote control": 0.0125})
 TABLE_SIGMA = 0.00145  # median plane-fit rms of the geometry step (1.4-1.5 mm)
 # the pipeline executes with the LEFT arm (run_instruction --arm left, auto_session); BENCH12_ARM=auto
 # picks per object by centroid y (left if y >= 0), as a comparison
 ARM_MODE = os.environ.get("BENCH12_ARM", "left")
-VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym") + ("_bf" if BF else "") + ("_nofold" if NOFOLD else "")
+VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + (("_known" if os.environ.get("BENCH12_KNOWN_LEGACY") == "1" else "_caliper") if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym") + ("_bf" if BF else "") + ("_nofold" if NOFOLD else "")
 
 
 def arm_for(y: float) -> str:
@@ -1188,7 +1191,7 @@ def _seg_info12(depth, masks, labels, K, T, top):
         seg[m] = i + 1
     si = segment_geometry(depth, seg, K, T, {str(i + 1): (labels[i] if i < len(labels) else "") for i in range(len(masks))})
     return seg_info_heights(si, depth, seg, K, T, top, table_sigma_m=TABLE_SIGMA,
-                            known_heights_m=KNOWN_HEIGHTS if KNOWN else None)
+                            known_heights_m=KNOWN_HEIGHTS if KNOWN else {})
 
 
 def step_reach12() -> None:

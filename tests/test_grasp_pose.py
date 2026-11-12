@@ -82,7 +82,7 @@ def test_remote_box_mesh_dimensions(tmp_path, monkeypatch) -> None:
     p = PO.box_mesh_path("remote")
     v = np.array([[float(x) for x in ln.split()[1:4]] for ln in p.read_text().splitlines() if ln.startswith("v ")])
     ext = v.max(0) - v.min(0)
-    assert np.allclose(ext, [0.114, 0.034, 0.011], atol=1e-6)
+    assert np.allclose(ext, [0.114, 0.034, 0.0146], atol=1e-6)  # calipered 12.5-16.7 mm taper, mean slab
     q = PO.box_mesh_path("box:200x100x50")
     v = np.array([[float(x) for x in ln.split()[1:4]] for ln in q.read_text().splitlines() if ln.startswith("v ")])
     assert np.allclose(v.max(0) - v.min(0), [0.2, 0.1, 0.05], atol=1e-6)

@@ -32,6 +32,13 @@ from typing import Any, Dict, Optional
 import numpy as np
 
 
+# Measured object heights (metres) for the known-height floor, by detector label. Used only to lift a
+# RESOLVED object (one the stereo sees above the table noise) that reads lower than it is.
+#   remote control: calipered by the operator 2026-11-12, 12.5 mm at the thin end to 16.7 mm at the
+#                   thick end (it tapers); the floor uses the thinnest, 12.5 mm.
+KNOWN_OBJECT_HEIGHTS_M = {"remote control": 0.0125, "remote": 0.0125}
+
+
 def object_height(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray, table_top_z: float, *,
                   other_masks: Optional[np.ndarray] = None, erode_px: int = 2, ring_in_px: int = 6,
                   ring_out_px: int = 20, percentile: float = 90.0, min_core_px: int = 30,
@@ -93,12 +100,16 @@ def object_height(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_body_cam
 def seg_info_heights(seg_info: Dict[str, Dict[str, Any]], depth: np.ndarray, seg: np.ndarray, K: np.ndarray,
                      T_body_cam: np.ndarray, table_top_z: float, *, table_sigma_m: Optional[float] = None,
                      known_heights_m: Optional[Dict[str, float]] = None) -> Dict[str, Dict[str, Any]]:
-    """``segment_geometry`` output with ``top_z`` replaced by :func:`object_height` (kept when it fails)."""
+    """``segment_geometry`` output with ``top_z`` replaced by :func:`object_height` (kept when it fails).
+
+    ``known_heights_m``: label -> measured height floor; ``None`` uses :data:`KNOWN_OBJECT_HEIGHTS_M`,
+    ``{}`` disables the floor."""
     out = {k: dict(v) for k, v in seg_info.items()}
     for sid, v in out.items():
         m = seg == int(sid)
         others = (seg > 0) & ~m
-        kh = (known_heights_m or {}).get(str(v.get("label", "")).strip().lower())
+        table = KNOWN_OBJECT_HEIGHTS_M if known_heights_m is None else known_heights_m
+        kh = table.get(str(v.get("label", "")).strip().lower())
         r = object_height(depth, m, K, T_body_cam, table_top_z, other_masks=others, table_sigma_m=table_sigma_m,
                           known_height_m=kh)
         v["height_estimate"] = r

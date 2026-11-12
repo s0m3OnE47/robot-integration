@@ -833,17 +833,30 @@ floor (0.251 m), with the other object in the world:
 
 ### 12.6 Which grasp would the arm execute?
 
-* **Remote:** as the rule stands, **none**: the stereo reads it 5.7–6.8 mm tall, under the 8 mm minimum. With its
-  model height (11 mm, *not calipered*) as a floor, the default source (GraspGen-X TRT) gives a **top-down grasp at TCP ≈
-  (0.284–0.301, 0.124–0.142, 0.253)**, closing **≈ 39–40 mm**, jaws 1.1–1.4° off the short axis, left arm.
-  * **With the normal-branch limits** (`BENCH12_VARIANT=branch BENCH12_KNOWN=1`, the configuration whose droop
-    compensation is characterised): droop residual 0.13–1.0 mm(+°), settled pose collision-free, **planned
-    collision-free home → pre-grasp → grasp → lift on 4 of 4 captures, 251–266 ms**. This is the grasp to execute.
-  * With the free limits, 3 of the 14 executed remote grasps (GraspGen-X PyTorch on `130259`/`130324`, TRT on
-    `130259`) came back on the **folded branch** (J1 ≈ −3.4 rad), whose droop is not characterised, and that TRT one is the
-    plan that failed at the lift. So: use the free model to find reach, and execute normal-branch solutions first
-    (a second, branch-limited solver), with the folded branch only as a fallback once its droop is measured.
-  * One caliper measurement of the remote's thickness settles whether the 11 mm floor is real.
+* **Remote — calipered 2026-11-12 (supersedes the "none / 11 mm" answer below and in §12.11–12.12):** thickness
+  **12.5 mm (thin end) to 16.7 mm (thick end)**, measured by the operator. The known-height floor is 12.5 mm
+  (`object_height.KNOWN_OBJECT_HEIGHTS_M`, resolved objects only; unknown objects keep the 8 mm rule). The stereo
+  reads 5.7–6.8 mm, resolved, so it is lifted to 12.5 mm and passes. Rerun on the same 4 captures, approved box,
+  normal branch only (`BENCH12_BF=1 BENCH12_NOFOLD=1 BENCH12_KNOWN=1`, `rows_reach12_brushremote_caliper_bf_nofold.json`):
+  * **Executed (default source, GraspGen-X TRT): top-down at TCP (0.284–0.302, 0.124–0.142, 0.2526) m, left arm,
+    normal branch, planned collision-free home → pre-grasp → grasp → lift on 4 / 4 captures (248–272 ms), goal set
+    4 / 4.** GraspGen-X PyTorch 4 / 4, reach-aware 4 / 4, analytic 2 / 2 (only 2 captures had a candidate), CGN 2 / 4.
+  * **Jaw:** the jaws close across the remote's **width**, not its thickness. Closing width 38.9–40.0 mm against a
+    stereo width of 36.5–37.6 mm (true footprint 34 mm), within 0.9–1.4° of the short axis; 40 mm is well inside the
+    80 mm guard limit. The 12.5–16.7 mm thickness sets the finger overlap, below.
+  * **Height clears the table:** TCP at 0.2526 m, the guard floor (`workspace_zmin` 0.251 + 0.5 mm). The pads' lowest
+    point (TCP − `FINGERTIP_Z` 5.5 mm − `TIP_RADIUS` 3 mm) is at 0.2441 m, **5.6 mm above the 0.2385 m table**
+    (the guard requires 4 mm, and `check_target` passes). The pads overlap **6.9 mm (thin end) to 11.1 mm (thick end)**
+    of the remote's side.
+  * **FoundationPose with the measured thickness** (`pose.py` mesh 114 × 34 × **14.6 mm**, the mean of the taper: the
+    stereo heights along the remote, 5.3–8.3 mm by quarter, show no monotonic taper, so the thick end could not be
+    identified). Registration 851 ms (TRT) / 1600 ms (PyTorch), tracking 16.5 / 24.8 ms, jitter ≤ 0.1 mm / 0.3°,
+    centre 1.2–1.9 mm from the mask centroid, yaw ≤ 0.5°; TRT vs PyTorch 0.01–0.29 mm (180° = box symmetry).
+    **Absolute height check: fails.** The mesh's bottom-face centre sits **8.5–9.4 mm below** the table (target
+    0.2385–0.2396; lowest corner −11.4 to −12.2 mm with a spurious 3.0–5.8° tilt), and its top at +5.2–6.0 mm, i.e. on
+    the stereo surface. FFS reads the dark remote's top about 7–9 mm low, and FoundationPose fits the mesh to that
+    surface. So FoundationPose's z is not usable for this object: the grasp height comes from the table plane +
+    guard floor, not from the pose. FoundationPose's x/y and yaw agree with the mask to 2 mm and 0.5°.
 * **Brush:** **none from any generator.** The left arm cannot reach where they grasp (the head), and the right arm cannot
   reach their pre-grasps. A collision-free, planned grasp exists on the **handle at x ≈ 0.277, y −0.047 … −0.017,
   jaws across the 16–17 mm handle, tilted 15°** (probe; 8/8 planned, ~0.26 s). Producing it needs a reach-aware
