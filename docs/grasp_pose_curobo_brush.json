@@ -1,0 +1,2593 @@
+{
+ "captures": [
+  "20261112_120645",
+  "20261112_120708",
+  "20261112_120730",
+  "20261112_120754"
+ ],
+ "prompt": "brush.",
+ "table_top_z_used": 0.2385,
+ "warmup_frames": 1,
+ "repeats": 2,
+ "timing_summary_ms": {
+  "end_to_end|analytic": {
+   "n": 8,
+   "median": 191.74568547168747,
+   "mean": 194.15002985624596,
+   "std": 7.33246771289213,
+   "min": 190.31731301220134,
+   "max": 213.41701195342466
+  },
+  "end_to_end|graspgenx_pytorch": {
+   "n": 8,
+   "median": 393.34190799854696,
+   "mean": 393.387568226899,
+   "std": 3.622785885640056,
+   "min": 387.69406598294154,
+   "max": 398.1959879747592
+  },
+  "end_to_end|graspgenx_trt": {
+   "n": 8,
+   "median": 365.6966089911293,
+   "mean": 367.4067363899667,
+   "std": 4.081967765180314,
+   "min": 363.9598000445403,
+   "max": 376.16848800098523
+  },
+  "grasp_only|analytic": {
+   "n": 8,
+   "median": 15.153292479226366,
+   "mean": 15.143522876314819,
+   "std": 0.3721130890624268,
+   "min": 14.674415986519307,
+   "max": 15.677054005209357
+  },
+  "grasp_only|cgn": {
+   "n": 8,
+   "median": 154.6220004966017,
+   "mean": 156.0711413694662,
+   "std": 3.32154411500979,
+   "min": 153.34604401141405,
+   "max": 164.0654620132409
+  },
+  "grasp_only|graspgenx_pytorch": {
+   "n": 8,
+   "median": 212.09850499872118,
+   "mean": 212.59514736448182,
+   "std": 1.9962291954853677,
+   "min": 210.0433399900794,
+   "max": 215.49364196835086
+  },
+  "grasp_only|graspgenx_trt": {
+   "n": 8,
+   "median": 173.68173800059594,
+   "mean": 173.4682106252876,
+   "std": 0.7922948027456425,
+   "min": 172.0219980343245,
+   "max": 174.70143898390234
+  },
+  "grasp_plus_curobo_reach|hybrid_relaxed": {
+   "n": 8,
+   "median": 1559.0119929984212,
+   "mean": 1228.5916574910516,
+   "std": 582.7904122969229,
+   "min": 215.5795429716818,
+   "max": 1592.6685759914108
+  },
+  "grasp_plus_curobo_reach|hybrid_strict": {
+   "n": 8,
+   "median": 226.6527450119611,
+   "mean": 225.3523873805534,
+   "std": 5.248587955941971,
+   "min": 215.77646298101172,
+   "max": 231.76386300474405
+  },
+  "pose_register|foundationpose_pytorch": {
+   "n": 11,
+   "median": 1602.2161320433952,
+   "mean": 1598.6146561071191,
+   "std": 9.456961470040289,
+   "min": 1583.2549150218256,
+   "max": 1617.7256640512496
+  },
+  "pose_register|foundationpose_trt": {
+   "n": 11,
+   "median": 842.845362960361,
+   "mean": 845.2552389829758,
+   "std": 7.163033602724375,
+   "min": 834.947201947216,
+   "max": 862.9493459593505
+  },
+  "pose_track|foundationpose_pytorch": {
+   "n": 120,
+   "median": 24.45180047652684,
+   "mean": 25.020616885255247,
+   "std": 2.494892669569288,
+   "min": 21.419650001917034,
+   "max": 31.28284798003733
+  },
+  "pose_track|foundationpose_trt": {
+   "n": 120,
+   "median": 17.620442988118157,
+   "mean": 17.95264762865069,
+   "std": 1.153615784746764,
+   "min": 15.890555980149657,
+   "max": 22.50300400191918
+  }
+ },
+ "grasp_peak_mib": {
+  "graspgenx_pytorch": {
+   "startup_s": 9.051442384719849,
+   "runtime": "pytorch",
+   "peak_mib": 585.15283203125
+  },
+  "graspgenx_trt": {
+   "startup_s": 8.44822382926941,
+   "runtime": "trt",
+   "peak_mib": 585.1552734375
+  }
+ },
+ "cgn_peak_mib": 412.791259765625,
+ "e2e_vram_mib": {
+  "desktop_baseline_mib": 781.0,
+  "sam31_trt_mib": 3819.0,
+  "sam31_trt+ffs_trt_mib": 5312.0,
+  "sam31_trt+ffs_trt+graspgenx_pytorch_mib": 6207.0,
+  "sam31_trt+ffs_trt+graspgenx_trt_mib": 6513.0
+ },
+ "vram_combined_mib": {
+  "total_mib": 10240,
+  "baseline": 930.0,
+  "+sam31_trt": 3984.0,
+  "+ffs_trt": 5477.0,
+  "+graspgenx_trt": 6676.0,
+  "+curobo_ik": 7848.0,
+  "+curobo_planner": 8178.0,
+  "+foundationpose_pytorch": 9811.0,
+  "foundationpose": "failed with everything resident: RuntimeError: FoundationPose register failed: OutOfMemoryError: CUDA out of memory. Tried to allocate 74.00 MiB. GPU 0 has a total capacity of 9.64 GiB of which 63.12 MiB is free. Process 60627 has 219.56 MiB memor",
+  "after_close": 947.0
+ },
+ "curobo": {
+  "startup_s": 14.63698124885559,
+  "vram": {
+   "before_mib": 1181.0,
+   "curobo_ik_mib": 2301.0,
+   "curobo_ik+planner_mib": 3140.0,
+   "curobo+graspgenx_trt_mib": 4356.0
+  },
+  "peak_mib": 1456.02783203125,
+  "q_home": [
+   0.03778797950297987,
+   -0.8341834907675688,
+   1.0168622688554378,
+   0.9140673840260031,
+   -1.2115594509942462,
+   0.0369383302654286,
+   1.1234124867939925
+  ],
+  "home_xyz": [
+   0.3,
+   0.3,
+   0.3
+  ]
+ },
+ "probe": {
+  "run": "20261112_120645",
+  "floor_z": 0.251,
+  "table_top_z": 0.2385,
+  "split_x": 0.38844999999999996,
+  "probe": [
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 1.1744306587069722,
+    "reason": ""
+   },
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 1.6634474131432255,
+    "reason": ""
+   },
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 1.7464201469226304,
+    "reason": ""
+   },
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.18632599511699427,
+    "reason": ""
+   },
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 78.26866531857108,
+    "reason": "droop not compensable (best residual 78.3 mm+deg)"
+   },
+   {
+    "x": 0.27,
+    "y": 0.0121,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.2732783500171852,
+    "reason": ""
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.4870475442744452,
+    "reason": ""
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 1.7101840314475196,
+    "reason": ""
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.2558421219708708,
+    "reason": ""
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 80.40305806214181,
+    "reason": "droop not compensable (best residual 80.4 mm+deg)"
+   },
+   {
+    "x": 0.28,
+    "y": 0.0118,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.7407942307869062,
+    "reason": ""
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.9894909747696936,
+    "reason": ""
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.3942398504619675,
+    "reason": ""
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.18904556782067258,
+    "reason": ""
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 13.318242993889482,
+    "reason": "droop not compensable (best residual 13.3 mm+deg)"
+   },
+   {
+    "x": 0.29,
+    "y": 0.0114,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 2.5602606961291223,
+    "reason": ""
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.878154697417321,
+    "reason": ""
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.2221987227308454,
+    "reason": ""
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.5401885229210482,
+    "reason": ""
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 4.109698766940978,
+    "reason": ""
+   },
+   {
+    "x": 0.3,
+    "y": 0.0111,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 72.4286360326831,
+    "reason": "droop not compensable (best residual 72.4 mm+deg)"
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.8523047687454474,
+    "reason": ""
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 72.43260946458362,
+    "reason": "droop not compensable (best residual 72.4 mm+deg)"
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.18166260241566778,
+    "reason": ""
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 74.62881584491392,
+    "reason": "droop not compensable (best residual 74.6 mm+deg)"
+   },
+   {
+    "x": 0.31,
+    "y": 0.0107,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 3.1997385247426653,
+    "reason": ""
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.28327530766753267,
+    "reason": ""
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.32,
+    "y": 0.0104,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 2.8138737320766944,
+    "reason": ""
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 2.9224282551763867,
+    "reason": ""
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.33,
+    "y": 0.01,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 2.3769967063941047,
+    "reason": ""
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 0.5894687382142381,
+    "reason": ""
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.34,
+    "y": 0.0097,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": true,
+    "feasible": true,
+    "residual": 2.464641587087337,
+    "reason": ""
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 86.2929263466952,
+    "reason": "droop not compensable (best residual 86.3 mm+deg)"
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.35,
+    "y": 0.0093,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 83.4020511254075,
+    "reason": "droop not compensable (best residual 83.4 mm+deg)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 84.17004851502443,
+    "reason": "droop not compensable (best residual 84.2 mm+deg)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": true,
+    "ik_world": true,
+    "compensated": false,
+    "feasible": false,
+    "residual": 81.67777933588377,
+    "reason": "droop not compensable (best residual 81.7 mm+deg)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.36,
+    "y": 0.009,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.37,
+    "y": 0.0086,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.38,
+    "y": 0.0083,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": true,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.39,
+    "y": 0.0079,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.4,
+    "y": 0.0076,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": -15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": 0.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 0.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   },
+   {
+    "x": 0.41,
+    "y": 0.0072,
+    "jaw_offset_deg": 15.0,
+    "tilt_deg": 15.0,
+    "on_handle": false,
+    "ik_free": false,
+    "ik_world": false,
+    "compensated": false,
+    "feasible": false,
+    "residual": Infinity,
+    "reason": "unreachable (no IK even without the world)"
+   }
+  ],
+  "agreement": [
+   {
+    "set": "probe",
+    "xyz": [
+     0.27,
+     0.0121,
+     0.251
+    ],
+    "old_ms": 1702.0938450004905,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.8013036642198877,
+    "q_diff_max_deg": 4.279498452800234
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.27,
+     0.0121,
+     0.251
+    ],
+    "old_ms": 1790.8915629959665,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.3355393610711756,
+    "q_diff_max_deg": 5.250346468171919
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.28,
+     0.0118,
+     0.251
+    ],
+    "old_ms": 1510.6412380118854,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 2.497967916156054,
+    "q_diff_max_deg": 9.371353553158567
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.28,
+     0.0118,
+     0.251
+    ],
+    "old_ms": 1986.67246196419,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.24993687438105266,
+    "q_diff_max_deg": 4.849472939750559
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.29,
+     0.0114,
+     0.251
+    ],
+    "old_ms": 1702.9407960362732,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.4559738854041967,
+    "q_diff_max_deg": 19.683853778480188
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.29,
+     0.0114,
+     0.251
+    ],
+    "old_ms": 1995.6785310059786,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.153345069379008,
+    "q_diff_max_deg": 1.2922968270888342
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.3,
+     0.0111,
+     0.251
+    ],
+    "old_ms": 1924.803898029495,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.9280367482806012,
+    "q_diff_max_deg": 13.497757445705489
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.3,
+     0.0111,
+     0.251
+    ],
+    "old_ms": 2242.666450969409,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.4209531866862453,
+    "q_diff_max_deg": 4.98389067948865
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.31,
+     0.0107,
+     0.251
+    ],
+    "old_ms": 1814.1263290308416,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "droop not compensable (best residual 72.5 mm+deg)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 7 unreachable, 5 not converged (best residual 73.4 mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.31,
+     0.0107,
+     0.251
+    ],
+    "old_ms": 1395.1103699509986,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.23351562466514972,
+    "q_diff_max_deg": 8.307296907468164
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.32,
+     0.0104,
+     0.251
+    ],
+    "old_ms": 1442.0411600149237,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.32,
+     0.0104,
+     0.251
+    ],
+    "old_ms": 1496.1530389846303,
+    "old_ok": true,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "droop not compensable (best residual 5.1 mm+deg)",
+    "old_reason": ""
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.33,
+     0.01,
+     0.251
+    ],
+    "old_ms": 1524.3071999866515,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.33,
+     0.01,
+     0.251
+    ],
+    "old_ms": 1527.4477829807438,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 0.25442569692770445,
+    "q_diff_max_deg": 27.468422231421933
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.34,
+     0.0097,
+     0.251
+    ],
+    "old_ms": 1444.0284670563415,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.34,
+     0.0097,
+     0.251
+    ],
+    "old_ms": 1721.3865779922344,
+    "old_ok": true,
+    "curobo_ok": true,
+    "curobo_feasible": true,
+    "curobo_reason": "",
+    "old_reason": "",
+    "settled_diff_mm": 1.1496948458708085,
+    "q_diff_max_deg": 10.480897763866306
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.35,
+     0.0093,
+     0.251
+    ],
+    "old_ms": 1444.3169019650668,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.35,
+     0.0093,
+     0.251
+    ],
+    "old_ms": 1753.6688360269181,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "droop not compensable (best residual 86.3 mm+deg)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 7 unreachable, 5 not converged (best residual 82.7 mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.36,
+     0.009,
+     0.251
+    ],
+    "old_ms": 1444.259679003153,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.36,
+     0.009,
+     0.251
+    ],
+    "old_ms": 1445.359465025831,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "droop not compensable (best residual 81.5 mm+deg)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.37,
+     0.0086,
+     0.251
+    ],
+    "old_ms": 1451.3859309954569,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.37,
+     0.0086,
+     0.251
+    ],
+    "old_ms": 1456.7671759868972,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.38,
+     0.0083,
+     0.251
+    ],
+    "old_ms": 1432.4170649633743,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "probe",
+    "xyz": [
+     0.38,
+     0.0083,
+     0.251
+    ],
+    "old_ms": 1438.7859030393884,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2594,
+     -0.0836,
+     0.2523
+    ],
+    "old_ms": 1437.0554289780557,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3335,
+     0.1918,
+     0.2945
+    ],
+    "old_ms": 1455.3653660113923,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3795,
+     -0.0989,
+     0.3196
+    ],
+    "old_ms": 1443.9017649856396,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2386,
+     0.2453,
+     0.2943
+    ],
+    "old_ms": 1439.4451180123724,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.293,
+     -0.0887,
+     0.2609
+    ],
+    "old_ms": 1663.3724739658646,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3354,
+     0.0535,
+     0.3308
+    ],
+    "old_ms": 1593.709649052471,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3508,
+     0.1602,
+     0.3061
+    ],
+    "old_ms": 1431.3865290023386,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3587,
+     0.1101,
+     0.2758
+    ],
+    "old_ms": 1448.2858999981545,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3957,
+     0.2736,
+     0.2796
+    ],
+    "old_ms": 1476.9929680041969,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3307,
+     0.0352,
+     0.2823
+    ],
+    "old_ms": 1604.8155900207348,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.25,
+     0.1493,
+     0.2577
+    ],
+    "old_ms": 1471.6114480397664,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2527,
+     0.2506,
+     0.2557
+    ],
+    "old_ms": 1445.5946200178005,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2331,
+     0.0801,
+     0.3147
+    ],
+    "old_ms": 1448.863111960236,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.289,
+     -0.0206,
+     0.2583
+    ],
+    "old_ms": 1443.8730250112712,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2657,
+     0.1688,
+     0.267
+    ],
+    "old_ms": 1509.1045739827678,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2232,
+     0.1516,
+     0.3252
+    ],
+    "old_ms": 1563.9388400013559,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.41,
+     0.1,
+     0.285
+    ],
+    "old_ms": 1543.6309310025536,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.4088,
+     0.084,
+     0.3116
+    ],
+    "old_ms": 1448.6891760025173,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3164,
+     0.2143,
+     0.2842
+    ],
+    "old_ms": 1449.5380310108885,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.4051,
+     -0.054,
+     0.3093
+    ],
+    "old_ms": 1441.6005539824255,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.4129,
+     -0.0941,
+     0.3201
+    ],
+    "old_ms": 1441.0224430030212,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.2327,
+     0.2891,
+     0.3222
+    ],
+    "old_ms": 1478.1578909605742,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3056,
+     -0.0071,
+     0.3152
+    ],
+    "old_ms": 1469.9878779938444,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   },
+   {
+    "set": "random",
+    "xyz": [
+     0.3186,
+     0.0771,
+     0.3255
+    ],
+    "old_ms": 1435.6053569936194,
+    "old_ok": false,
+    "curobo_ok": false,
+    "curobo_feasible": false,
+    "curobo_reason": "unreachable (no IK even without the world)",
+    "old_reason": "cannot compensate: dls: 12 seeds, 12 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected"
+   }
+  ],
+  "map": {
+   "resolution_m": 0.02,
+   "x": [
+    0.2,
+    0.49999999999999983
+   ],
+   "y": [
+    -0.2,
+    0.29999999999999977
+   ],
+   "z": [
+    0.251,
+    0.271,
+    0.301
+   ],
+   "jaw_yaw_bins_deg": [
+    0,
+    30,
+    60,
+    90,
+    120,
+    150
+   ],
+   "tilt_bins_deg": [
+    0.0,
+    20.0
+   ],
+   "cells": 14976,
+   "reachable_cells": 494,
+   "build_s": 36.71579445595853,
+   "lookup_us": 14.808873061156191,
+   "test_n": 512,
+   "test_reachable": 29,
+   "false_negative": 16,
+   "false_positive": 16,
+   "fn_rate_of_reachable": 0.5517241379310345,
+   "fp_rate_of_unreachable": 0.033126293995859216,
+   "note": "kinematic IK only (self-collision, no world, no droop); neighbour-dilated lookup"
+  },
+  "probe_timing_ms": {
+   "ik_free_ms": 318.17099096952006,
+   "ik_world_ms": 1050.1192749943584,
+   "droop_ik_ms": 1581.272215989884,
+   "droop_model_ms": 314.8703189799562,
+   "collide_ms": 2.308289986103773,
+   "total_ms": 3317.870730999857
+  },
+  "plans": [
+   {
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 284.4388009980321,
+    "status": "Planning to lift pose succeeded.",
+    "goalset_index": 5,
+    "n_waypoints": 1000
+   },
+   {
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 269.84328497201204,
+    "status": "Planning to lift pose succeeded.",
+    "goalset_index": 0,
+    "n_waypoints": 1000
+   },
+   {
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 272.75705098873004,
+    "status": "Planning to lift pose succeeded.",
+    "goalset_index": 5,
+    "n_waypoints": 1000
+   },
+   {
+    "single": {
+     "x": 0.27,
+     "y": 0.0121,
+     "jaw_offset_deg": -15.0,
+     "tilt_deg": 0.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 274.9812830006704
+   },
+   {
+    "single": {
+     "x": 0.27,
+     "y": 0.0121,
+     "jaw_offset_deg": -15.0,
+     "tilt_deg": 15.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 275.7302769459784
+   },
+   {
+    "single": {
+     "x": 0.27,
+     "y": 0.0121,
+     "jaw_offset_deg": 0.0,
+     "tilt_deg": 0.0,
+     "on_handle": true
+    },
+    "success": false,
+    "approach_success": false,
+    "grasp_success": false,
+    "lift_success": false,
+    "ms": 509.4947509933263
+   },
+   {
+    "single": {
+     "x": 0.27,
+     "y": 0.0121,
+     "jaw_offset_deg": 0.0,
+     "tilt_deg": 15.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 270.5132919945754
+   },
+   {
+    "single": {
+     "x": 0.28,
+     "y": 0.0118,
+     "jaw_offset_deg": -15.0,
+     "tilt_deg": 0.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 265.3211129945703
+   },
+   {
+    "single": {
+     "x": 0.28,
+     "y": 0.0118,
+     "jaw_offset_deg": -15.0,
+     "tilt_deg": 15.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 267.8964849910699
+   },
+   {
+    "single": {
+     "x": 0.28,
+     "y": 0.0118,
+     "jaw_offset_deg": 0.0,
+     "tilt_deg": 0.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 267.74564100196585
+   },
+   {
+    "single": {
+     "x": 0.28,
+     "y": 0.0118,
+     "jaw_offset_deg": 0.0,
+     "tilt_deg": 15.0,
+     "on_handle": true
+    },
+    "success": true,
+    "approach_success": true,
+    "grasp_success": true,
+    "lift_success": true,
+    "ms": 267.08468195283785
+   }
+  ],
+  "agreement_curobo_batch_ms": 1396.7814180068672,
+  "probe_map_agree": 54,
+  "probe_n": 90,
+  "curobo_peak_mib": 1578.8564453125,
+  "vram_curobo_ik+planner_mib": 3479.0
+ },
+ "pose": {
+  "mesh": "/home/aniket/Projects/Work/robot-integration/outputs/pose/meshes/brush_approx_2box.obj",
+  "mesh_dims_mm": {
+   "head": [
+    107.0,
+    45.0,
+    10.0
+   ],
+   "handle": [
+    106.0,
+    15.0,
+    10.0
+   ]
+  },
+  "poses": {
+   "pytorch|20261112_120645": [
+    [
+     -0.030524292960762978,
+     -0.9995045065879822,
+     0.007692248094826937,
+     0.03294169530272484
+    ],
+    [
+     0.7894203066825867,
+     -0.01938655413687229,
+     0.6135469675064087,
+     0.06148302182555199
+    ],
+    [
+     -0.6130937337875366,
+     0.02480054646730423,
+     0.7896208167076111,
+     0.5802967548370361
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "pytorch|20261112_120708": [
+    [
+     -0.027894845232367516,
+     -0.999609112739563,
+     0.0018715310143306851,
+     0.032975610345602036
+    ],
+    [
+     0.7980592250823975,
+     -0.02114296332001686,
+     0.6022078394889832,
+     0.06033463403582573
+    ],
+    [
+     -0.601932942867279,
+     0.018292084336280823,
+     0.7983370423316956,
+     0.5801814198493958
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "pytorch|20261112_120730": [
+    [
+     -0.02921292744576931,
+     -0.9995082020759583,
+     -0.011400188319385052,
+     0.03283727169036865
+    ],
+    [
+     0.7879154086112976,
+     -0.030043771490454674,
+     0.615050196647644,
+     0.06182129308581352
+    ],
+    [
+     -0.6150901913642883,
+     0.008985074236989021,
+     0.7884055972099304,
+     0.5788770914077759
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "pytorch|20261112_120754": [
+    [
+     -0.02777441218495369,
+     0.9996122121810913,
+     0.0019527394324541092,
+     0.03284578025341034
+    ],
+    [
+     0.7911134362220764,
+     0.023175286129117012,
+     -0.611230194568634,
+     0.0601862370967865
+    ],
+    [
+     -0.6110384464263916,
+     -0.015431731007993221,
+     -0.7914505004882812,
+     0.5789760947227478
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "trt|20261112_120645": [
+    [
+     -0.03208043798804283,
+     -0.9994834661483765,
+     -0.00190235476475209,
+     0.03300946578383446
+    ],
+    [
+     0.787665605545044,
+     -0.026453254744410515,
+     0.6155349016189575,
+     0.061414021998643875
+    ],
+    [
+     -0.6152672171592712,
+     0.018248291686177254,
+     0.7881073951721191,
+     0.57994544506073
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "trt|20261112_120708": [
+    [
+     -0.026328707113862038,
+     0.9996461868286133,
+     -0.0037947825621813536,
+     0.03289485350251198
+    ],
+    [
+     0.8012564182281494,
+     0.01883326843380928,
+     -0.5980247855186462,
+     0.06124313920736313
+    ],
+    [
+     -0.5977416038513184,
+     -0.018785879015922546,
+     -0.801468551158905,
+     0.5796088576316833
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "trt|20261112_120730": [
+    [
+     -0.02500608190894127,
+     -0.9994603991508484,
+     -0.021299725398421288,
+     0.032806266099214554
+    ],
+    [
+     0.7857193946838379,
+     -0.03282254561781883,
+     0.6177116632461548,
+     0.06122000887989998
+    ],
+    [
+     -0.6180773973464966,
+     -0.001289083156734705,
+     0.7861161828041077,
+     0.5791691541671753
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "trt|20261112_120754": [
+    [
+     -0.03022262640297413,
+     0.9994856715202332,
+     0.010725288651883602,
+     0.032821062952280045
+    ],
+    [
+     0.7882418036460876,
+     0.03043028898537159,
+     -0.614612877368927,
+     0.061563581228256226
+    ],
+    [
+     -0.6146232485771179,
+     -0.010121042840182781,
+     -0.7887558341026306,
+     0.5794578194618225
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "checks": [
+   {
+    "runtime": "pytorch",
+    "run": "20261112_120645",
+    "track_jitter_mm": 0.6434308244796787,
+    "track_jitter_deg": 1.8518278064600315,
+    "long_axis_yaw_fp_deg": 178.24653819761744,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.2465381976174399,
+    "centre_vs_mask_centroid_mm": 11.499928001644674,
+    "bottom_minus_table_mm": -9.098945054243663,
+    "tilt_from_table_deg": 4.041750960743128
+   },
+   {
+    "runtime": "pytorch",
+    "run": "20261112_120708",
+    "track_jitter_mm": 0.9542695434282238,
+    "track_jitter_deg": 2.1640225452794097,
+    "long_axis_yaw_fp_deg": 178.39904889793647,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.39904889793646703,
+    "centre_vs_mask_centroid_mm": 10.688078795043607,
+    "bottom_minus_table_mm": -6.725184977634524,
+    "tilt_from_table_deg": 3.2001469721491027
+   },
+   {
+    "runtime": "pytorch",
+    "run": "20261112_120730",
+    "track_jitter_mm": 1.5933267081806592,
+    "track_jitter_deg": 2.823303724886791,
+    "long_axis_yaw_fp_deg": 178.32159210359794,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.32159210359793633,
+    "centre_vs_mask_centroid_mm": 12.316865296625055,
+    "bottom_minus_table_mm": -8.360666915653765,
+    "tilt_from_table_deg": 4.1796907138706665
+   },
+   {
+    "runtime": "pytorch",
+    "run": "20261112_120754",
+    "track_jitter_mm": 0.8350473317420526,
+    "track_jitter_deg": 2.151305485415693,
+    "long_axis_yaw_fp_deg": 178.40483821954453,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.4048382195445299,
+    "centre_vs_mask_centroid_mm": 10.846039894073254,
+    "bottom_minus_table_mm": -6.780036209223795,
+    "tilt_from_table_deg": 3.8501807640913883
+   },
+   {
+    "runtime": "trt",
+    "run": "20261112_120645",
+    "track_jitter_mm": 0.8796655170746902,
+    "track_jitter_deg": 1.9981357307797114,
+    "long_axis_yaw_fp_deg": 178.15674850465768,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.15674850465768486,
+    "centre_vs_mask_centroid_mm": 11.640092501645913,
+    "bottom_minus_table_mm": -8.853286694396528,
+    "tilt_from_table_deg": 4.162253424686232
+   },
+   {
+    "runtime": "trt",
+    "run": "20261112_120708",
+    "track_jitter_mm": 1.0004685867079872,
+    "track_jitter_deg": 2.3282355473073064,
+    "long_axis_yaw_fp_deg": 178.4893782164146,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.4893782164145932,
+    "centre_vs_mask_centroid_mm": 11.759038661236996,
+    "bottom_minus_table_mm": -6.234508175649939,
+    "tilt_from_table_deg": 2.907067873689874
+   },
+   {
+    "runtime": "trt",
+    "run": "20261112_120730",
+    "track_jitter_mm": 0.7859726446705035,
+    "track_jitter_deg": 2.2060669730246825,
+    "long_axis_yaw_fp_deg": 178.5629514954824,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.5629514954823946,
+    "centre_vs_mask_centroid_mm": 11.654356867152737,
+    "bottom_minus_table_mm": -8.887746076461367,
+    "tilt_from_table_deg": 4.49783690178659
+   },
+   {
+    "runtime": "trt",
+    "run": "20261112_120754",
+    "track_jitter_mm": 1.0509222269278222,
+    "track_jitter_deg": 2.153671257884705,
+    "long_axis_yaw_fp_deg": 178.26363491343415,
+    "long_axis_yaw_pca_deg": 178.0,
+    "yaw_diff_deg": 0.2636349134341458,
+    "centre_vs_mask_centroid_mm": 11.721261203009579,
+    "bottom_minus_table_mm": -8.622782209788959,
+    "tilt_from_table_deg": 4.142205850310097
+   }
+  ],
+  "vram_pytorch_mib": 441.0,
+  "peak_mib_pytorch": 2620.328125,
+  "vram_trt_mib": 2445.0,
+  "peak_mib_trt": 2553.19287109375,
+  "parity": [
+   {
+    "run": "20261112_120645",
+    "dt_mm": 0.3643794356868365,
+    "dR_deg": 0.5743631201748582
+   },
+   {
+    "run": "20261112_120708",
+    "dt_mm": 1.0769079847265577,
+    "dR_deg": 179.89649420634427
+   },
+   {
+    "run": "20261112_120730",
+    "dt_mm": 0.6691821115301095,
+    "dR_deg": 0.6468117563530751
+   },
+   {
+    "run": "20261112_120754",
+    "dt_mm": 1.4593651104866991,
+    "dR_deg": 0.5783110973936081
+   }
+  ]
+ }
+}

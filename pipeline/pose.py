@@ -110,10 +110,16 @@ class FoundationPoseTracker:
             self.close()
             raise RuntimeError(f"FoundationPose worker failed: {h.get('error')}")
         self.runtime = h.get("runtime", "pytorch")
-        path = Path(mesh) if Path(mesh).suffix else box_mesh_path(mesh)
-        self._send({"cmd": "set_mesh", "path": str(path)})
-        h = self._recv_header()
+        # absolute: the worker runs with cwd = the FoundationPose checkout, not the caller's cwd
+        path = Path(mesh).expanduser().resolve() if Path(mesh).suffix else box_mesh_path(mesh)
+        try:
+            self._send({"cmd": "set_mesh", "path": str(path)})
+            h = self._recv_header()
+        except Exception:
+            self.close()  # do not leave a worker holding ~2 GB of VRAM behind a failed constructor
+            raise
         if not h.get("ok"):
+            self.close()
             raise RuntimeError(f"set_mesh failed: {h.get('error')}")
         self.mesh_path, self.mesh_extents = str(path), h["extents"]
         self.last_ms = float("nan")

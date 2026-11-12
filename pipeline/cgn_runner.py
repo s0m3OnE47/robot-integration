@@ -13,6 +13,10 @@ import sys
 import warnings
 from pathlib import Path
 
+# Contact-GraspNet's gripper base -> contact centre along its approach (contact_graspnet
+# config gripper depth for the Panda hand it was trained on)
+CGN_TCP_DEPTH = 0.1034
+
 
 def _silence_noise() -> None:
     """Mute TF C++ logs and common deprecation/YAML noise before imports."""
@@ -169,6 +173,12 @@ def main():
     serializable = {}
     for key in pred_grasps_cam:
         g = np.asarray(pred_grasps_cam[key])
+        if g.size:
+            # CGN poses sit at the Panda gripper base; everything downstream (rank_candidates,
+            # grasp_select, the guards) reads a grasp as the TCP between the pads. Move each
+            # pose CGN_TCP_DEPTH along its own approach (+Z) onto the contact centre.
+            g = g.reshape(-1, 4, 4).copy()
+            g[:, :3, 3] += CGN_TCP_DEPTH * g[:, :3, 2]
         s = np.asarray(scores[key]) if key in scores else np.zeros((len(g),))
         c = np.asarray(contact_pts[key]) if key in contact_pts else None
         entry = {
@@ -185,6 +195,8 @@ def main():
         json.dump(
             {
                 "segments": serializable,
+                "pose_origin": "tcp",  # raw gripper-base poses stay in the .npz
+                "cgn_tcp_depth_m": CGN_TCP_DEPTH,
                 "npz": str(out_npz),
                 "scene_npy": str(Path(args.np_path).resolve()),
             },

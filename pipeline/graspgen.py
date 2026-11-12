@@ -2,8 +2,9 @@
 
 ``generate_segment_grasps(source, depth, mask, K, T_body_cam, ...)`` returns the per-segment
 payload the pipeline already reads (``grasps`` 4x4 in the LEFT CAMERA frame in the
-Contact-GraspNet / analytic-sampler convention: origin at the TCP between the jaws,
-+Z approach, +X closing; plus ``scores``, ``widths``, ``source``), so
+analytic-sampler convention: origin at the TCP between the jaws, +Z approach, +X closing
+(Contact-GraspNet's raw poses sit at its gripper base, 103.4 mm behind the contact; see
+cgn_runner.CGN_TCP_DEPTH); plus ``scores``, ``widths``, ``source``), so
 ``autonomy.rank_candidates``, ``perceive.raise_thin_grasps``, the workspace box and the
 table guard consume it unchanged (``grasp_select.R_CGN_TO_TCP`` maps +X closing onto the
 OpenArm jaws' +Y).
@@ -118,12 +119,18 @@ class GraspGenX:
         except Exception:  # noqa: BLE001
             pass
 
-    def grasps(self, pc_body: np.ndarray, *, num_grasps: int = 200, topk: int = 60, planner: str = "graspmoe"):
-        """Object points (gravity-aligned body frame) -> (K x 4 x 4 GraspGenX base poses, conf, tags)."""
+    def grasps(self, pc_body: np.ndarray, *, num_grasps: int = 200, topk: int = 60, planner: str = "graspmoe",
+               seed: Optional[int] = 0):
+        """Object points (gravity-aligned body frame) -> (K x 4 x 4 GraspGenX base poses, conf, tags).
+
+        ``seed`` (default 0) makes the diffusion sampler deterministic for one input; ``None``
+        leaves the worker's generators running (a different answer every call)."""
+        if self._proc is None or self._proc.poll() is not None:
+            raise RuntimeError("GraspGenX worker is not running")
         pc = np.ascontiguousarray(pc_body, dtype=np.float32).reshape(-1, 3)
         with self._lock:
             self._send({"cmd": "grasps", "n": int(len(pc)), "num_grasps": num_grasps, "topk": topk,
-                        "planner": planner}, pc.tobytes())
+                        "planner": planner, "seed": seed}, pc.tobytes())
             h = self._recv_header()
             if not h.get("ok"):
                 raise RuntimeError(f"GraspGenX worker error: {h.get('error')}")
@@ -138,16 +145,70 @@ _client: Optional[GraspGenX] = None
 
 
 def get_client() -> GraspGenX:
+    """Shared worker; restarted if it died. Freed by :func:`close_client` (also at exit)."""
     global _client
+    if _client is not None and (_client._proc is None or _client._proc.poll() is not None):
+        _client = None  # a dead worker would fail every later call with EOFError
     if _client is None:
         _client = GraspGenX()
     return _client
 
 
+def close_client() -> None:
+    """Stop the shared worker and free its ~1-2 GB of VRAM (long-running callers: between phases)."""
+    global _client
+    c, _client = _client, None
+    if c is not None:
+        c.close()
+
+
+import atexit  # noqa: E402
+
+atexit.register(close_client)
+
+# Physical filters GraspGen-X does not apply itself: it sees the object cloud alone, with no
+# table, so it proposes horizontal and even upward approaches that would put a finger through
+# the table, and it scores grasps 0.85-0.95 whatever their width.
+MAX_TILT_DEG = float(os.environ.get("OPENARM_GRASPGEN_MAX_TILT_DEG", 45.0))  # approach vs straight down
+WIDTH_FIT_WEIGHT = float(os.environ.get("OPENARM_GRASPGEN_WIDTH_WEIGHT", 0.5))  # per jaw-max of excess width
+
+
+def filter_and_rank(T_body: np.ndarray, conf: np.ndarray, widths, *, max_tilt_deg: float = MAX_TILT_DEG,
+                    width_weight: float = WIDTH_FIT_WEIGHT):
+    """Indices of the kept grasps, best first, and their ranking scores.
+
+    Kept: a width estimate inside the jaw range [FINGER_MIN_GAP_M, FINGER_MAX_GAP_M] (no object
+    points between the pads means the pose is off the object; wider than the jaws cannot close),
+    and an approach within ``max_tilt_deg`` of straight down. Ranked by GraspGen-X confidence
+    minus ``width_weight`` x (width - narrowest kept width) / FINGER_MAX_GAP_M, so of two poses
+    the model scores alike, the one closing across the object's short side wins.
+    """
+    from .grasp_sampler import FINGER_MAX_GAP_M, FINGER_MIN_GAP_M
+
+    cos_max = float(np.cos(np.radians(max_tilt_deg)))
+    keep = []
+    for i, w in enumerate(widths):
+        if w is None or not (FINGER_MIN_GAP_M <= w <= FINGER_MAX_GAP_M):
+            continue
+        if -float(T_body[i][2, 2]) < cos_max:  # approach (+Z) must point down
+            continue
+        keep.append(i)
+    if not keep:
+        return [], []
+    wmin = min(float(widths[i]) for i in keep)
+    rank = {i: float(conf[i]) - width_weight * (float(widths[i]) - wmin) / FINGER_MAX_GAP_M for i in keep}
+    order = sorted(keep, key=lambda i: -rank[i])
+    return order, [rank[i] for i in order]
+
+
 def graspgenx_segment(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray, *,
                       client: Optional[GraspGenX] = None, max_points: int = 2048, topk: int = 60,
-                      num_grasps: int = 200, label: str = "") -> Optional[Dict[str, Any]]:
-    """GraspGen-X grasps for one mask, as a segment payload (camera frame, TCP origin)."""
+                      num_grasps: int = 200, label: str = "", seed: Optional[int] = 0,
+                      max_tilt_deg: float = MAX_TILT_DEG) -> Optional[Dict[str, Any]]:
+    """GraspGen-X grasps for one mask, as a segment payload (camera frame, TCP origin).
+
+    Only grasps that pass :func:`filter_and_rank` are returned, best first; ``scores`` are the
+    width-fit ranking scores and ``model_conf`` GraspGen-X's own confidences."""
     from .grasp_sampler import estimate_width_for_pose, mask_points
 
     body, _, _ = mask_points(depth, mask, K, T_body_cam)
@@ -157,7 +218,7 @@ def graspgenx_segment(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_body
         body = body[np.random.default_rng(0).choice(len(body), max_points, replace=False)]
     c = client or get_client()
     t = time.perf_counter()
-    G, conf, tags = c.grasps(body, num_grasps=num_grasps, topk=topk)
+    G, conf, tags = c.grasps(body, num_grasps=num_grasps, topk=topk, seed=seed)
     ms = (time.perf_counter() - t) * 1e3
     if len(G) == 0:
         return None
@@ -168,12 +229,16 @@ def graspgenx_segment(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_body
     for Tc in T_cam:
         w = estimate_width_for_pose(depth, mask, K, T_body_cam, Tc)
         widths.append(None if w is None else round(float(w), 4))
-    order = np.argsort(-conf)
+    order, rank = filter_and_rank(T_tcp, conf, widths, max_tilt_deg=max_tilt_deg)
+    if not order:
+        return None
     return {"grasps": [np.round(T_cam[i], 6).tolist() for i in order],
-            "scores": [round(float(conf[i]), 4) for i in order],
+            "scores": [round(float(r), 4) for r in rank],
+            "model_conf": [round(float(conf[i]), 4) for i in order],
             "widths": [widths[i] for i in order],
             "branches": [tags[i] if i < len(tags) else "" for i in order],
             "source": f"graspgenx[{c.runtime}]", "label": label,
+            "n_raw": int(len(G)), "n_kept": len(order),
             "timing_ms": {"client": ms, **{k: float(v) for k, v in c.last_ms.items()}}}
 
 

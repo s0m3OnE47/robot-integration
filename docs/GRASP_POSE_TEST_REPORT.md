@@ -470,3 +470,227 @@ GPU test that GraspGen-X remote grasps are orthonormal, ≤ 104 mm wide and on t
   meshes).
 * **Contact-GraspNet end-to-end chain:** not timed as one process. Its runner is a per-call
   subprocess with TF start-up; stage sums are given.
+
+## 11. Paint brush, code review, cuRobo: rerun, 2026-11-12
+
+Four fresh live captures with a paint brush on the table: `20261112_120645`, `_120708`, `_120730`,
+`_120754` (SAM 3.1 TRT + FFS TRT, prompt `brush.`; `paint brush.` returns no detection, `brush.` scores
+0.90). Every method ran on these four captures, with 1 warm-up frame excluded and 2 repeats, so N = 8 frames.
+Planning only: no motion, no motors, no CAN.
+
+### 11.1 Review of 3dc1b3f: findings
+
+| # | finding | where (3dc1b3f) | status |
+|---|---|---|---|
+| 1 | **Flaky remote test, root cause.** GraspGen-X sees the object cloud alone, with no table, so it proposes horizontal and even upward approaches (tilt 92–175°) that close across the remote's 11 mm height. Its confidences barely separate grasps (0.85–0.95), and the output was ranked on confidence alone, so the top width varied 10–72 mm from run to run (5 of 12 runs outside 30–60 mm, not 1 in 6). | `pipeline/graspgen.py:171` | **fixed**: `filter_and_rank` (`graspgen.py:176`) drops approaches >45° from vertical and widths outside 4–80 mm, then ranks by confidence − 0.5 × (width − narrowest)/80 mm. Unseeded, 20 of 20 top grasps now fall in 30–60 mm (median 41 mm); the test passes 6 of 6 |
+| 2 | Unseeded sampler: the diffusion, OBB jitter and gripper-point subsample draw from global RNGs | `pipeline/graspgen_worker.py:88-97` | **fixed**: per-request `seed` (default 0, `graspgen_worker.py:96`) |
+| 3 | No jaw-width cap on GraspGen-X (the analytic sampler refuses >80 mm; GraspGen-X accepted anything) | `pipeline/graspgen.py:171` | **fixed** (in #1) |
+| 4 | Shared GraspGen-X worker never closed (VRAM held for the process lifetime), and a dead worker was kept, so every later call failed with EOFError | `pipeline/graspgen.py:140` | **fixed**: `close_client()` + atexit (`graspgen.py:157,167`); dead worker restarted (`:151`) |
+| 5 | Silent fallback: `sample_mask` fell back to analytic without saying so in the run record, and missed EOFError/BrokenPipeError | `pipeline/grasp_sampler.py:212`, `grasp_pipeline.py:267` | **fixed**: candidates tagged `fallback:analytic` (`grasp_sampler.py:220`); `meta.json` `grasp_source` records it (`grasp_pipeline.py:252`) |
+| 6 | **Contact-GraspNet poses used as the TCP 103.4 mm short of the contact.** CGN writes its Panda gripper-base pose; `grasp_select`, `rank_candidates` and the guards read a grasp as the TCP. The benchmark corrected for it; the live `--cgn-python` path did not. Predates 3dc1b3f; the 3dc1b3f docstring claimed the CGN convention was TCP-centred | `pipeline/cgn_runner.py:171`, `graspgen.py:4-6` | **fixed**: `cgn_runner.py:181` moves poses onto the contact centre and writes `pose_origin: tcp`; raw poses stay in the `.npz`; docstring corrected |
+| 7 | **FoundationPose TRT scorer split oversize batches.** ScoreNetMultiPair cross-attends over all N hypotheses; registration scores 252 hypotheses (checked: 42 views × 6 in-plane, none merged by clustering), and the 128-max engine chunked them, so each chunk was ranked against a different set. Likely cause of the 6 mm TRT disagreement in §5 | `pipeline/fp_trt.py:178` | **fixed**: N > 128 or L ≠ N runs the PyTorch scorer (`fp_trt.py:205`). Parity on the brush now 0.4–1.5 mm / 0.6° (§11.6) |
+| 8 | Conveyor loop silently switched to GraspGen-X (0.2–1.8 s per object) when 3dc1b3f changed `sample_mask`'s default | `pipeline/conveyor_loop.py:181` | **fixed**: `--grasp-source analytic` default (`conveyor_loop.py:193`) |
+| 9 | `--track-object` registered the mesh on `dets[0]`, whatever its class | `pipeline/conveyor_loop.py:188` | **fixed**: `--track-class`, best-scoring match (`conveyor_loop.py:134`) |
+| 10 | FoundationPose: a failed `set_mesh` left the worker holding VRAM; relative mesh paths never resolved (the worker's cwd is the FoundationPose checkout) | `pipeline/pose.py:113,117` | **fixed** (`pose.py:114,119`); found when the brush mesh failed to load |
+| 11 | 3dc1b3f's jaw mapping depends on Arjun's **uncommitted** `R_CGN_TO_TCP` fix; at HEAD it is identity, which closes the jaws 90° off | `pipeline/grasp_select.py:14` (HEAD) vs `:17` (working tree) | **not mine to commit**; it has to be committed before this branch is used on its own |
+| 12 | Worker reads have no timeout (a hung worker blocks the caller) | `graspgen.py`, `pose.py` `_recv_exact` | **not fixed**, noted |
+| 13 | FoundationPose tracking never re-registers after losing the object | `pipeline/pose.py`, `conveyor_loop.py` | **not fixed**, noted |
+
+Checked and correct: the GraspGen-X frame (+X closing, +Z approach, same as the Franka example's 90° `grasp_to_tool_transform`), `fingertip_depth` = TCP 90 mm (the OBB branch anchors at `−depth`, so anchors land on the TCP), the TRT runtime label (the worker reports a fallback; the benchmark refuses a mislabelled runtime), and units throughout.
+
+### 11.2 Geometry (`docs/grasp_pose_geometry_brush.json`, `grasp_pose_geometry_recheck1110.json`)
+
+| | 11-10 captures, re-measured with the same code | 11-12 brush captures |
+|---|---|---|
+| table top, body z (plane median, x band ±25 cm around the object) | 0.240–0.247 m (spread 6.5 mm) | **0.2385 m** (0.2383–0.2389, spread **0.6 mm**) |
+| table top at x 0.25–0.30 m (where the arm works) | 0.2379–0.2425 m | 0.2378–0.2385 m |
+| `table_guard.fit_table` (horizontal fit, ±3 cm of 0.2518) | 0.2487–0.2531 m (→ the 0.2518 in the config) | 0.2388–0.2394 m |
+| plane tilt in the body frame | 2.0–3.4° | 0.5–0.8° |
+| camera-to-plane distance | 527–531 mm | 522–524 mm |
+| plane normal vs optical axis | 30.5–32.3° | **33.5°** (56.17° head pitch predicts 33.8°) |
+
+* **The table is 13.3 mm below the configured 0.2518 m.** I did not edit `config/static_scene.yaml`. In the arm's
+  zone the table barely moved (0.238–0.243 then, 0.238 now). On 11-10 the plane was tilted 2–3° relative to the camera, so the
+  horizontal guard fit read 0.25 m farther out. Today the plane is level and every method agrees.
+  **Value to confirm: `table.top_z: 0.2385`.** A tape check (`0.697 − shoulder centre to table top`) at x ≈ 0.3 m
+  settles it; a second tape reading at x ≈ 0.6 m would show whether the 11-10 tilt was the table or the head.
+* **Hand-eye:** `hand_eye.yaml` equals the URDF camera chain exactly (0.0 mm, 0.0°): both are the same CAD
+  model, so the comparison is not an independent check. The plane-normal angle matches the calibrated pitch to 0.3°
+  (assuming a level table). Yaw and x/y translation are **not verified**: that needs the fiducial or arm-observed hand-eye test.
+* **Brush (stereo, no caliper):** 213 mm long, long axis yaw 178° (pointing at the robot), bristle head + ferrule
+  38–47 mm wide over the far half, handle **12.4–19 mm** wide over the near half, 7.5–9.6 mm tall (95th percentile).
+  Every width is well inside the **84 mm** jaw (80 mm accepted). Centroid x **0.405 m**, x range 0.279–0.498 m:
+  **the brush is outside the x ≤ 0.34 m envelope; only the handle tail (x 0.28–0.34) is inside.**
+* The table measured 0.2385 m was used for every number below, passed explicitly (`BENCH11_TABLE_TOP` / geometry step).
+
+### 11.3 cuRobo
+
+* **What:** NVlabs/curobo `8991ec1` (after v0.9.0), **Apache-2.0** (commercial use allowed). Earlier cuRobo
+  releases were under an NVIDIA non-commercial licence; this one is not. Installed in its own venv,
+  `~/Projects/Work/grasp-candidates/curobo/.venv` (python 3.10, torch 2.11+cu128, 7.5 GB). Kernels JIT through
+  Warp, so there was no nvcc build; `TMPDIR` was on disk, and free RAM stayed at 17–19 GB.
+* **Robot model:** `scripts/curobo_robot.py` prunes `pipeline/model/openarm_v10_bimanual.urdf` to the left arm
+  (7 joints) with the fingers welded at the 42 mm open command, and fits 98 collision spheres on 12 links (body, arm, hand, fingers).
+  Joint limits are written as the pipeline's **normal branch minus the 0.03 rad margin**. cuRobo FK matches the
+  droop model's FK to 0.0 mm on 20 random configurations.
+* **World:** the table cuboid at the measured top (x 0.161–1.0, 15 cm thick), the camera head and faceplate as
+  oriented boxes at their URDF pose, and the FFS cloud above the table as 2 cm voxel cuboids (356 on these
+  captures), with the target's points (dilated mask, 2 cm radius) removed. Not modelled: the right arm.
+* **Reach check, with droop consistent with the old one:** batched IK → the same fixed point as
+  `GravityModel._fixed_point(orient=True)` (aim at T − e(q), ≤ 6 passes, seeded from the last q) → the same acceptance
+  (≤ 5 mm + 1 mm/°, normal branch, 0.03 rad margin) → collision check of the **settled** configuration
+  (q − dq). Plans run on commanded joints. The old solver stays: `GravityModel.compensate`.
+* **Old IK vs cuRobo** (48 poses: 24 on the handle, 24 random over the table):
+
+| | old (DLS + droop, 12 seeds) | cuRobo (batched) |
+|---|---|---|
+| time | **1463 ms per pose** (median, max 2.1 s) | **29 ms per pose** (48 in 1.40 s, incl. droop passes + collision) |
+| raw IK only | — | 3.5 ms/pose kinematic, 11.7 ms/pose with the world (90-pose batch); ~130 / ~430 ms latency per 64-batch call |
+| solutions | 12 / 48 | 11 / 48 |
+| agreement | **47 / 48 (98 %)**; 1 pose the old solver accepts, cuRobo leaves at 5.1 mm residual | |
+| both solved | settled poses differ 0.15–2.5 mm (median 0.42 mm); joints up to 27.5° apart (different but equivalent solutions) | |
+
+  Before the branch limits, agreement was 41/48: cuRobo returns one best seed and 7 of the 12 old successes came back on the
+  folded branch or riding a stop.
+* **Reachability map:** a 2 cm voxel grid, x 0.20–0.50, y −0.20–0.30, z at the floor / +2 / +5 cm, × 6 jaw yaws
+  × 2 tilts (14,976 cells, kinematic IK only, built in 37 s, lookup 15 µs). On 512 fresh random poses it misses
+  **55 % of the reachable ones (16 of 29)**, with a 3 % false-positive rate. The branch-limited reachable set is too thin
+  for a 2 cm / 30° grid. **Not adopted:** batched cuRobo makes a prefilter unnecessary at these candidate counts.
+* **VRAM:** cuRobo IK 1.2 GB, + planner 0.33 GB (§11.7).
+
+### 11.4 Benchmark (`docs/grasp_pose_timing_brush.csv`, `docs/grasp_pose_quality_brush.csv`)
+
+**Timing, median ms (N = 8 frames = 4 captures × 2 reps, warm-up excluded; one object per frame):**
+
+| method | grasps alone | end to end (SAM 3.1 TRT → FFS TRT → grasps) | notes |
+|---|---|---|---|
+| analytic sampler | **15.2** (mean 15.1, std 0.4, 14.7–15.7) | **191.7** (194.2 ± 7.3, 190.3–213.4) | 4 candidates per capture |
+| Contact-GraspNet (TF 2.15) | 154.6 (156.1 ± 3.3, 153.3–164.1) | not measured as one chain | ~142 candidates |
+| GraspGen-X PyTorch | 212.1 (212.6 ± 2.0, 210.0–215.5) | 393.3 (393.4 ± 3.6, 387.7–398.2) | 23–25 after the new filter (of ~60) |
+| GraspGen-X TensorRT | 173.7 (173.5 ± 0.8, 172.0–174.7) | 365.7 (367.4 ± 4.1, 364.0–376.2) | same grasps as PyTorch |
+| hybrid (analytic → GraspGen-X TRT; cuRobo reach test) | 226.7 (225.4 ± 5.2) strict guards; 1559 (1229 ± 583) relaxed | — | fell back to GraspGen-X on 8/8 frames |
+
+**Before / after** (per frame, grasps alone, median ms):
+
+| | §3 (11-09, mixed) | §10 (11-10, 9 flowers/frame) | §11 (11-12, 1 brush/frame) | §10 → §11 per object |
+|---|---|---|---|---|
+| analytic | 74 | 147 | 15.2 | 16 → 15 |
+| Contact-GraspNet | 927 | 1856 | 154.6 | 206 → 155 |
+| GraspGen-X PyTorch | 1057 | 2104 | 212.1 | 234 → 212 |
+| GraspGen-X TRT | 851 | 1775 | 173.7 | 197 → 174 |
+| hybrid | — | 10053 (old 1.5 s IK) | 226.7 (cuRobo) | — |
+
+Per object, speed is unchanged; the per-frame drop comes from the capture mix (one object instead of nine). The hybrid's
+10 s came from the old IK; with cuRobo its reach test costs about 0.65 s per call (64-pose padded batch, 6 droop passes, 356
+voxels), and nothing reaches it under the strict guards.
+
+**Quality, summed over the 4 captures** (strict = the pipeline's own guard chain at top 0.2385; relaxed = see below):
+
+| method | candidates | guard, default box (x ≤ 0.34) | guard, wide box | cuRobo IK, no world | IK with world | droop-compensated | collision-free (settled) | planned | where |
+|---|---|---|---|---|---|---|---|---|---|
+| analytic | 16 | 0 | 0 (relaxed 6) | 0 | 0 | 0 | 0 | 0 | x 0.388, width 44–47 mm, jaw 2° off the short axis |
+| Contact-GraspNet | 567 | 0 | 25 (relaxed 100) | 0 | 0 | 0 | 0 | 0 | x 0.44–0.46, tilted 35–40°, jaw 19–26° off |
+| GraspGen-X PyTorch | 94 | 0 | 0 (relaxed 27) | 0 | 0 | 0 | 0 | 0 | x 0.38–0.44, width 53 mm, jaw 8° off |
+| GraspGen-X TRT | 94 | 0 | 0 (relaxed 27) | 0 | 0 | 0 | 0 | 0 | identical to PyTorch |
+
+* **Strict guards keep nothing from analytic or GraspGen-X.** `segment_geometry`'s object top (80th percentile)
+  reads the brush **1–2 mm** above the table, so `raise_thin_grasps` refuses every pose as too thin (< 8 mm). FFS
+  does not resolve the thin handle. **Relaxed** (labelled sensitivity: object top = 95th percentile, 7.5–9.6 mm,
+  and a 5 mm minimum) lets 6–100 through per method.
+* **Even relaxed, cuRobo finds none reachable:** every method puts its grasps at the ferrule or head, x ≥ 0.38 m,
+  where nothing reaches. No method proposes a grasp on the reachable handle tail (x 0.27–0.35).
+* **Jaw fit on the brush:** handle 12.4–19 mm, head 38–47 mm, jaw 84 mm: everything fits. Measured closing widths
+  at the proposed poses: analytic 44–47 mm, GraspGen-X 53 mm, CGN 42–84 mm. Jaw alignment against the short axis:
+  analytic 2.0°, GraspGen-X 8.0°, CGN 19–26° (medians).
+
+### 11.5 cuRobo on the handle itself (probe)
+
+Straight-down and 15°-tilted TCP poses along the brush centreline, every 10 mm, at the guard floor
+(`workspace_zmin` 0.251 m), jaws across the handle ±15°, with the brush removed from the world (90 poses, capture `120645`):
+
+* **Feasible (reachable, droop-compensated, settled pose collision-free): 26 / 90**, at **x 0.27–0.35 m** (4–5 of
+  6 variants per x up to 0.30; 1–2 from 0.31 to 0.35; none from 0.36). Rejections: 54 unreachable, 10 droop not compensable.
+* **MotionGen** (`plan_grasp`: home (0.30, 0.30, 0.30) top-down → pre-grasp 80 mm back along the approach →
+  straight-line insertion → 80 mm lift): goal set of 8 → **3 / 3 planned**, 270–284 ms; single goals
+  **7 / 8 planned**, 265–276 ms (one failed after 509 ms).
+* **So the brush is graspable only by its handle tail**, about 60–70 mm of handle that a top-down grasp across the handle can
+  reach. None of the four grasp sources targets that region.
+
+### 11.6 FoundationPose on the brush (approximate mesh)
+
+Mesh: **approximate, labelled** — two boxes from this run's stereo numbers (head + ferrule 107 × 45 × 10 mm,
+handle 106 × 15 × 10 mm; `outputs/pose/meshes/brush_approx_2box.obj`, written by the benchmark). No caliper.
+
+| | PyTorch | TensorRT (refiner + scorer engines; registration's 252 hypotheses exceed the 128 profile, so its scoring runs on PyTorch) |
+|---|---|---|
+| first-frame registration | 1602 ms (N = 11, 1583–1618) | **843 ms** (835–863) |
+| tracking, static frame | 24.5 ms (N = 120) | **17.6 ms** |
+| live tracking (FFS + FP, 20 s, 250 frames) | **12.8 FPS** (loop median 75 ms) | not run live |
+| jitter, static (30 frames per capture) | 0.6–1.6 mm, 1.9–2.8° | 0.8–1.1 mm, 2.0–2.3° |
+| jitter, live (body frame) | std x 0.88 / y 0.19 / z 0.69 mm; max 3.4 mm, 3.5° | — |
+| TRT vs PyTorch registration | 0.4–1.5 mm, 0.6° (3 captures); one 180° roll about the long axis (a symmetry of the two-box mesh) | |
+
+Consistency checks only, not ground truth: the long-axis yaw agrees with the mask PCA to 0.2–0.6°, with the handle end
+the right way round. The mesh bottom sits 6–9 mm **below** the measured table and the pose is tilted 3–4.5°,
+which fits a mesh too thick for what the stereo sees. Absolute accuracy needs a caliper-measured mesh or a fiducial.
+
+### 11.7 VRAM (whole card, nvidia-smi, 10 GB RTX 3080; desktop 0.93 GB)
+
+| loaded | card total |
+|---|---|
+| + SAM 3.1 TRT | 3.98 GB |
+| + FFS TRT | 5.48 GB |
+| + GraspGen-X TRT | 6.68 GB |
+| + cuRobo IK (2 solvers + collision checker) | 7.85 GB |
+| + cuRobo planner | **8.18 GB**: fits |
+| + FoundationPose | **out of memory** at 9.8 GB: load FoundationPose in sequence (as `pipeline.pose` already does: SAM 3.1 closes before FP starts) |
+| everything closed | 0.95 GB (no leak) |
+
+### 11.8 Recommendation
+
+* **Default grasp source:** keep the decision of §10.5 for this geometry. Analytic is fastest (15 ms) and best
+  aligned (2°); GraspGen-X TRT gives more and more varied candidates at ~174 ms per object. On the brush no source
+  produced a reachable grasp, so this scene does not separate them.
+* **Use cuRobo for the reach check and planning** (`pipeline/curobo_reach.py`): 50× cheaper per pose than the old
+  DLS, 98 % agreement, plus world collision on the settled pose and a full home → pre-grasp → grasp → lift plan in ~0.25 s.
+  It fits next to SAM 3.1 + FFS + GraspGen-X TRT (8.2 GB). Wiring it into `auto_session` / `run_instruction` is not
+  done (those files hold uncommitted user changes).
+* **Hybrid:** usable now (227 ms per frame strict), but on this scene it always falls back, so it adds nothing here.
+* **To pick the brush:** (1) confirm table `top_z` 0.2385; (2) either move the brush ≥ 70 mm toward the robot, or
+  add a reach-aware target to the samplers (sample along the object only where cuRobo reaches; the handle tail
+  is feasible today); (3) the object-height rule needs a real thickness: stereo reads the brush as 1–10 mm, so a
+  thin-object policy or a measured height is needed before any guard-passing handle grasp exists.
+
+### 11.9 Not verified
+
+* Absolute hand-eye (yaw, x/y), the true brush dimensions, FoundationPose's absolute pose, and whether the 11-10 tilt was the table or the head.
+* Right arm (not modelled in the cuRobo world; the brush is at y ≈ +0.007, the left arm's side).
+* Plans are on commanded joints; collision on the predicted settled pose is checked at the grasp only, not along the path.
+* Nothing was executed; plan success is the planner's own claim.
+
+### 11.10 Files and commands
+
+```bash
+# cuRobo (once): venv + clone outside the repo, then the robot model
+cd ~/Projects/Work/grasp-candidates/curobo && export TMPDIR=~/Projects/Work/grasp-candidates/tmp
+git clone --depth 1 https://github.com/NVlabs/curobo.git src
+uv venv --python 3.10 .venv && uv pip install --python .venv/bin/python "torch==2.11.0" --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv/bin/python "./src[cu12]"
+python3 scripts/curobo_robot.py --arm left            # ~30 s sphere fit; --skip-fit rewrites limits only
+# captures (perception only)
+Grounded-SAM-2/.venv/bin/python -m pipeline.compute_grasp --prompt "brush." --no-cgn --grasp-source none
+# benchmark (each step writes raw rows to grasp-candidates/tmp/bench11/)
+for s in geometry grasps cgn e2e reach probe pose vram analyse; do
+  Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step $s; done
+BENCH11_RELAX=1 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step reach   # labelled sensitivity
+# live tracking
+Grounded-SAM-2/.venv/bin/python -m pipeline.pose --object outputs/pose/meshes/brush_approx_2box.obj --prompt "brush." --duration 20
+```
+
+New: `pipeline/curobo_worker.py`, `pipeline/curobo_reach.py`, `scripts/curobo_robot.py`,
+`scripts/bench_grasp_curobo.py`, `docs/grasp_pose_{timing,quality}_brush.csv`,
+`docs/grasp_pose_{curobo,geometry}_brush.json`, `docs/grasp_pose_geometry_recheck1110.json`. Changed:
+`pipeline/{graspgen,graspgen_worker,grasp_sampler,grasp_pipeline,cgn_runner,fp_trt,pose,conveyor_loop}.py`,
+`tests/test_grasp_pose.py` (+6 tests). Tests: 365 passed + 3 skipped (ROS-free suite, system python, torch-only
+modules excluded); 54 passed in the perception venv (`test_grasp_pose`, `test_grasp_sampler`, `test_ffs_depth`,
+`test_trt_backends`, `test_perception_and_tasks`); `test_perception_from_recorded_run` 6/6.

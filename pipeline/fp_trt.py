@@ -157,7 +157,7 @@ def build(precision: str = "fp16") -> dict:
 class _TrtNet:
     """Engine with dynamic N; called like the torch module it replaces."""
 
-    def __init__(self, path: Path, kind: str):
+    def __init__(self, path: Path, kind: str, fallback=None):
         import torch
 
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -165,6 +165,8 @@ class _TrtNet:
 
         trt = import_trt()
         self.trt, self.torch, self.kind = trt, torch, kind
+        self.fallback = fallback  # the PyTorch module this engine replaces
+        self.fallback_calls = 0
         self.engine = trt.Runtime(trt.Logger(trt.Logger.WARNING)).deserialize_cuda_engine(path.read_bytes())
         if self.engine is None:
             raise RuntimeError(f"cannot load {path}; rebuild for this GPU/TensorRT")
@@ -194,6 +196,19 @@ class _TrtNet:
         return outs
 
     def __call__(self, A, B, L=None):
+        n = A.shape[0]
+        if self.kind == "score":
+            # ScoreNetMultiPair cross-attends over ALL N hypotheses of one image (bs = 1, L = N),
+            # so a batch must not be split: two 128-chunks of 252 hypotheses are scored against
+            # different sets and the ranking changes. Oversize batches and multi-image calls go to
+            # the PyTorch scorer instead.
+            if (L is not None and int(L) != n) or n > MAX_N:
+                if self.fallback is None:
+                    raise RuntimeError(f"scorer batch N={n} (L={L}) exceeds the engine profile (max {MAX_N}) "
+                                       "and no PyTorch fallback is attached")
+                self.fallback_calls += 1
+                with self.torch.no_grad():
+                    return self.fallback(A, B, L=L)
         o = self._run(A, B)
         if self.kind == "refine":
             return {n: t for n, t in zip(self.outs, o)}
@@ -206,7 +221,7 @@ class _TrtNet:
 def attach_trt(refiner, scorer, precision: str = PRECISION) -> None:
     ref_e, sco_e = engine_paths(precision)
     refiner.model = _TrtNet(ref_e, "refine")
-    scorer.model = _TrtNet(sco_e, "score")
+    scorer.model = _TrtNet(sco_e, "score", fallback=scorer.model)
 
 
 if __name__ == "__main__":

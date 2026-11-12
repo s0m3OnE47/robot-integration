@@ -209,11 +209,16 @@ def sample_mask(
     if src == "graspgenx":
         try:
             return sample_mask_graspgenx(depth, mask, K, T_body_cam)
-        except (FileNotFoundError, RuntimeError) as e:
+        except (FileNotFoundError, RuntimeError, EOFError, BrokenPipeError) as e:
             import sys as _sys
 
-            print(f"[grasp_sampler] GraspGen-X unavailable ({e}); FALLING BACK to the analytic sampler",
-                  file=_sys.stderr, flush=True)
+            print(f"[grasp_sampler] GraspGen-X unavailable ({type(e).__name__}: {e}); FALLING BACK to the "
+                  "analytic sampler", file=_sys.stderr, flush=True)
+            # marked on every candidate so a run record can say which source produced its grasps
+            out = sample_mask_analytic(depth, mask, K, T_body_cam, cfg=cfg, stride=stride)
+            for c in out:
+                c.reason = f"fallback:analytic {c.reason}".strip()
+            return out
     return sample_mask_analytic(depth, mask, K, T_body_cam, cfg=cfg, stride=stride)
 
 

@@ -240,12 +240,16 @@ class GraspPipeline:
             T_body_cam = load_T_body_cam()
             t_g = time.perf_counter()
             grasps = {"segments": {}}
+            n_fallback = 0
             for sid in [int(v) for v in np.unique(segmap) if int(v) > 0]:
                 lab = labels[sid - 1] if sid - 1 < len(labels) else ""
                 cands = sample_mask(depth, segmap == sid, K_rect, T_body_cam, source=self.grasp_source)
+                n_fallback += int(any(c.reason.startswith("fallback:") for c in cands))
                 if cands:
                     grasps["segments"][str(sid)] = to_cgn_json(cands, seg_id=str(sid), label=lab)["segments"][str(sid)]
             self._grasp_ms = (time.perf_counter() - t_g) * 1e3
+            # record what actually produced the grasps, not only what was asked for
+            self._grasp_source_used = self.grasp_source if not n_fallback else f"{self.grasp_source}->analytic fallback ({n_fallback} segments)"
             with (run_dir / "grasps.json").open("w", encoding="utf-8") as f:
                 json.dump(grasps, f, indent=2)
             n = sum(len(v["grasps"]) for v in grasps["segments"].values())
@@ -264,7 +268,7 @@ class GraspPipeline:
             "seg_runtime": getattr(self.segmenter, "runtime", "pytorch"),
             "depth_runtime": getattr(self.depth_model, "runtime", "pytorch"),
             "seg_model": getattr(self.segmenter, "model", "GroundingDINO tiny + SAM 2.1 hiera tiny"),
-            "grasp_source": "cgn" if run_cgn else self.grasp_source,
+            "grasp_source": "cgn" if run_cgn else getattr(self, "_grasp_source_used", self.grasp_source),
             "timing_ms": {"segment": t_seg, "depth": t_depth, "grasps": getattr(self, "_grasp_ms", None),
                           "segment_detail": getattr(self.segmenter, "last_ms", {}),
                           "depth_inference": getattr(self.depth_model, "last_ms", None)},

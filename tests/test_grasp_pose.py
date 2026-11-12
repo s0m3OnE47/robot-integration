@@ -123,8 +123,84 @@ def test_graspgenx_remote_grasps_are_valid_frames() -> None:
     for k in cands:
         R = k.T_cam[:3, :3]
         assert np.allclose(R.T @ R, np.eye(3), atol=1e-4)
-        assert 0.0 < k.width_m <= 0.084 + 0.02
+        assert gs.FINGER_MIN_GAP_M <= k.width_m <= gs.FINGER_MAX_GAP_M
+        assert -k.T_base[2, 2] >= np.cos(np.radians(GG.MAX_TILT_DEG)) - 1e-6  # approach points down
     # TCP origins lie on the remote: within 60 mm of the mask centroid (body frame)
     body, _, _ = gs.mask_points(depth, m, K, T)
     d = [np.linalg.norm(k.T_base[:3, 3] - body.mean(0)) for k in cands]
     assert np.median(d) < 0.06
+
+
+# --- review fixes (2026-11-12) ------------------------------------------------------------
+
+
+def _pose(approach, closing, z=0.0):
+    a = np.asarray(approach, float) / np.linalg.norm(approach)
+    x = np.asarray(closing, float) / np.linalg.norm(closing)
+    T = np.eye(4)
+    T[:3, 0], T[:3, 1], T[:3, 2], T[2, 3] = x, np.cross(a, x), a, z
+    return T
+
+
+def test_filter_and_rank_drops_upward_sideways_and_too_wide_grasps() -> None:
+    """GraspGen-X sees no table: horizontal / upward approaches and widths beyond the jaws go."""
+    down, side, up = (0, 0, -1), (1, 0, 0), (0, 0, 1)
+    T = np.stack([_pose(down, (1, 0, 0)), _pose(side, (0, 0, 1)), _pose(up, (1, 0, 0)),
+                  _pose(down, (0, 1, 0)), _pose(down, (1, 0, 0))])
+    conf = np.array([0.90, 0.95, 0.95, 0.95, 0.80])
+    widths = [0.042, 0.011, 0.040, 0.090, None]
+    order, rank = GG.filter_and_rank(T, conf, widths)
+    assert order == [0]
+
+
+def test_filter_and_rank_prefers_the_short_side_at_equal_confidence() -> None:
+    """Remote: 42 mm across vs 67 mm diagonal, scored alike by the model -> the 42 mm one first."""
+    T = np.stack([_pose((0, 0, -1), (1, 0, 0)), _pose((0, 0, -1), (0, 1, 0))])
+    order, _ = GG.filter_and_rank(T, np.array([0.905, 0.895]), [0.067, 0.042])
+    assert order == [1, 0]
+
+
+def test_jaw_limits_are_consistent() -> None:
+    """GraspGen-X sweep volume = mechanical gap (84 mm); grasps are accepted up to the sampler's 80 mm."""
+    from pipeline import graspgen_worker as W
+
+    assert gs.FINGER_MAX_GAP_M <= W.OPENARM_MAX_GAP
+
+
+def test_fp_trt_scorer_never_splits_a_hypothesis_batch() -> None:
+    """ScoreNetMultiPair cross-attends over all N hypotheses: N > engine max must not be chunked."""
+    from pipeline import fp_trt
+
+    calls = []
+
+    class Net(fp_trt._TrtNet):
+        def __init__(self):  # no engine: only the dispatch is under test
+            self.kind, self.fallback, self.fallback_calls = "score", (lambda A, B, L=None: calls.append(len(A)) or "torch"), 0
+            import types
+            self.torch = types.SimpleNamespace(no_grad=lambda: __import__("contextlib").nullcontext())
+
+        def _run(self, A, B):
+            raise AssertionError("TensorRT path must not run for an oversize scorer batch")
+
+    A = np.zeros((fp_trt.MAX_N + 124, 1))
+    assert Net()(A, A, L=len(A)) == "torch" and calls == [len(A)]
+
+
+def test_cgn_runner_moves_poses_to_the_tcp() -> None:
+    src = (ROOT / "pipeline" / "cgn_runner.py").read_text()
+    assert "CGN_TCP_DEPTH = 0.1034" in src and "g[:, :3, 3] += CGN_TCP_DEPTH * g[:, :3, 2]" in src
+
+
+def test_conveyor_tracks_the_requested_class() -> None:
+    from pipeline.conveyor_loop import ConveyorDetection, ConveyorPerception
+
+    cp = ConveyorPerception.__new__(ConveyorPerception)
+    dets = [ConveyorDetection("cup", 0.9, [0, 0, 1, 1], np.zeros((2, 2), bool)),
+            ConveyorDetection("remote", 0.5, [0, 0, 1, 1], np.zeros((2, 2), bool)),
+            ConveyorDetection("remote", 0.7, [0, 0, 1, 1], np.zeros((2, 2), bool))]
+    cp.track_class = "remote"
+    assert cp.track_target(dets) is dets[2]
+    cp.track_class = None
+    assert cp.track_target(dets) is dets[0]
+    cp.track_class = "brush"
+    assert cp.track_target(dets) is None

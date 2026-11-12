@@ -77,7 +77,8 @@ class ConveyorPerception:
     def __init__(self, model: str = DEFAULT_MODEL, classes: Sequence[str] = DEFAULT_CLASSES, *,
                  conf: float = 0.25, imgsz: int = 640, depth_backend: Optional[str] = None,
                  hand_eye: Optional[Path] = None, grasps: bool = False, depth: bool = True,
-                 device: str = "cuda", track_object: Optional[str] = None):
+                 device: str = "cuda", track_object: Optional[str] = None,
+                 track_class: Optional[str] = None, grasp_source: str = "analytic"):
         import torch
         from ultralytics import YOLO, YOLOE
 
@@ -100,7 +101,13 @@ class ConveyorPerception:
         self.classes = list(classes)
         self.conf, self.imgsz, self.device = conf, imgsz, device
         self.want_grasps = grasps
+        # the conveyor needs per-frame speed: the analytic sampler (~10-150 ms) by default, not
+        # sample_mask's GraspGen-X default (~0.4-1.8 s per object)
+        self.grasp_source = grasp_source
         self.tracker = None
+        # FoundationPose registers its mesh on the detection with this label (best score);
+        # without one it takes the best-scoring detection of any class
+        self.track_class = track_class
         if track_object:
             from pipeline.pose import FoundationPoseTracker
 
@@ -123,6 +130,11 @@ class ConveyorPerception:
         for m in (self.depth_model, self.tracker):
             if m is not None and hasattr(m, "close"):
                 m.close()
+
+    def track_target(self, dets: Sequence[ConveyorDetection]) -> Optional[ConveyorDetection]:
+        """Detection to register the tracked mesh on: best score among ``track_class``, else best overall."""
+        pool = [d for d in dets if self.track_class is None or d.label == self.track_class]
+        return max(pool, key=lambda d: d.score) if pool else None
 
     def segment(self, left_bgr: np.ndarray):
         r = self.yolo.predict(left_bgr, conf=self.conf, imgsz=self.imgsz, retina_masks=True,
@@ -178,14 +190,15 @@ class ConveyorPerception:
             from pipeline.grasp_sampler import sample_mask
 
             for d in dets:
-                d.grasps = sample_mask(depth, d.mask, K, self.T_body_cam, stride=2)
+                d.grasps = sample_mask(depth, d.mask, K, self.T_body_cam, stride=2, source=self.grasp_source)
         g_ms = (time.perf_counter() - tg) * 1e3
         pose, p_ms = None, 0.0
         if self.tracker is not None and depth is not None:
             # FoundationPose: register on the first frame with a detection, then track
             tp = time.perf_counter()
-            if self.tracker.pose is None and dets:
-                pose = self.tracker.register(left_bgr, depth, dets[0].mask, K)
+            target = self.track_target(dets) if self.tracker.pose is None else None
+            if target is not None:
+                pose = self.tracker.register(left_bgr, depth, target.mask, K)
             elif self.tracker.pose is not None:
                 pose = self.tracker.track(left_bgr, depth, K)
             p_ms = (time.perf_counter() - tp) * 1e3
@@ -208,7 +221,8 @@ def run_live(a: argparse.Namespace) -> int:
 
     classes = [c.strip() for c in a.classes.split(".") if c.strip()]
     cp = ConveyorPerception(a.model, classes, conf=a.conf, imgsz=a.imgsz, depth_backend=a.depth_backend,
-                            grasps=a.grasps, depth=not a.no_depth, track_object=a.track_object)
+                            grasps=a.grasps, depth=not a.no_depth, track_object=a.track_object,
+                            track_class=a.track_class, grasp_source=a.grasp_source)
     src = StereoSource(jetson=a.jetson, port=a.port, matrix_port=a.matrix_port)
     src.start()
     out_dir = Path(a.log).parent if a.log else None
@@ -281,6 +295,10 @@ def main(argv=None) -> int:
     ap.add_argument("--grasps", action="store_true", help="also run the grasp source per mask")
     ap.add_argument("--track-object", default=None,
                     help="FoundationPose 6D tracking of the first detection: remote | box:LxWxH (mm) | mesh path")
+    ap.add_argument("--track-class", default=None,
+                    help="register the tracked mesh on detections of this class only (default: best detection)")
+    ap.add_argument("--grasp-source", choices=("analytic", "graspgenx"), default="analytic",
+                    help="grasp source for --grasps (default analytic: per-frame speed)")
     ap.add_argument("--duration", type=float, default=30.0, help="seconds")
     ap.add_argument("--max-frames", type=int, default=0)
     ap.add_argument("--warmup", type=int, default=5, help="frames excluded from the FPS statistics")

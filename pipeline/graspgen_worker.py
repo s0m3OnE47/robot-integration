@@ -86,10 +86,15 @@ class GraspGenXRunner:
         self.checkpoint = str(ck)
 
     def grasps(self, pc: np.ndarray, *, num_grasps: int = 200, topk: int = 60, planner: str = "graspmoe",
-               threshold: float = -1.0) -> Tuple[np.ndarray, np.ndarray, list, dict]:
+               threshold: float = -1.0, seed: Optional[int] = 0) -> Tuple[np.ndarray, np.ndarray, list, dict]:
         from graspgenx.samplers import run_planner_on_object
 
         torch = self.torch
+        if seed is not None:
+            # the diffusion sampler, the OBB jitter and the gripper-point subsample all draw from
+            # the global torch / numpy generators: seed them so one input gives one answer
+            np.random.seed(int(seed) & 0xFFFFFFFF)
+            torch.manual_seed(int(seed))
         center = pc.mean(axis=0)
         pcc = (pc - center).astype(np.float32)
         torch.cuda.synchronize()
@@ -135,7 +140,8 @@ def serve(runtime: str, precision: str) -> int:
         try:
             G, conf, tags, ms = r.grasps(pc, num_grasps=int(hdr.get("num_grasps", 200)),
                                          topk=int(hdr.get("topk", 60)), planner=hdr.get("planner", "graspmoe"),
-                                         threshold=float(hdr.get("threshold", -1.0)))
+                                         threshold=float(hdr.get("threshold", -1.0)),
+                                         seed=hdr.get("seed", 0))
         except Exception as e:  # noqa: BLE001
             write_msg(proto_out, {"ok": False, "error": f"{type(e).__name__}: {e}"})
             continue

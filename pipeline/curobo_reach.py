@@ -1,0 +1,404 @@
+"""cuRobo reach, collision and grasp planning for grasp candidates (planning only, no execution).
+
+``CuroboReach`` drives pipeline/curobo_worker.py in the cuRobo venv. It replaces the per-pose
+droop-compensated DLS IK (``GravityModel.compensate``, ~1.5 s per call) in the reach check with
+batched GPU IK, keeps the same droop model and acceptance rules, and adds world collision and
+motion planning:
+
+  reach = CuroboReach(arm="left")
+  reach.set_world(table_top_z=0.2385, points_body=cloud, exclude=target_points)
+  res = reach.reach(T_tcp_list, gravity_model)        # per pose: ik_free / ik_world / droop / collision
+  plan = reach.plan_grasp(q_home, [res.q_cmd[i] ...])  # home -> pre-grasp -> grasp -> lift
+
+Droop consistency. The arm settles at FK(q) + e(q) (``GravityModel.predict``). As in
+``GravityModel._fixed_point`` (orient=True), the command is solved for T_aim = T_des - e(q) with
+the tilt correction, re-solved from the previous q, up to ``max_iters`` times, and accepted only
+if the settled pose is within 5 mm (+1 mm per degree of tilt) of the target, the solution is on the
+normal branch, and every joint keeps ``MIN_JOINT_MARGIN_RAD`` to its stop. Collision is checked
+twice: by the world-aware IK on the commanded pose and on the predicted settled configuration
+(q_cmd - dq). Plans run on commanded joints, i.e. the joint trajectory a controller would receive.
+
+The old solver stays available: ``OPENARM_REACH_IK=dls`` in callers, or ``GravityModel.compensate``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+CUROBO_HOME = Path(os.environ.get("OPENARM_CUROBO_HOME", Path.home() / "Projects/Work/grasp-candidates/curobo"))
+CUROBO_PY = Path(os.environ.get("OPENARM_CUROBO_PYTHON", CUROBO_HOME / ".venv" / "bin" / "python"))
+WORKER = Path(__file__).resolve().parent / "curobo_worker.py"
+ASSETS = Path(os.environ.get("OPENARM_DESCRIPTION_SHARE",
+                             Path.home() / "Projects/Work/openarm_ros2/install/openarm_description/share"))
+URDF = ROOT / "pipeline" / "model" / "openarm_v10_bimanual.urdf"
+
+
+def robot_yml(arm: str) -> Path:
+    return CUROBO_HOME / "robot" / f"openarm_{arm}_v10.yml"
+
+
+def _stl_vertices(path: Path) -> np.ndarray:
+    """Vertices of a binary or ASCII STL (no trimesh needed)."""
+    b = path.read_bytes()
+    if b[:5].lower() == b"solid" and b"facet" in b[:400]:
+        v = [ln.split()[1:4] for ln in b.decode("latin-1").splitlines() if ln.strip().startswith("vertex")]
+        return np.asarray(v, dtype=np.float64)
+    n = struct.unpack("<I", b[80:84])[0]
+    a = np.frombuffer(b[84:84 + n * 50], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    return a["v"].reshape(-1, 3).astype(np.float64)
+
+
+def head_cuboids() -> List[Dict[str, Any]]:
+    """Camera head + faceplate as oriented boxes at their URDF pose (body frame)."""
+    import xml.etree.ElementTree as ET
+
+    from .obstacles import rpy_to_R
+
+    r = ET.parse(URDF).getroot()
+    J = {j.find("child").get("link"): j for j in r.findall("joint")}
+    out = []
+    for link in r.findall("link"):
+        name = link.get("name")
+        if name not in ("camera_head", "camera_faceplate"):
+            continue
+        T = np.eye(4)
+        cur, chain = name, []
+        while cur in J:
+            j = J[cur]
+            o = j.find("origin")
+            Tj = np.eye(4)
+            Tj[:3, :3] = rpy_to_R([float(v) for v in (o.get("rpy") or "0 0 0").split()])
+            Tj[:3, 3] = [float(v) for v in (o.get("xyz") or "0 0 0").split()]
+            chain.append(Tj)
+            cur = j.find("parent").get("link")
+        for Tj in reversed(chain):
+            T = T @ Tj
+        for col in link.findall("collision"):
+            g = col.find("geometry")[0]
+            fn = g.get("filename", "").replace("package://", "")
+            sc = np.array([float(v) for v in (g.get("scale") or "1 1 1").split()])
+            V = _stl_vertices(ASSETS / fn) * sc
+            o = col.find("origin")
+            Tc = np.eye(4)
+            if o is not None:
+                Tc[:3, :3] = rpy_to_R([float(v) for v in (o.get("rpy") or "0 0 0").split()])
+                Tc[:3, 3] = [float(v) for v in (o.get("xyz") or "0 0 0").split()]
+            Tl = T @ Tc
+            lo, hi = V.min(0), V.max(0)
+            c = Tl[:3, :3] @ ((lo + hi) / 2) + Tl[:3, 3]
+            from .curobo_worker import R_to_quat_wxyz
+
+            q = R_to_quat_wxyz(Tl[:3, :3])
+            out.append({"name": name, "dims": [float(v) for v in (hi - lo)], "pose": [*map(float, c), *map(float, q)]})
+    return out
+
+
+def voxel_cuboids(points_body: np.ndarray, *, table_top_z: float, voxel: float = 0.02,
+                  min_points: int = 4, clearance: float = 0.008,
+                  region=((0.10, 0.80), (-0.60, 0.60))) -> List[Dict[str, Any]]:
+    """Occupied voxels of a body-frame cloud above the table, as cuRobo cuboids."""
+    P = np.asarray(points_body, dtype=np.float64).reshape(-1, 3)
+    P = P[np.isfinite(P).all(1)]
+    (x0, x1), (y0, y1) = region
+    P = P[(P[:, 0] > x0) & (P[:, 0] < x1) & (P[:, 1] > y0) & (P[:, 1] < y1)
+          & (P[:, 2] > table_top_z + clearance) & (P[:, 2] < table_top_z + 0.6)]
+    if len(P) == 0:
+        return []
+    key = np.floor(P / voxel).astype(np.int64)
+    uniq, cnt = np.unique(key, axis=0, return_counts=True)
+    out = []
+    for k in uniq[cnt >= min_points]:
+        c = (k + 0.5) * voxel
+        out.append({"name": f"vox_{k[0]}_{k[1]}_{k[2]}", "dims": [voxel] * 3,
+                    "pose": [float(c[0]), float(c[1]), float(c[2]), 1.0, 0.0, 0.0, 0.0]})
+    return out
+
+
+@dataclass
+class ReachResult:
+    n: int
+    ik_free: np.ndarray            # bool: kinematically reachable (self-collision only)
+    ik_world: np.ndarray           # bool: reachable with the world (table, head, scene voxels)
+    q_cmd: List[Optional[np.ndarray]]   # droop-compensated command, None when rejected
+    residual_mm: np.ndarray        # settled-pose residual (+1 mm per degree)
+    settled_collision_free: np.ndarray  # bool
+    reason: List[str]
+    timing_ms: Dict[str, float] = field(default_factory=dict)
+
+    @property
+    def compensated(self) -> np.ndarray:
+        return np.array([q is not None for q in self.q_cmd])
+
+    @property
+    def feasible(self) -> np.ndarray:
+        return self.compensated & self.settled_collision_free
+
+
+class CuroboReach:
+    def __init__(self, arm: str = "left", *, batch: int = 64, seeds: int = 32, activation: float = 0.0025,
+                 startup_timeout_s: float = 900.0):
+        if not CUROBO_PY.exists():
+            raise FileNotFoundError(f"cuRobo venv not found at {CUROBO_PY}; see docs/GRASP_POSE_TEST_REPORT.md §11")
+        yml = robot_yml(arm)
+        if not yml.exists():
+            raise FileNotFoundError(f"{yml} missing: run python3 scripts/curobo_robot.py --arm {arm}")
+        self.arm = arm
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH")}
+        env.setdefault("TMPDIR", str(CUROBO_HOME.parent / "tmp"))
+        self._proc = subprocess.Popen([str(CUROBO_PY), "-I", str(WORKER)], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=sys.stderr, cwd=str(CUROBO_HOME), env=env)
+        self._lock = threading.Lock()
+        self._send({"robot": str(yml), "batch": batch, "seeds": seeds, "activation": activation})
+        box: Dict[str, Any] = {}
+
+        def _w() -> None:
+            try:
+                box["h"] = self._recv_header()
+            except Exception as e:  # noqa: BLE001
+                box["e"] = e
+
+        t = threading.Thread(target=_w, daemon=True)
+        t.start()
+        t.join(startup_timeout_s)
+        h = box.get("h") or {}
+        if t.is_alive() or "e" in box or not h.get("ok"):
+            self.close()
+            raise RuntimeError(f"cuRobo worker failed to start: {box.get('e') or h.get('error') or 'timeout'}")
+        self.joint_names = h["joint_names"]
+        self.peak_mib = float(h.get("peak_mib", float("nan")))
+        self.dof = len(self.joint_names)
+        self.last_ms = 0.0
+
+    # -- framing ---------------------------------------------------------------
+    def _recv_exact(self, n: int) -> bytes:
+        buf = bytearray()
+        while len(buf) < n:
+            c = self._proc.stdout.read(n - len(buf))
+            if not c:
+                raise EOFError(f"cuRobo worker closed (exit {self._proc.poll()})")
+            buf.extend(c)
+        return bytes(buf)
+
+    def _recv_header(self) -> Dict[str, Any]:
+        (n,) = struct.unpack("<I", self._recv_exact(4))
+        return json.loads(self._recv_exact(n).decode("utf-8"))
+
+    def _send(self, header: Dict[str, Any], payload: bytes = b"") -> None:
+        hb = json.dumps(header).encode("utf-8")
+        self._proc.stdin.write(struct.pack("<I", len(hb)) + hb + payload)
+        self._proc.stdin.flush()
+
+    def _call(self, header: Dict[str, Any], payload: bytes = b"") -> Dict[str, Any]:
+        if self._proc is None or self._proc.poll() is not None:
+            raise RuntimeError("cuRobo worker is not running")
+        self._send(header, payload)
+        h = self._recv_header()
+        if not h.get("ok"):
+            raise RuntimeError(f"cuRobo {header.get('cmd')} failed: {h.get('error')}")
+        return h
+
+    def close(self) -> None:
+        p, self._proc = getattr(self, "_proc", None), None
+        if p is None:
+            return
+        try:
+            if p.poll() is None:
+                hb = json.dumps({"cmd": "quit"}).encode("utf-8")
+                p.stdin.write(struct.pack("<I", len(hb)) + hb)
+                p.stdin.flush()
+            p.wait(timeout=20)
+        except Exception:  # noqa: BLE001
+            p.kill()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    # -- commands --------------------------------------------------------------
+    def set_world(self, *, table_top_z: float, points_body: Optional[np.ndarray] = None,
+                  exclude_points: Optional[np.ndarray] = None, exclude_radius: float = 0.02,
+                  table: Optional[Dict[str, float]] = None, head: bool = True, voxel: float = 0.02) -> Dict[str, int]:
+        """Table cuboid (top at ``table_top_z``), camera head boxes, scene voxels minus the target."""
+        t = dict(x_near=0.161, x_far=1.00, y_min=-0.70, y_max=0.70, thickness=0.15)
+        t.update(table or {})
+        cub = [{"name": "table", "dims": [t["x_far"] - t["x_near"], t["y_max"] - t["y_min"], t["thickness"]],
+                "pose": [(t["x_near"] + t["x_far"]) / 2, (t["y_min"] + t["y_max"]) / 2,
+                         table_top_z - t["thickness"] / 2, 1.0, 0.0, 0.0, 0.0]}]
+        n_head = 0
+        if head:
+            hc = head_cuboids()
+            cub += hc
+            n_head = len(hc)
+        n_vox = 0
+        if points_body is not None and len(points_body):
+            P = np.asarray(points_body, dtype=np.float64).reshape(-1, 3)
+            if exclude_points is not None and len(exclude_points):
+                from scipy.spatial import cKDTree
+
+                d, _ = cKDTree(np.asarray(exclude_points, dtype=np.float64)).query(P, distance_upper_bound=exclude_radius)
+                P = P[~np.isfinite(d)]
+            vc = voxel_cuboids(P, table_top_z=table_top_z, voxel=voxel)
+            cub += vc
+            n_vox = len(vc)
+        self._call({"cmd": "world", "cuboids": cub, "meshes": []})
+        self.world_info = {"table": 1, "head_boxes": n_head, "scene_voxels": n_vox, "voxel_m": voxel,
+                           "table_top_z": table_top_z}
+        return self.world_info
+
+    def ik(self, T: np.ndarray, *, world: bool = True, seeds: Optional[np.ndarray] = None):
+        T = np.asarray(T, dtype=np.float32).reshape(-1, 4, 4)
+        n = len(T)
+        if n == 0:
+            return np.zeros((0, self.dof)), np.zeros(0, bool), np.zeros(0), np.zeros(0)
+        payload = T.tobytes()
+        if seeds is not None:
+            payload += np.asarray(seeds, dtype=np.float32).reshape(n, self.dof).tobytes()
+        with self._lock:
+            h = self._call({"cmd": "ik", "n": n, "world": bool(world), "seeds": seeds is not None}, payload)
+            q = np.frombuffer(self._recv_exact(n * self.dof * 4), np.float32).reshape(n, self.dof).astype(np.float64)
+            ok = np.frombuffer(self._recv_exact(n), np.uint8).astype(bool)
+            pe = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
+            re_ = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
+        self.last_ms = float(h["ms"])
+        self.peak_mib = max(self.peak_mib, float(h.get("peak_mib", 0.0)))
+        return q, ok, pe, re_
+
+    def collide(self, q: np.ndarray):
+        q = np.asarray(q, dtype=np.float32).reshape(-1, self.dof)
+        n = len(q)
+        with self._lock:
+            self._call({"cmd": "collide", "n": n}, q.tobytes())
+            sd = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
+            cd = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
+        return sd, cd
+
+    def fk(self, q: np.ndarray) -> np.ndarray:
+        q = np.asarray(q, dtype=np.float32).reshape(-1, self.dof)
+        with self._lock:
+            self._call({"cmd": "fk", "n": len(q)}, q.tobytes())
+            return np.frombuffer(self._recv_exact(len(q) * 64), np.float32).reshape(-1, 4, 4).astype(np.float64)
+
+    def plan_grasp(self, q_start: Sequence[float], G: np.ndarray, *, approach: float = 0.08,
+                   lift: float = 0.08, goalset: int = 8) -> Dict[str, Any]:
+        """Home -> pre-grasp (``approach`` back along the tool's +Z) -> grasp -> lift (+Z body)."""
+        G = np.asarray(G, dtype=np.float32).reshape(-1, 4, 4)
+        n = len(G)
+        if n == 0 or n > goalset:
+            raise ValueError(f"plan_grasp: 1..{goalset} grasps, got {n}")
+        # one goalset size for every call: the planner (and its CUDA graphs) is built once
+        G = np.concatenate([G, np.repeat(G[-1:], goalset - n, axis=0)])
+        q0 = np.asarray(q_start, dtype=np.float32).reshape(self.dof)
+        with self._lock:
+            h = self._call({"cmd": "plan_grasp", "k": len(G), "approach": approach, "lift": lift},
+                           q0.tobytes() + G.tobytes())
+        self.peak_mib = max(self.peak_mib, float(h.get("peak_mib", 0.0)))
+        if h.get("goalset_index") is not None:
+            h["goalset_index"] = min(int(h["goalset_index"]), n - 1)
+        return h
+
+    # -- reach with droop ------------------------------------------------------
+    def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, max_iters: int = 6, tol_m: float = 5e-4,
+              accept_mm: float = 5.0, min_margin_rad: Optional[float] = None) -> ReachResult:
+        """Batched ``GravityModel.compensate(T, orient=True)`` on cuRobo IK, plus collision."""
+        from .droop import MIN_JOINT_MARGIN_RAD, _rotvec, is_normal_branch
+
+        min_margin = MIN_JOINT_MARGIN_RAD if min_margin_rad is None else min_margin_rad
+        T = np.asarray(T_des, dtype=np.float64).reshape(-1, 4, 4)
+        n = len(T)
+        tm: Dict[str, float] = {}
+        t0 = time.perf_counter()
+        _, ok_free, _, _ = self.ik(T, world=False)
+        tm["ik_free_ms"] = self.last_ms
+        q, ok_w, _, _ = self.ik(T, world=True)
+        tm["ik_world_ms"] = self.last_ms
+        model = gm.model
+        lo, hi = model.joint_limits()
+        best_q = [None] * n
+        best_res = np.full(n, np.inf)
+        active = ok_w.copy()
+        cur = q.copy()
+        tm["droop_ik_ms"] = 0.0
+        tm["droop_model_ms"] = 0.0
+        for _ in range(max_iters):
+            idx = np.nonzero(active)[0]
+            if len(idx) == 0:
+                break
+            ta = time.perf_counter()
+            aims = []
+            for i in idx:
+                qi = cur[i]
+                pred = gm.predict(qi)
+                Tq = model.tcp_pose(qi)
+                settled = Tq[:3, 3] + pred.tcp_error
+                R_set = model.tcp_pose(qi - pred.dq)[:3, :3]
+                res = float(np.linalg.norm(settled - T[i][:3, 3]) * 1000.0)
+                res += math.degrees(float(np.linalg.norm(_rotvec(T[i][:3, :3] @ R_set.T))))
+                if res < best_res[i]:
+                    best_res[i], best_q[i] = res, qi.copy()
+                Ta = T[i].copy()
+                Ta[:3, 3] = T[i][:3, 3] - pred.tcp_error
+                Ta[:3, :3] = (R_set @ Tq[:3, :3].T).T @ T[i][:3, :3]
+                aims.append(Ta)
+                if res <= tol_m * 1000.0:
+                    active[i] = False
+            tm["droop_model_ms"] += (time.perf_counter() - ta) * 1e3
+            idx2 = [i for i in idx if active[i]]
+            if not idx2:
+                break
+            A = np.stack([aims[list(idx).index(i)] for i in idx2])
+            qn, okn, _, _ = self.ik(A, world=True, seeds=cur[idx2])
+            tm["droop_ik_ms"] += self.last_ms
+            for j, i in enumerate(idx2):
+                if okn[j]:
+                    cur[i] = qn[j]
+                else:
+                    active[i] = False
+        q_cmd: List[Optional[np.ndarray]] = [None] * n
+        reason = [""] * n
+        settled_q = np.zeros((n, self.dof))
+        for i in range(n):
+            if not ok_free[i]:
+                reason[i] = "unreachable (no IK even without the world)"
+                continue
+            if not ok_w[i]:
+                reason[i] = "in collision at the target (IK with the world fails)"
+                continue
+            qi = best_q[i]
+            if qi is None or best_res[i] > max(accept_mm, tol_m * 1000.0):
+                reason[i] = f"droop not compensable (best residual {best_res[i]:.1f} mm+deg)"
+                continue
+            if not is_normal_branch(qi, model.arm):
+                reason[i] = "off the normal branch"
+                continue
+            if float(np.min(np.minimum(qi - lo, hi - qi))) < min_margin:
+                reason[i] = f"within {min_margin:.2f} rad of a joint stop"
+                continue
+            q_cmd[i] = qi
+            settled_q[i] = qi - gm.predict(qi).dq
+        free = np.zeros(n, bool)
+        idx = [i for i in range(n) if q_cmd[i] is not None]
+        if idx:
+            ta = time.perf_counter()
+            sd, cd = self.collide(settled_q[idx])
+            tm["collide_ms"] = (time.perf_counter() - ta) * 1e3
+            for j, i in enumerate(idx):
+                free[i] = bool(sd[j] <= 0.0 and cd[j] <= 0.0)
+                if not free[i]:
+                    reason[i] = f"settled pose collides (scene {sd[j] * 1e3:.1f} mm, self {cd[j] * 1e3:.1f} mm)"
+        tm["total_ms"] = (time.perf_counter() - t0) * 1e3
+        return ReachResult(n, ok_free, ok_w, q_cmd, best_res, free, reason, tm)

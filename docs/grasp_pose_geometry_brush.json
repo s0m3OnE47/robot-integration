@@ -1,0 +1,384 @@
+{
+ "captures": [
+  "20261112_120645",
+  "20261112_120708",
+  "20261112_120730",
+  "20261112_120754"
+ ],
+ "config_top_z": 0.2518,
+ "per_capture": {
+  "20261112_120645": {
+   "labels": [
+    "brush"
+   ],
+   "camera_plane": {
+    "dist_mm": 522.8,
+    "normal_cam": [
+     -0.0117,
+     -0.5522,
+     -0.8336
+    ],
+    "angle_to_optical_axis_deg": 33.53,
+    "rms_mm": 1.48,
+    "inliers": 12843
+   },
+   "body_plane": {
+    "top_z_median_m": 0.2386,
+    "top_z_x025_030_m": 0.2382,
+    "tilt_deg": 0.74,
+    "x_range_m": [
+     0.21,
+     0.639
+    ]
+   },
+   "table_guard_fit": {
+    "run": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120645",
+    "fit": {
+     "top_z": 0.2394,
+     "n_points": 1727,
+     "rms_mm": 9.8,
+     "tilt_deg": 0.62,
+     "xy_lo": [
+      0.216,
+      -0.49
+     ],
+     "xy_hi": [
+      0.868,
+      0.204
+     ],
+     "source": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120645"
+    },
+    "edge": {
+     "x_near": 0.181,
+     "visible": true,
+     "reason": "1958 floor points seen in front of the table",
+     "first_table_x": 0.201,
+     "first_visible_x": 0.121,
+     "floor_points_in_front": 1958
+    }
+   },
+   "objects": [
+    {
+     "index": 1,
+     "label": "brush",
+     "n_points": 1517,
+     "centroid_body_m": [
+      0.4051,
+      0.0074,
+      0.2407
+     ],
+     "x_range_m": [
+      0.2789,
+      0.498
+     ],
+     "length_mm": 213.5,
+     "width_p3_p97_mm": 42.3,
+     "width_profile_mm": [
+      38.1,
+      41.6,
+      45.8,
+      47.5,
+      43.3,
+      19.1,
+      18.8,
+      12.9,
+      12.6,
+      12.4
+     ],
+     "long_axis_yaw_deg": 178.0,
+     "top_z_p95_m": 0.2475,
+     "in_envelope_x": false,
+     "height_above_table_mm": 8.9
+    }
+   ]
+  },
+  "20261112_120708": {
+   "labels": [
+    "brush"
+   ],
+   "camera_plane": {
+    "dist_mm": 523.1,
+    "normal_cam": [
+     -0.0106,
+     -0.551,
+     -0.8345
+    ],
+    "angle_to_optical_axis_deg": 33.44,
+    "rms_mm": 1.49,
+    "inliers": 12912
+   },
+   "body_plane": {
+    "top_z_median_m": 0.2389,
+    "top_z_x025_030_m": 0.2382,
+    "tilt_deg": 0.72,
+    "x_range_m": [
+     0.209,
+     0.638
+    ]
+   },
+   "table_guard_fit": {
+    "run": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120708",
+    "fit": {
+     "top_z": 0.2391,
+     "n_points": 1799,
+     "rms_mm": 10.0,
+     "tilt_deg": 0.53,
+     "xy_lo": [
+      0.212,
+      -0.492
+     ],
+     "xy_hi": [
+      1.017,
+      0.203
+     ],
+     "source": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120708"
+    },
+    "edge": {
+     "x_near": 0.181,
+     "visible": true,
+     "reason": "1981 floor points seen in front of the table",
+     "first_table_x": 0.201,
+     "first_visible_x": 0.121,
+     "floor_points_in_front": 1981
+    }
+   },
+   "objects": [
+    {
+     "index": 1,
+     "label": "brush",
+     "n_points": 1519,
+     "centroid_body_m": [
+      0.4051,
+      0.0074,
+      0.2407
+     ],
+     "x_range_m": [
+      0.2788,
+      0.4971
+     ],
+     "length_mm": 213.2,
+     "width_p3_p97_mm": 42.3,
+     "width_profile_mm": [
+      38.0,
+      41.8,
+      46.7,
+      47.4,
+      43.2,
+      19.1,
+      18.1,
+      12.9,
+      12.6,
+      12.4
+     ],
+     "long_axis_yaw_deg": 178.0,
+     "top_z_p95_m": 0.2473,
+     "in_envelope_x": false,
+     "height_above_table_mm": 8.4
+    }
+   ]
+  },
+  "20261112_120730": {
+   "labels": [
+    "brush"
+   ],
+   "camera_plane": {
+    "dist_mm": 523.8,
+    "normal_cam": [
+     -0.012,
+     -0.5511,
+     -0.8343
+    ],
+    "angle_to_optical_axis_deg": 33.45,
+    "rms_mm": 1.43,
+    "inliers": 12971
+   },
+   "body_plane": {
+    "top_z_median_m": 0.2383,
+    "top_z_x025_030_m": 0.2378,
+    "tilt_deg": 0.79,
+    "x_range_m": [
+     0.207,
+     0.638
+    ]
+   },
+   "table_guard_fit": {
+    "run": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120730",
+    "fit": {
+     "top_z": 0.2388,
+     "n_points": 1802,
+     "rms_mm": 9.2,
+     "tilt_deg": 0.71,
+     "xy_lo": [
+      0.212,
+      -0.501
+     ],
+     "xy_hi": [
+      0.907,
+      0.202
+     ],
+     "source": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120730"
+    },
+    "edge": {
+     "x_near": 0.181,
+     "visible": true,
+     "reason": "1941 floor points seen in front of the table",
+     "first_table_x": 0.201,
+     "first_visible_x": 0.121,
+     "floor_points_in_front": 1941
+    }
+   },
+   "objects": [
+    {
+     "index": 1,
+     "label": "brush",
+     "n_points": 1516,
+     "centroid_body_m": [
+      0.4048,
+      0.0074,
+      0.241
+     ],
+     "x_range_m": [
+      0.279,
+      0.4974
+     ],
+     "length_mm": 212.7,
+     "width_p3_p97_mm": 42.4,
+     "width_profile_mm": [
+      38.0,
+      41.6,
+      46.3,
+      47.4,
+      43.3,
+      19.1,
+      18.1,
+      12.9,
+      12.6,
+      12.4
+     ],
+     "long_axis_yaw_deg": 178.0,
+     "top_z_p95_m": 0.2458,
+     "in_envelope_x": false,
+     "height_above_table_mm": 7.5
+    }
+   ]
+  },
+  "20261112_120754": {
+   "labels": [
+    "brush"
+   ],
+   "camera_plane": {
+    "dist_mm": 522.4,
+    "normal_cam": [
+     -0.0079,
+     -0.5529,
+     -0.8332
+    ],
+    "angle_to_optical_axis_deg": 33.57,
+    "rms_mm": 1.45,
+    "inliers": 12592
+   },
+   "body_plane": {
+    "top_z_median_m": 0.2383,
+    "top_z_x025_030_m": 0.2385,
+    "tilt_deg": 0.53,
+    "x_range_m": [
+     0.21,
+     0.639
+    ]
+   },
+   "table_guard_fit": {
+    "run": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120754",
+    "fit": {
+     "top_z": 0.2391,
+     "n_points": 1804,
+     "rms_mm": 10.3,
+     "tilt_deg": 0.58,
+     "xy_lo": [
+      0.212,
+      -0.49
+     ],
+     "xy_hi": [
+      0.881,
+      0.204
+     ],
+     "source": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_120754"
+    },
+    "edge": {
+     "x_near": 0.181,
+     "visible": true,
+     "reason": "1925 floor points seen in front of the table",
+     "first_table_x": 0.201,
+     "first_visible_x": 0.121,
+     "floor_points_in_front": 1925
+    }
+   },
+   "objects": [
+    {
+     "index": 1,
+     "label": "brush",
+     "n_points": 1519,
+     "centroid_body_m": [
+      0.4048,
+      0.0074,
+      0.2413
+     ],
+     "x_range_m": [
+      0.2789,
+      0.4977
+     ],
+     "length_mm": 213.0,
+     "width_p3_p97_mm": 42.3,
+     "width_profile_mm": [
+      38.1,
+      41.6,
+      46.3,
+      47.4,
+      42.9,
+      19.2,
+      19.8,
+      12.9,
+      12.6,
+      12.4
+     ],
+     "long_axis_yaw_deg": 178.0,
+     "top_z_p95_m": 0.2479,
+     "in_envelope_x": false,
+     "height_above_table_mm": 9.6
+    }
+   ]
+  }
+ },
+ "table": {
+  "top_z_median_m": 0.2385,
+  "top_z_spread_mm": 0.6,
+  "top_z_each_m": [
+   0.2386,
+   0.2389,
+   0.2383,
+   0.2383
+  ],
+  "delta_vs_config_mm": -13.3,
+  "camera_plane_dist_mm_each": [
+   522.8,
+   523.1,
+   523.8,
+   522.4
+  ]
+ },
+ "hand_eye": {
+  "hand_eye_yaml_xyz_m": [
+   0.1216,
+   0.04,
+   0.7583
+  ],
+  "urdf_left_camera_xyz_m": [
+   0.1216,
+   0.04,
+   0.7583
+  ],
+  "position_delta_mm": 0.0,
+  "rotation_delta_deg": 0.0,
+  "optical_axis_depression_deg": 56.17,
+  "note": "both are CAD/mount-model values; neither is an arm-observed hand-eye calibration"
+ }
+}
