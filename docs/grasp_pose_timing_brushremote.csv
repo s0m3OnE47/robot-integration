@@ -35,6 +35,15 @@ grasp_only,cgn,20261112_130259,timed,1,390.456,,,,,
 grasp_only,cgn,20261112_130324,timed,1,384.64,,,,,
 grasp_only,cgn,20261112_130348,timed,1,379.637,,,,,
 grasp_only,cgn,20261112_130235,warmup,0,1388.796,,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130235,warmup,0,5728.688,,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130235,timed,0,2096.628,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130259,timed,0,2229.227,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130324,timed,0,2106.11,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130348,timed,0,2024.665,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130235,timed,1,2097.942,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130259,timed,1,2198.244,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130324,timed,1,2050.676,2,,,,
+grasp_only_incl_curobo,reach_aware,20261112_130348,timed,1,1990.078,2,,,,
 end_to_end,analytic,20261112_130235,warmup,0,298.496,,219.988,49.986,28.523,
 end_to_end,analytic,20261112_130235,timed,0,283.224,,209.448,45.377,28.399,
 end_to_end,analytic,20261112_130259,timed,0,288.661,,211.821,47.839,29.002,
@@ -89,6 +98,15 @@ hybrid_with_curobo,hybrid[armauto_nosym],20261112_130235,timed,1,1709.187,,,,,br
 hybrid_with_curobo,hybrid[armauto_nosym],20261112_130259,timed,1,1707.196,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[armauto_nosym],20261112_130324,timed,1,1700.332,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[armauto_nosym],20261112_130348,timed,1,1716.178,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130235,warmup,0,4223.235,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130235,timed,0,4071.051,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130259,timed,0,4098.93,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130324,timed,0,4524.452,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130348,timed,0,4534.922,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130235,timed,1,5232.763,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130259,timed,1,4558.293,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130324,timed,1,4630.075,,,,,brush:reach_aware;remote control:graspgenx_trt
+hybrid_with_curobo,hybrid[bf],20261112_130348,timed,1,4741.129,,,,,brush:reach_aware;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[branch],20261112_130235,warmup,0,1679.828,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[branch],20261112_130235,timed,0,1677.552,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[branch],20261112_130259,timed,0,2107.819,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
@@ -125,6 +143,15 @@ hybrid_with_curobo,hybrid[known],20261112_130235,timed,1,1513.941,,,,,brush:gras
 hybrid_with_curobo,hybrid[known],20261112_130259,timed,1,2422.567,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[known],20261112_130324,timed,1,2030.433,,,,,brush:graspgenx_trt;remote control:graspgenx_trt
 hybrid_with_curobo,hybrid[known],20261112_130348,timed,1,1549.565,,,,,brush:graspgenx_trt;remote control:analytic
+hybrid_with_curobo,hybrid[known_bf],20261112_130235,warmup,0,4229.934,,,,,brush:reach_aware;remote control:analytic
+hybrid_with_curobo,hybrid[known_bf],20261112_130235,timed,0,3814.024,,,,,brush:reach_aware;remote control:analytic
+hybrid_with_curobo,hybrid[known_bf],20261112_130259,timed,0,4758.76,,,,,brush:reach_aware;remote control:reach_aware
+hybrid_with_curobo,hybrid[known_bf],20261112_130324,timed,0,5109.448,,,,,brush:reach_aware;remote control:reach_aware
+hybrid_with_curobo,hybrid[known_bf],20261112_130348,timed,0,4221.647,,,,,brush:reach_aware;remote control:analytic
+hybrid_with_curobo,hybrid[known_bf],20261112_130235,timed,1,3788.83,,,,,brush:reach_aware;remote control:analytic
+hybrid_with_curobo,hybrid[known_bf],20261112_130259,timed,1,5445.201,,,,,brush:reach_aware;remote control:reach_aware
+hybrid_with_curobo,hybrid[known_bf],20261112_130324,timed,1,5235.592,,,,,brush:reach_aware;remote control:reach_aware
+hybrid_with_curobo,hybrid[known_bf],20261112_130348,timed,1,3782.827,,,,,brush:reach_aware;remote control:analytic
 hybrid_with_curobo,hybrid[known_nosym],20261112_130235,warmup,0,1515.734,,,,,brush:graspgenx_trt;remote control:analytic
 hybrid_with_curobo,hybrid[known_nosym],20261112_130235,timed,0,1521.424,,,,,brush:graspgenx_trt;remote control:analytic
 hybrid_with_curobo,hybrid[known_nosym],20261112_130259,timed,0,2316.564,,,,,brush:graspgenx_trt;remote control:graspgenx_trt

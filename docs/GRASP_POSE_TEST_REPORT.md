@@ -896,3 +896,70 @@ New: `pipeline/object_height.py`, `tests/test_object_height.py`, `docs/grasp_pos
 `docs/grasp_pose_{curobo,geometry}_brushremote.json`. Changed: `pipeline/curobo_reach.py` (variants, `normal_branch`,
 `symmetric`), `scripts/curobo_robot.py` (free/branch variants, right arm, measured stops), `scripts/bench_grasp_curobo.py`
 (§12 steps). Tests: 369 passed + 3 skipped (ROS-free suite), 58 passed in the perception venv (incl. `test_object_height`).
+
+### 12.11 Follow-up to §12.6: reach-aware sampler, jaw-width guard, branch-first planning
+
+Same four captures and settings as §12, left arm, symmetric jaw, 8 mm thin-object rule unchanged.
+New mode `BENCH12_BF=1` (`rows_reach12_brushremote_bf.json`; `_known_bf` = remote with its 11 mm model floor, for the before/after only).
+
+**What changed (code only):**
+* `pipeline/reach_aware_sampler.py`: for objects with length / median width ≥ 2.5, stations every 10 mm along
+  the long axis, each with its own centre and width from a 12 mm slice (so a handle is measured as a handle), grasps
+  across it at the table-clearance floor (thin objects) or mid-height. cuRobo reach with both jaw signs, staged
+  cheapest first: (1) straight down, jaw square, normal-branch solver; (2) all variants (±15° jaw, 15° tilt);
+  (3) folded-branch fallback. Ranked normal branch first, then straight, square, narrow, and centred on the reachable
+  stretch. Never proposes a width above 80 mm.
+* `pipeline/grasp_guards.py`, `jaw_width_guard`: after the pipeline's chain, rejects any grasp whose required opening
+  (its width, measured from mask + depth when the source gives none) exceeds 84 − 4 mm, or is unknown.
+* `pipeline/curobo_reach.py`, `BranchFirstReach`: two solvers per arm. Every pose goes to the normal-branch solver;
+  only failures go to the free one. Results are labelled `normal` / `folded` (`droop.is_normal_branch`), and plans run
+  on the solver that produced the command. The benchmark executes the first normal-branch grasp in rank order, and
+  the first folded one only as a labelled fallback.
+* Hybrid order with BF: analytic → reach-aware → GraspGen-X TRT.
+
+**Before (§12.4/§12.6) → after (BF), summed over 4 captures, left arm:**
+
+| object / method | guard survivors | collision-free | normal / folded | executed planned | executed grasp |
+|---|---|---|---|---|---|
+| brush / CGN | 16 → **0** (all 16 rejected by the jaw guard: 194–205 mm) | 0 → 0 | — | — | none |
+| brush / analytic | 12 → 12 | 0 → 0 | — | — | none (all on the head, out of reach) |
+| brush / GraspGen-X PyTorch, TRT | 56 → 56 each | 0 → 0 | — | — | none (head) |
+| brush / **reach-aware (new)** | — → **27** | — → **27** | 26 / 1 | **4 / 4** (250–275 ms), goal set 4 / 4 | handle, below |
+| remote / every source (8 mm rule) | 0–15 → 0–15 | 0 → 0 | — | — | **none: "too thin"** (5.7–6.8 mm) |
+| remote, 11 mm floor / GraspGen-X TRT | 50 → 50 | 50 → 50 | 50 / 0 (free limits: 3 of 14 executed were folded) | 3 / 4 → **4 / 4** (251–283 ms) | (0.284–0.302, 0.124–0.142, 0.253), 39–40 mm |
+| remote, 11 mm floor / reach-aware | — → 46 | — → 46 | 46 / 0 | 4 / 4 (253–271 ms) | centre (0.284, 0.124), 37 mm, jaw square |
+
+**Which grasp executes now:**
+* **Brush:** the reach-aware sampler's top grasp, on all 4 captures: **TCP (0.276, +0.023, 0.253) m, straight down,
+  jaws square across the handle (0.0° off), closing on 11.6–12.5 mm of handle** (proposed 11.8–12.7 mm), normal branch,
+  droop residual 0.3–1.6 mm, settled pose collision-free. **Planned collision-free home → pre-grasp (80 mm) → grasp →
+  lift (80 mm) on 4 / 4 captures, 250–275 ms.** It sits on the handle's +y end (the §12.5 probe's reachable handle runs
+  y −0.047 … +0.043; the ranking prefers the centre of the reachable stretch and the narrowest section; the probe's
+  first plans at y −0.047 … −0.017 are also among its candidates). Found without the probe.
+* **Remote:** **none** under the 8 mm rule (stereo 5.7–6.8 mm), waiting for the caliper reading. If the remote is ≥ 8 mm,
+  GraspGen-X TRT's grasp above plans 4 / 4 on the normal branch, with no folded fallback needed.
+* No executed grasp needed the folded fallback (0 of 8 brush, 0 of 16 remote-with-floor).
+
+**Cost:**
+* **Reach-aware sampler:** 2.10 s per frame for two objects (N = 8, 1.99–2.23 s), cuRobo included. Without staging it was 9.2 s.
+* **Hybrid (BF):** 4.55 s per frame (median). The remote, rejected as too thin, makes every frame fall through all three sources.
+* **VRAM (card total):** two left-arm solvers 3.3 GB, 5.3 GB after planning, 6.5 GB with GraspGen-X TRT. Adding SAM 3.1 + FFS (~4.5 GB)
+  exceeds 10 GB, so perception and branch-first planning must be loaded in sequence.
+
+**Tests:** `tests/test_reach_aware.py` (5). The jaw guard rejects the 205 / 194 mm CGN widths, 80.5 mm and unknown widths,
+and measures a missing width. Branch-first sends only branch-infeasible poses to the free solver and labels the result
+folded. On a synthetic brush (40 mm head, 12 mm handle, only the handle reachable), the sampler proposes only handle
+grasps, straight down, jaws across, at the floor, from the cheapest stage. A square object is left to the other sources.
+374 passed + 3 skipped (ROS-free suite), 63 passed in the perception venv.
+
+**Not verified:** the remote's thickness; the brush's real dimensions; droop on the folded branch (unused here);
+nothing was executed.
+
+```bash
+export BENCH11_CAPS=20261112_130235,20261112_130259,20261112_130324,20261112_130348 BENCH11_TAG=_brushremote \
+       BENCH11_PROMPT="brush. remote control."
+Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step reachaware
+BENCH12_BF=1 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step reach12
+BENCH12_BF=1 BENCH12_KNOWN=1 Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step reach12
+Grounded-SAM-2/.venv/bin/python scripts/bench_grasp_curobo.py --step analyse12
+```

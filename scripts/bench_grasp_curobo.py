@@ -624,6 +624,15 @@ def step_reach() -> None:
                 ok = int(rr.feasible.sum())
             tr = time.perf_counter()
             used, ok2 = "analytic", ok
+            if ok == 0 and BF:
+                from pipeline.reach_aware_sampler import sample_reachable_long
+
+                c3, _inf = sample_reachable_long(depth, m, K, T, RR[arm], gms[arm], table_top_z=top, floor_z=floor)
+                kw3, _ = guard_chain12({str(i + 1): _cand_payload(c3)}, T, top, si, scene, box_wide)
+                if kw3:
+                    ok = ok2 = int(RR[arm].reach(np.stack([k.T_base for k in kw3[:10]]), gms[arm],
+                                                 symmetric=SYMMETRIC).feasible.sum())
+                    used = "reach_aware"
             if ok == 0:
                 c2 = sample_mask_graspgenx(depth, m, K, T, client=client)
                 kw2 = guard_chain({str(i + 1): _cand_payload(c2)}, T, top, seg_info, scene, box_wide)[:10]
@@ -1083,13 +1092,16 @@ def step_analyse() -> None:
 # (BENCH12_KNOWN=1 also applies the remote's 11 mm model height as a floor, labelled).
 VARIANT = os.environ.get("BENCH12_VARIANT", "free")
 SYMMETRIC = os.environ.get("BENCH12_SYMMETRIC", "1") == "1"
+# BENCH12_BF=1 (§12.11): branch-first cuRobo (normal branch first, folded only as a labelled fallback),
+# the jaw-width guard after the guard chain, and the reach-aware sampler as a fifth source
+BF = os.environ.get("BENCH12_BF", "") == "1"
 KNOWN = os.environ.get("BENCH12_KNOWN", "") == "1"
 KNOWN_HEIGHTS = {"remote control": 0.011}  # pipeline/pose.py OBJECT_DIMS_MM remote (11 mm): not calipered
 TABLE_SIGMA = 0.00145  # median plane-fit rms of the geometry step (1.4-1.5 mm)
 # the pipeline executes with the LEFT arm (run_instruction --arm left, auto_session); BENCH12_ARM=auto
 # picks per object by centroid y (left if y >= 0), as a comparison
 ARM_MODE = os.environ.get("BENCH12_ARM", "left")
-VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym")
+VTAG = ("" if VARIANT == "free" else f"_{VARIANT}") + ("_known" if KNOWN else "") + ("" if ARM_MODE == "left" else f"_arm{ARM_MODE}") + ("" if SYMMETRIC else "_nosym") + ("_bf" if BF else "")
 
 
 def arm_for(y: float) -> str:
@@ -1195,7 +1207,12 @@ def step_reach12() -> None:
     homes = {"left": DEFAULT_HOME_XYZ, "right": (DEFAULT_HOME_XYZ[0], -DEFAULT_HOME_XYZ[1], DEFAULT_HOME_XYZ[2])}
     vram = {"before_mib": _gpu_used_mib()}
     t0 = time.time()
-    RR = {a: CuroboReach(a, variant=VARIANT) for a in arms}
+    if BF:
+        from pipeline.curobo_reach import BranchFirstReach
+
+        RR = {a: BranchFirstReach(a) for a in arms}
+    else:
+        RR = {a: CuroboReach(a, variant=VARIANT) for a in arms}
     startup = time.time() - t0
     for a in arms:
         RR[a].set_world(table_top_z=top)
@@ -1207,10 +1224,11 @@ def step_reach12() -> None:
                                                           "xyz": homes[a]} for a in arms},
                            "curobo_startup_s": startup, "per": [], "hybrid": [], "heights": {}}
     vram["curobo_left+right_mib"] = _gpu_used_mib()
-    methods = ("cgn", "analytic", "graspgenx_pytorch", "graspgenx_trt")
+    methods = ("cgn", "analytic", "graspgenx_pytorch", "graspgenx_trt") + (("reach_aware",) if BF else ())
     for run in CAPS:
         L, depth, K, masks, labels, _ = load_capture(run)
         si = _seg_info12(depth, masks, labels, K, T, top)
+        mask_by_sid = {str(i + 1): m for i, m in enumerate(masks)}
         out["heights"][run] = {k: {"label": v.get("label"), "top_z": v["top_z"], "top_z_median": v.get("top_z_median"),
                                    **{kk: v["height_estimate"].get(kk) for kk in ("height_m", "height_raw_m", "resolved",
                                                                                  "known_height_floor", "noise_floor_m")}}
@@ -1239,10 +1257,19 @@ def step_reach12() -> None:
                 R, gm = RR[arm], gms[arm]
                 kd, _ = guard_chain12({sid: payload}, T, top, si, scene, box_default)
                 kw, reasons = guard_chain12({sid: payload}, T, top, si, scene, box_wide)
+                jaw_rej = []
+                if BF:
+                    from pipeline.grasp_guards import jaw_width_guard
+
+                    kd, _ = jaw_width_guard(kd, depth=depth, masks=mask_by_sid, K=K, T_body_cam=T)
+                    kw, jaw_rej = jaw_width_guard(kw, depth=depth, masks=mask_by_sid, K=K, T_body_cam=T)
+                    if jaw_rej:
+                        reasons["jaw width"] = len(jaw_rej)
                 rec: Dict[str, Any] = {"run": run, "method": method, "object_id": oid,
                                        "label": labels[oid - 1] if oid - 1 < len(labels) else "", "arm": arm,
                                        "n_candidates": len(payload.get("grasps", [])), "guard_default_box": len(kd),
                                        "guard_wide_box": len(kw), "guard_rejections_wide": reasons,
+                                       "jaw_guard_rejected": len(jaw_rej),
                                        "object_top_used": si.get(sid, {}).get("top_z")}
                 if kw:
                     Tb = np.stack([c.T_base for c in kw])
@@ -1271,10 +1298,17 @@ def step_reach12() -> None:
                     # rank order of the guard chain; a pose that would have to close wider than the jaws is skipped
                     feas = [i for i in range(len(kw)) if rr.feasible[i] and i not in wide]
                     rec["feasible_within_jaw"] = len(feas)
+                    lab = getattr(rr, "branch", None) or ["normal" if rr.feasible[i] else "" for i in range(len(kw))]
+                    rec["feasible_normal_branch"] = int(sum(lab[i] == "normal" for i in feas))
+                    rec["feasible_folded_branch"] = int(sum(lab[i] == "folded" for i in feas))
+                    if BF:  # normal branch first, in rank order; the folded branch only as a labelled fallback
+                        feas = [i for i in feas if lab[i] == "normal"] + [i for i in feas if lab[i] != "normal"]
                     if feas and q_home.get(arm) is not None:
                         i0 = feas[0]
                         c0 = kw[i0]
-                        pl = R.plan_grasp(q_home[arm], R.fk(rr.q_cmd[i0][None]))
+                        solver = (rr.solver[i0] if getattr(rr, "solver", None) else None) or "branch"
+                        pl = (R.plan_grasp(q_home[arm], R.fk(rr.q_cmd[i0][None]), solver=solver) if BF
+                              else R.plan_grasp(q_home[arm], R.fk(rr.q_cmd[i0][None])))
                         rec["executed"] = {
                             "rank": i0, "score": c0.score, "tcp_xyz": [round(float(v), 4) for v in Tb[i0][:3, 3]],
                             "approach": [round(float(v), 3) for v in Tb[i0][:3, 2]],
@@ -1284,11 +1318,15 @@ def step_reach12() -> None:
                             "part": "handle" if lw[i0] < 0.025 else "body/head",
                             "jaw_dev_deg": round(dev[i0], 1), "residual_mm": round(float(rr.residual_mm[i0]), 2),
                             "jaw_twin_used": bool(rr.flipped[i0]) if rr.flipped is not None else False,
+                            "branch": lab[i0], "solver": solver,
+                            "fallback_folded": lab[i0] == "folded",
+                            "source_reason": getattr(c0, "reason", "") if hasattr(c0, "reason") else "",
                             "q_cmd": [round(float(v), 4) for v in rr.q_cmd[i0]],
                             "plan": {k: pl.get(k) for k in ("success", "approach_success", "grasp_success", "lift_success",
                                                             "ms", "status", "n_waypoints")}}
-                        Gc = R.fk(np.stack([rr.q_cmd[i] for i in feas[:8]]))
-                        pg = R.plan_grasp(q_home[arm], Gc)
+                        same = [i for i in feas if ((rr.solver[i] if getattr(rr, "solver", None) else None) or "branch") == solver][:8]
+                        Gc = R.fk(np.stack([rr.q_cmd[i] for i in same]))
+                        pg = R.plan_grasp(q_home[arm], Gc, solver=solver) if BF else R.plan_grasp(q_home[arm], Gc)
                         rec["goalset_plan"] = {k: pg.get(k) for k in ("success", "ms", "goalset_index", "status")}
                         rec["feasible_widths_mm"] = [None if kw[i].width_m is None else round(kw[i].width_m * 1e3, 1)
                                                      for i in feas]
@@ -1320,6 +1358,15 @@ def step_reach12() -> None:
             kw = kw[:10]
             ok = int(RR[arm].reach(np.stack([k.T_base for k in kw]), gms[arm], symmetric=SYMMETRIC).feasible.sum()) if kw else 0
             used, ok2 = "analytic", ok
+            if ok == 0 and BF:
+                from pipeline.reach_aware_sampler import sample_reachable_long
+
+                c3, _inf = sample_reachable_long(depth, m, K, T, RR[arm], gms[arm], table_top_z=top, floor_z=floor)
+                kw3, _ = guard_chain12({str(i + 1): _cand_payload(c3)}, T, top, si, scene, box_wide)
+                if kw3:
+                    ok = ok2 = int(RR[arm].reach(np.stack([k.T_base for k in kw3[:10]]), gms[arm],
+                                                 symmetric=SYMMETRIC).feasible.sum())
+                    used = "reach_aware"
             if ok == 0:
                 c2 = sample_mask_graspgenx(depth, m, K, T, client=client)
                 kw2, _ = guard_chain12({str(i + 1): _cand_payload(c2)}, T, top, si, scene, box_wide)
@@ -1528,6 +1575,9 @@ def step_analyse12() -> None:
     cg = load("rows_cgn") or {"rows": []}
     for r in cg["rows"]:
         timing.append({"stage": "grasp_only", "method": "cgn", "run": r["run"], "phase": r["phase"], "rep": r["rep"], "ms": r["grasp_ms"]})
+    for r in (load("rows_reachaware") or {"rows": []})["rows"]:
+        timing.append({"stage": "grasp_only_incl_curobo", "method": "reach_aware", "run": r["run"], "phase": r["phase"],
+                       "rep": r["rep"], "ms": r["grasp_ms"], "n_objects": r.get("n_objects", "")})
     e2e = load("rows_e2e") or {"rows": []}
     for r in e2e["rows"]:
         timing.append({"stage": "end_to_end", "method": r["method"], "run": r["run"], "phase": r["phase"], "rep": r["rep"],
@@ -1564,6 +1614,12 @@ def step_analyse12() -> None:
                             "collision_free": r.get("collision_free", 0), "feasible_within_jaw": r.get("feasible_within_jaw", 0),
                             "wider_than_jaw": r.get("wider_than_jaw", 0),
                             "feasible_only_as_jaw_twin": r.get("feasible_only_as_jaw_twin", 0),
+                            "jaw_guard_rejected": r.get("jaw_guard_rejected", ""),
+                            "feasible_normal_branch": r.get("feasible_normal_branch", ""),
+                            "feasible_folded_branch": r.get("feasible_folded_branch", ""),
+                            "exec_branch": e.get("branch", ""), "exec_solver": e.get("solver", ""),
+                            "exec_fallback_folded": e.get("fallback_folded", ""),
+                            "exec_q_cmd": json.dumps(e.get("q_cmd")) if e else "",
                             "jaw_dev_median_deg": r.get("jaw_dev_median_deg"), "curobo_ms": r.get("curobo_ms"),
                             "object_top_used_m": r.get("object_top_used"),
                             "exec_tcp_xyz": json.dumps(e.get("tcp_xyz")) if e else "", "exec_tilt_deg": e.get("tilt_deg"),
@@ -1603,10 +1659,63 @@ def step_analyse12() -> None:
         print(f"{k:60s} n={v.get('n')} med={v.get('median', 0):.1f} mean={v.get('mean', 0):.1f} std={v.get('std', 0):.1f} "
               f"min={v.get('min', 0):.1f} max={v.get('max', 0):.1f}")
 
+
+def step_reachaware() -> None:
+    """Reach-aware sampler (pipeline/reach_aware_sampler.py) on every object, left arm, branch-first cuRobo
+    world per capture (target excluded). Timing includes its cuRobo reach call; writes grasp_compare/reach_aware."""
+    import cv2
+
+    from pipeline import obstacles as ob
+    from pipeline.curobo_reach import BranchFirstReach
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.grasp_sampler import load_T_body_cam, mask_points
+    from pipeline.reach_aware_sampler import sample_reachable_long
+
+    T = load_T_body_cam()
+    top = table_top()
+    _scene, _bd, _bw, floor = pipeline_boxes(top)
+    gm = GravityModel(model=ChainModel(BIMANUAL_URDF, arm="left"))
+    R = BranchFirstReach("left")
+    rows, info = [], {}
+    caps = {r: load_capture(r) for r in CAPS}
+
+    def frame(run, keep):
+        L, depth, K, masks, labels, _ = caps[run]
+        pts = ob.backproject_body(depth, K, T)
+        segs, per = {}, []
+        for i, m in enumerate(masks):
+            body = mask_points(depth, cv2.dilate(m.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0]
+            R.set_world(table_top_z=top, points_body=pts, exclude_points=body)
+            ts = time.perf_counter()
+            c, inf = sample_reachable_long(depth, m, K, T, R, gm, table_top_z=top, floor_z=floor)
+            per.append((time.perf_counter() - ts) * 1e3)
+            segs[str(i + 1)] = _cand_payload(c)
+            segs[str(i + 1)]["label"] = labels[i] if i < len(labels) else ""
+            if keep:
+                info[f"{run}|{i + 1}"] = {k: v for k, v in inf.items() if k != "timing_ms"}
+        return per, segs
+
+    for i in range(WARMUP):
+        per, _ = frame(CAPS[0], False)
+        rows.append({"method": "reach_aware", "run": CAPS[0], "phase": "warmup", "rep": i, "grasp_ms": sum(per)})
+    for rep in range(REPEATS):
+        for run in CAPS:
+            per, segs = frame(run, rep == 0)
+            rows.append({"method": "reach_aware", "run": run, "phase": "timed", "rep": rep, "grasp_ms": sum(per),
+                         "n_objects": len(per), "n_grasps": sum(len(v["grasps"]) for v in segs.values())})
+            if rep == 0:
+                (RUNS / run / "grasp_compare" / f"reach_aware{TAG}.json").write_text(json.dumps({"segments": segs}))
+    R.close()
+    (TMP / f"rows_reachaware{TAG}.json").write_text(json.dumps({"rows": rows, "info": info}, default=float))
+    print("reach_aware done", _stats([r["grasp_ms"] for r in rows if r["phase"] == "timed"]))
+    for k, v in info.items():
+        print(k, {kk: v.get(kk) for kk in ("elongation", "stations", "poses", "feasible", "skipped")}, v.get("best", [])[:1])
+
 STEPS = {"geometry": step_geometry, "grasps": step_grasps, "cgn": step_cgn, "e2e": step_e2e,
          "reach": step_reach, "probe": step_probe, "pose": step_pose,
          "vram": step_vram, "analyse": step_analyse, "reach12": step_reach12, "envelope": step_envelope,
-         "probe12": step_probe12, "pose12": step_pose12, "analyse12": step_analyse12}
+         "probe12": step_probe12, "pose12": step_pose12, "analyse12": step_analyse12,
+         "reachaware": step_reachaware}
 
 
 def main() -> int:

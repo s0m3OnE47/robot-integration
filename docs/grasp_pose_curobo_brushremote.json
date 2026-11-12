@@ -66,6 +66,14 @@
    "min": 386.8477400392294,
    "max": 433.04351705592126
   },
+  "grasp_only_incl_curobo|reach_aware": {
+   "n": 8,
+   "median": 2097.285307041602,
+   "mean": 2099.196324379591,
+   "std": 76.31378969199602,
+   "min": 1990.0778220035136,
+   "max": 2229.227281990461
+  },
   "hybrid_with_curobo|hybrid[armauto]": {
    "n": 8,
    "median": 926.5493475249968,
@@ -81,6 +89,14 @@
    "std": 23.028249352206565,
    "min": 1700.332286010962,
    "max": 1769.5246660150588
+  },
+  "hybrid_with_curobo|hybrid[bf]": {
+   "n": 8,
+   "median": 4546.607330470579,
+   "mean": 4548.951773482258,
+   "std": 343.31195272836726,
+   "min": 4071.0508550400846,
+   "max": 5232.763329986483
   },
   "hybrid_with_curobo|hybrid[branch]": {
    "n": 8,
@@ -113,6 +129,14 @@
    "std": 373.7958054161676,
    "min": 1505.3561010281555,
    "max": 2436.93175498629
+  },
+  "hybrid_with_curobo|hybrid[known_bf]": {
+   "n": 8,
+   "median": 4490.203150489833,
+   "mean": 4519.540976987628,
+   "std": 655.5504475689323,
+   "min": 3782.8270889585838,
+   "max": 5445.201080001425
   },
   "hybrid_with_curobo|hybrid[known_nosym]": {
    "n": 8,
@@ -1768,6 +1792,126 @@
     "curobo_x2+graspgenx_trt_mib": 6459.0
    }
   },
+  "bf": {
+   "home": {
+    "left": {
+     "source": "unfold.home_joints",
+     "q": [
+      0.03778797950297987,
+      -0.8341834907675688,
+      1.0168622688554378,
+      0.9140673840260031,
+      -1.2115594509942462,
+      0.0369383302654286,
+      1.1234124867939925
+     ],
+     "xyz": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    }
+   },
+   "variant": "free",
+   "known": false,
+   "arm_mode": "left",
+   "heights": {
+    "20261112_130235": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2533,
+      "top_z_median": 0.2497,
+      "height_m": 0.013725041668095656,
+      "height_raw_m": 0.013725041668095656,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2464,
+      "top_z_median": 0.2444,
+      "height_m": 0.006849933303833294,
+      "height_raw_m": 0.006849933303833294,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130259": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2528,
+      "top_z_median": 0.2493,
+      "height_m": 0.013173549039814575,
+      "height_raw_m": 0.013173549039814575,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2456,
+      "top_z_median": 0.2437,
+      "height_m": 0.005993975173849836,
+      "height_raw_m": 0.005993975173849836,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130324": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2528,
+      "top_z_median": 0.2492,
+      "height_m": 0.013245197090458433,
+      "height_raw_m": 0.013245197090458433,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2453,
+      "top_z_median": 0.2437,
+      "height_m": 0.005730665161132548,
+      "height_raw_m": 0.005730665161132548,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130348": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.253,
+      "top_z_median": 0.2494,
+      "height_m": 0.013443307530777132,
+      "height_raw_m": 0.013443307530777132,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2453,
+      "top_z_median": 0.244,
+      "height_m": 0.0057320205367456245,
+      "height_raw_m": 0.0057320205367456245,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     }
+    }
+   },
+   "vram": {
+    "before_mib": 937.0,
+    "curobo_left+right_mib": 3314.0,
+    "after_reach_mib": 5314.0,
+    "curobo_x2+graspgenx_trt_mib": 6512.0
+   }
+  },
   "branch": {
    "home": {
     "left": {
@@ -2246,6 +2390,126 @@
     "curobo_left+right_mib": 2112.0,
     "after_reach_mib": 3272.0,
     "curobo_x2+graspgenx_trt_mib": 4487.0
+   }
+  },
+  "known_bf": {
+   "home": {
+    "left": {
+     "source": "unfold.home_joints",
+     "q": [
+      0.03778797950297987,
+      -0.8341834907675688,
+      1.0168622688554378,
+      0.9140673840260031,
+      -1.2115594509942462,
+      0.0369383302654286,
+      1.1234124867939925
+     ],
+     "xyz": [
+      0.3,
+      0.3,
+      0.3
+     ]
+    }
+   },
+   "variant": "free",
+   "known": true,
+   "arm_mode": "left",
+   "heights": {
+    "20261112_130235": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2533,
+      "top_z_median": 0.2497,
+      "height_m": 0.013725041668095656,
+      "height_raw_m": 0.013725041668095656,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2506,
+      "top_z_median": 0.2444,
+      "height_m": 0.011,
+      "height_raw_m": 0.006849933303833294,
+      "resolved": true,
+      "known_height_floor": true,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130259": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2528,
+      "top_z_median": 0.2493,
+      "height_m": 0.013173549039814575,
+      "height_raw_m": 0.013173549039814575,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2506,
+      "top_z_median": 0.2437,
+      "height_m": 0.011,
+      "height_raw_m": 0.005993975173849836,
+      "resolved": true,
+      "known_height_floor": true,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130324": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.2528,
+      "top_z_median": 0.2492,
+      "height_m": 0.013245197090458433,
+      "height_raw_m": 0.013245197090458433,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2506,
+      "top_z_median": 0.2437,
+      "height_m": 0.011,
+      "height_raw_m": 0.005730665161132548,
+      "resolved": true,
+      "known_height_floor": true,
+      "noise_floor_m": 0.00435
+     }
+    },
+    "20261112_130348": {
+     "1": {
+      "label": "brush",
+      "top_z": 0.253,
+      "top_z_median": 0.2494,
+      "height_m": 0.013443307530777132,
+      "height_raw_m": 0.013443307530777132,
+      "resolved": true,
+      "known_height_floor": false,
+      "noise_floor_m": 0.00435
+     },
+     "2": {
+      "label": "remote control",
+      "top_z": 0.2506,
+      "top_z_median": 0.244,
+      "height_m": 0.011,
+      "height_raw_m": 0.0057320205367456245,
+      "resolved": true,
+      "known_height_floor": true,
+      "noise_floor_m": 0.00435
+     }
+    }
+   },
+   "vram": {
+    "before_mib": 941.0,
+    "curobo_left+right_mib": 3314.0,
+    "after_reach_mib": 5306.0,
+    "curobo_x2+graspgenx_trt_mib": 6506.0
    }
   },
   "known_nosym": {

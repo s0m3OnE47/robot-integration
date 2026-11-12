@@ -145,6 +145,8 @@ class ReachResult:
     reason: List[str]
     timing_ms: Dict[str, float] = field(default_factory=dict)
     flipped: Optional[np.ndarray] = None  # bool: the 180-deg jaw twin was the reachable one (symmetric=True)
+    solver: Optional[List[str]] = None    # BranchFirstReach: "branch" or "free" per pose ("" when infeasible)
+    branch: Optional[List[str]] = None    # BranchFirstReach: "normal" / "folded" (droop.is_normal_branch), "" infeasible
 
     @property
     def compensated(self) -> np.ndarray:
@@ -427,3 +429,81 @@ class CuroboReach:
                     reason[i] = f"settled pose collides (scene {sd[j] * 1e3:.1f} mm, self {cd[j] * 1e3:.1f} mm)"
         tm["total_ms"] = (time.perf_counter() - t0) * 1e3
         return ReachResult(n, ok_free, ok_w, q_cmd, best_res, free, reason, tm)
+
+
+class BranchFirstReach:
+    """Reach and plan on the normal branch first; the folded branch only as a labelled fallback.
+
+    Two cuRobo solvers for one arm: ``branch`` (normal-branch window, the configurations the droop
+    model is characterised on) and ``free`` (URDF limits + measured stops, arm may swing back). Every
+    pose is tried on ``branch``; only the ones it cannot do go to ``free``. Results carry ``solver``
+    and ``branch`` labels; plans run on the solver that produced the command, so a branch-solver
+    plan cannot end on the folded branch. Costs one extra solver (~1.2 GB VRAM).
+    """
+
+    def __init__(self, arm: str = "left", **kw: Any):
+        self.arm = arm
+        self.normal = CuroboReach(arm, variant="branch", **kw)
+        try:
+            self.free = CuroboReach(arm, variant="free", **kw)
+        except Exception:
+            self.normal.close()
+            raise
+        self.joint_names = self.normal.joint_names
+
+    def set_world(self, **kw: Any) -> Dict[str, int]:
+        self.free.set_world(**kw)
+        return self.normal.set_world(**kw)
+
+    def solver_for(self, name: str) -> CuroboReach:
+        return self.normal if name == "branch" else self.free
+
+    def fk(self, q: np.ndarray) -> np.ndarray:
+        return self.normal.fk(q)
+
+    def collide(self, q: np.ndarray):
+        return self.free.collide(q)
+
+    def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, symmetric: bool = True, **kw: Any) -> ReachResult:
+        from .droop import is_normal_branch
+
+        T = np.asarray(T_des, dtype=np.float64).reshape(-1, 4, 4)
+        n = len(T)
+        t0 = time.perf_counter()
+        rb = self.normal.reach(T, gm, symmetric=symmetric, normal_branch=True, **kw)
+        res = ReachResult(n, rb.ik_free.copy(), rb.ik_world.copy(), list(rb.q_cmd), rb.residual_mm.copy(),
+                          rb.settled_collision_free.copy(), list(rb.reason), {"branch": rb.timing_ms},
+                          None if rb.flipped is None else rb.flipped.copy(),
+                          ["branch" if f else "" for f in rb.feasible], ["" for _ in range(n)])
+        todo = [i for i in range(n) if not rb.feasible[i]]
+        if todo:
+            rf = self.free.reach(T[todo], gm, symmetric=symmetric, normal_branch=False, **kw)
+            res.timing_ms["free"] = rf.timing_ms
+            for j, i in enumerate(todo):
+                res.ik_free[i] |= rf.ik_free[j]
+                res.ik_world[i] |= rf.ik_world[j]
+                if rf.feasible[j]:
+                    res.q_cmd[i], res.residual_mm[i] = rf.q_cmd[j], rf.residual_mm[j]
+                    res.settled_collision_free[i], res.reason[i] = True, ""
+                    res.solver[i] = "free"
+                    if res.flipped is not None and rf.flipped is not None:
+                        res.flipped[i] = rf.flipped[j]
+                elif res.q_cmd[i] is None and rf.q_cmd[j] is not None:
+                    res.reason[i] = rf.reason[j]
+        for i in range(n):
+            if res.solver[i]:
+                res.branch[i] = "normal" if is_normal_branch(res.q_cmd[i], self.arm) else "folded"
+        res.timing_ms["total_ms"] = (time.perf_counter() - t0) * 1e3
+        return res
+
+    def plan_grasp(self, q_start: Sequence[float], G: np.ndarray, *, solver: str = "branch", **kw: Any) -> Dict[str, Any]:
+        return self.solver_for(solver).plan_grasp(q_start, G, **kw)
+
+    @property
+    def peak_mib(self) -> float:
+        return float(max(self.normal.peak_mib, self.free.peak_mib))
+
+    def close(self) -> None:
+        for r in (self.normal, getattr(self, "free", None)):
+            if r is not None:
+                r.close()
