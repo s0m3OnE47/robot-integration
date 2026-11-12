@@ -1,0 +1,10 @@
+[
+  {"plan": [
+    {"skill": "scan", "args": {}},
+    {"skill": "grasp", "args": {"object": "package_1"}},
+    {"skill": "lift", "args": {"dz": 0.05}},
+    {"skill": "orient", "args": {"object": "package_1", "goal": "label_up"}},
+    {"skill": "place", "args": {"target": "belt_out"}},
+    {"skill": "home", "args": {}}
+  ], "reason": "scan, pick the package, raise it clear of the belt, rotate label up, set it down downstream, retreat"}
+]

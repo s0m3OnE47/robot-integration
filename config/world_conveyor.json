@@ -1,0 +1,13 @@
+{
+  "_comment": "Conveyor orientation MVP. Regions are TCP poses in openarm_body_link0 (z above the 0.2123 m table top, checked by pipeline/table_guard.py at start-up). Objects start empty: the planner must scan() first. Re-measure the belt and edit belt_* once the conveyor is placed.",
+  "frame": "openarm_body_link0",
+  "scan_age_s": null,
+  "objects": {},
+  "regions": {
+    "home": {"xyz": [0.30, 0.30, 0.30]},
+    "belt": {"xyz": [0.30, 0.12, 0.27]},
+    "belt_out": {"xyz": [0.30, 0.02, 0.27]},
+    "reject_bin": {"xyz": [0.24, 0.20, 0.30]}
+  },
+  "held": null
+}

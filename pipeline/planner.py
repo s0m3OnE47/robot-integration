@@ -319,8 +319,39 @@ Skill registry:
 """
 
 
+# Provider presets: OPENARM_LLM_PROVIDER=<name> fills in what is not set explicitly.
+# The API key is never stored here or in logs: it is read from a file at request time.
+PROVIDERS: Dict[str, Dict[str, Any]] = {
+    "deepseek": {
+        "base_url": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "api_key_file": "~/Documents/deepseek-apikey.txt",
+        "json_mode": True,
+    },
+    "ollama": {"base_url": "http://127.0.0.1:11434/v1", "json_mode": False},
+    "lmstudio": {"base_url": "http://127.0.0.1:1234/v1", "json_mode": False},
+}
+
+
+def _read_key_file(path: str) -> str:
+    p = os.path.expanduser(path)
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            key = fh.read().strip()
+    except OSError as exc:
+        raise ProposalError(f"cannot read API key file {p}: {type(exc).__name__}") from exc
+    if not key:
+        raise ProposalError(f"API key file {p} is empty")
+    return key
+
+
 class LLMProposer(Proposer):
     """OpenAI-compatible chat completions. Local by default (LM Studio/Ollama).
+
+    ``OPENARM_LLM_PROVIDER=deepseek`` selects DeepSeek (``deepseek-chat``, JSON
+    mode, key read from ``~/Documents/deepseek-apikey.txt`` or
+    ``OPENARM_LLM_API_KEY_FILE``). A cloud planner does not compete with the
+    perception models for the 10 GB of VRAM.
 
     No SDK dependency: the transport is :mod:`urllib`, so the planner runs in
     the same interpreter as the ROS-free pipeline. The model is configured by
@@ -341,10 +372,15 @@ class LLMProposer(Proposer):
         max_tokens: int = 1024,
         log: Any = print,
     ) -> None:
-        self.base_url = (base_url or os.environ.get("OPENARM_LLM_BASE_URL")
+        preset = PROVIDERS.get((os.environ.get("OPENARM_LLM_PROVIDER") or "").lower(), {})
+        self.provider = (os.environ.get("OPENARM_LLM_PROVIDER") or "").lower() or None
+        self.base_url = (base_url or os.environ.get("OPENARM_LLM_BASE_URL") or preset.get("base_url")
                          or "http://127.0.0.1:1234/v1").rstrip("/")
-        self.model = model or os.environ.get("OPENARM_LLM_MODEL") or ""
+        self.model = model or os.environ.get("OPENARM_LLM_MODEL") or preset.get("model") or ""
         self.api_key = api_key if api_key is not None else os.environ.get("OPENARM_LLM_API_KEY", "")
+        self.api_key_file = os.environ.get("OPENARM_LLM_API_KEY_FILE") or preset.get("api_key_file")
+        jm = os.environ.get("OPENARM_LLM_JSON_MODE")
+        self.json_mode = (jm.lower() in ("1", "true", "yes")) if jm else bool(preset.get("json_mode", False))
         self.timeout_s = float(timeout_s)
         self.temperature = float(temperature)
         # A plan is a few hundred tokens. An unbounded completion is a latency
@@ -353,10 +389,20 @@ class LLMProposer(Proposer):
         self.max_tokens = int(max_tokens)
         self.log = log
 
+    def _key(self) -> str:
+        if self.api_key:
+            return self.api_key
+        if self.api_key_file:
+            return _read_key_file(self.api_key_file)
+        return ""
+
     def _model(self) -> str:
         if self.model:
             return self.model
         req = urllib.request.Request(f"{self.base_url}/models")
+        key = self._key()
+        if key:
+            req.add_header("Authorization", f"Bearer {key}")
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         models = data.get("data") or data.get("models") or []
@@ -376,9 +422,12 @@ class LLMProposer(Proposer):
                 {"role": "user", "content": request.to_prompt()},
             ],
         }
+        if self.json_mode:
+            body["response_format"] = {"type": "json_object"}
         headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        key = self._key()
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=json.dumps(body).encode("utf-8"), headers=headers, method="POST",
@@ -396,7 +445,11 @@ class LLMProposer(Proposer):
 
 
 def _parse_json_content(content: str) -> Any:
-    text = (content or "").strip()
+    import re
+
+    # reasoning models (Qwen "thinking", DeepSeek-R1) prepend <think>...</think>;
+    # its braces would otherwise be mistaken for the plan
+    text = re.sub(r"<think>.*?</think>", "", content or "", flags=re.S).strip()
     if text.startswith("```"):
         lines = [ln for ln in text.splitlines() if not ln.strip().startswith("```")]
         text = "\n".join(lines).strip()
@@ -691,19 +744,24 @@ class PlanRunner:
 # --- CLI --------------------------------------------------------------------
 
 DEMO_WORLD: Dict[str, Any] = {
+    # Heights respect the measured table top (z = 0.2123 m in openarm_body_link0,
+    # config/static_scene.yaml). Object xyz are centroids of ~5 cm packages lying
+    # on the table; region xyz are TCP release poses ~5 cm above the table, which
+    # pipeline.table_guard.check_target accepts. The previous values (z = 0.19 /
+    # 0.20) were below the table top.
     "frame": "openarm_body_link0",
     "scan_age_s": 1.0,
     "objects": {
-        "red_box": {"label": "red box", "xyz": [0.30, 0.10, 0.20], "width_m": 0.06},
-        "blue_box": {"label": "blue box", "xyz": [0.30, -0.10, 0.20], "width_m": 0.06},
-        "package_1": {"label": "package", "xyz": [0.28, 0.02, 0.19],
+        "red_box": {"label": "red box", "xyz": [0.30, 0.10, 0.237], "width_m": 0.06},
+        "blue_box": {"label": "blue box", "xyz": [0.30, -0.10, 0.237], "width_m": 0.06},
+        "package_1": {"label": "package", "xyz": [0.28, 0.02, 0.237],
                       "label_yaw_rad": 1.10, "label_up_possible": True},
     },
     "regions": {
         "home": {"xyz": [0.20, 0.0, 0.35]},
-        "left_pad": {"xyz": [0.28, 0.16, 0.20]},
-        "right_pad": {"xyz": [0.28, -0.16, 0.20]},
-        "belt": {"xyz": [0.30, 0.0, 0.20]},
+        "left_pad": {"xyz": [0.28, 0.16, 0.27]},
+        "right_pad": {"xyz": [0.28, -0.16, 0.27]},
+        "belt": {"xyz": [0.30, 0.0, 0.27]},
     },
     "held": None,
 }

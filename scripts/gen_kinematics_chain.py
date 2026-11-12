@@ -42,6 +42,8 @@ DEFAULT_XACRO = (
 )
 OUT_CHAIN = ROOT / "pipeline" / "calib" / "openarm_v10_chain.json"
 OUT_FIXTURE = ROOT / "tests" / "data" / "openarm_v10_bimanual.urdf"
+# Runtime copy used by pipeline.droop.BIMANUAL_URDF (right-arm model, guards, audits).
+OUT_MODEL = ROOT / "pipeline" / "model" / "openarm_v10_bimanual.urdf"
 
 # Which links are part of the swept volume the self-filter must reject. Both
 # arms and the hands; the camera head and stand are handled as static boxes.
@@ -248,6 +250,7 @@ def main(argv=None) -> int:
     args.out.write_text(json.dumps(payload, indent=1) + "\n")
     args.fixture.parent.mkdir(parents=True, exist_ok=True)
     args.fixture.write_text(xml)
+    OUT_MODEL.write_text(xml)
     print(f"wrote {args.out} ({len(joints)} joints, {len(capsules)} capsules, "
           f"{len(boxes)} boxes)")
     print(f"wrote {args.fixture} ({len(xml)} bytes)")

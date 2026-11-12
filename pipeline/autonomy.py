@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -83,6 +83,11 @@ class ExecutionError(RuntimeError):
     """A motion, gripper command, or planner step failed."""
 
 
+class DescentRefused(ExecutionError):
+    """Measured sag says the pads would reach the table. Another candidate at the
+    same height would meet the same arm, so this ends the pick instead of retrying."""
+
+
 # --- workspace --------------------------------------------------------------
 
 
@@ -107,10 +112,10 @@ class WorkspaceBox:
     here.
     """
 
-    xmin: float = 0.15
-    xmax: float = 0.34
-    ymin: float = -0.20
-    ymax: float = 0.20
+    xmin: float = 0.16   # operator-approved 2026-11-12 (report §12.2): left arm, straight-down grasps at the
+    xmax: float = 0.33   # table floor, normal branch only, from the cuRobo free grid. Was x 0.15-0.34,
+    ymin: float = -0.06  # y +-0.20.
+    ymax: float = 0.36
     zmin: float = 0.15
     zmax: float = 0.45
     frame: str = "openarm_body_link0"
@@ -361,6 +366,101 @@ def plan_candidate(
         if reason:
             raise WorkspaceError(f"{candidate.key()} {name} {reason}")
     return plan
+
+
+def top_down_same_closing(T_grasp: np.ndarray, *, yaw_offset: float = 0.0, flip: bool = False) -> np.ndarray:
+    """Straight-down pose at the same point, jaws closing along the same line.
+
+    The jaws travel along tool +Y. ``yaw_offset`` turns them about body Z off that
+    line; ``flip`` is the same grasp with the hand turned 180 deg (the jaws are
+    symmetric, the wrist is not, so the two have different joint margins).
+    """
+    T = np.asarray(T_grasp, dtype=np.float64).reshape(4, 4)
+    c = T[:2, 1]
+    if float(np.linalg.norm(c)) < 1e-6:
+        raise ValueError("jaw axis is vertical: no top-down pose closes along it")
+    # Rz(yaw) @ diag(1, -1, -1) has tool +Y = (sin yaw, -cos yaw, 0)
+    yaw = float(np.arctan2(c[0], -c[1])) + float(yaw_offset) + (np.pi if flip else 0.0)
+    cy, sy = np.cos(yaw), np.sin(yaw)
+    out = np.eye(4)
+    out[:3, :3] = np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]]) @ np.diag([1.0, -1.0, -1.0])
+    out[:3, 3] = T[:3, 3]
+    return out
+
+
+# How far the jaws may turn off the sampled closing line to reach a pose the arm
+# can hold. Inside a friction cone of about 15 deg (mu ~ 0.27) they still pinch;
+# past it they rotate the object on the table instead. Not measured on this hand.
+MAX_CLOSING_OFFSET_DEG = 15.0
+CLOSING_OFFSET_STEP_DEG = 6.0
+GOOD_MARGIN_RAD = 0.10           # enough joint margin to stop trading jaw alignment for more
+
+
+def reachable_candidate(
+    candidate: GraspCandidate,
+    plan_fn: Callable[[GraspCandidate], PickPlan],
+    margin_of: Callable[[str, np.ndarray], Optional[float]],
+    *,
+    log: Callable[[str], None] = print,
+) -> Tuple[Optional[GraspCandidate], Dict[str, Any]]:
+    """The candidate as sampled if the arm can hold it, else its top-down version.
+
+    ``margin_of(name, T)`` is the executor's verdict on one pose (droop
+    compensation and table guard included): joint margin in rad, None if refused.
+    Top-down variants are tried closest to the sampled closing line first and the
+    first with ``GOOD_MARGIN_RAD`` on every pose of the pick wins; otherwise the
+    best margin found. None means no variant passed: nothing was relaxed.
+    """
+    variants: List[Tuple[str, float, np.ndarray]] = [("sampled", 0.0, candidate.T_base)]
+    offsets = [0.0]
+    step = CLOSING_OFFSET_STEP_DEG
+    while step <= MAX_CLOSING_OFFSET_DEG:
+        offsets += [step, -step]
+        step += CLOSING_OFFSET_STEP_DEG
+    for deg in offsets:
+        for flip in (False, True):
+            T = top_down_same_closing(candidate.T_base, yaw_offset=np.radians(deg), flip=flip)
+            variants.append((f"top-down{' flipped' if flip else ''} {deg:+.0f} deg", deg, T))
+
+    tried: List[Dict[str, Any]] = []
+    best: Optional[Tuple[float, GraspCandidate, str, float]] = None
+    for label, deg, T in variants:
+        cand = replace(candidate, T_base=T)
+        try:
+            poses = plan_fn(cand).named()
+        except WorkspaceError as exc:
+            tried.append({"variant": label, "refused": str(exc)})
+            continue
+        # the grasp is the tightest pose, so it is asked first and most variants stop there
+        ordered = sorted(poses.items(), key=lambda kv: kv[0] != "grasp")
+        margin: Optional[float] = float("inf")
+        refused_at = ""
+        for name, T_pose in ordered:
+            if T_pose is None:
+                continue
+            m = margin_of(name, T_pose)
+            if m is None:
+                margin, refused_at = None, name
+                break
+            margin = min(margin, float(m))
+        tried.append({"variant": label, "margin_rad": None if margin is None else round(margin, 3),
+                      **({"refused_at": refused_at} if refused_at else {})})
+        if margin is None:
+            continue
+        if best is None or margin > best[0]:
+            best = (margin, cand, label, deg)
+        if margin >= GOOD_MARGIN_RAD:
+            break
+    info: Dict[str, Any] = {"tried": tried}
+    if best is None:
+        info["reason"] = "no sampled or top-down variant is holdable: " + "; ".join(
+            f"{t['variant']} refused at {t.get('refused_at', t.get('refused'))}" for t in tried)
+        return None, info
+    margin, cand, label, deg = best
+    info.update(variant=label, margin_rad=round(margin, 3), closing_offset_deg=deg)
+    if label != "sampled":
+        log(f"  grasp: sampled pose not holdable, using {label} (joint margin {margin:.3f} rad)")
+    return cand, info
 
 
 # --- perception helpers -----------------------------------------------------
@@ -679,6 +779,9 @@ class Perception:
     run_dir: Optional[Path] = None
     rejections: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
+    # seg id -> {"label", "xyz", "yaw_rad", "extent_m", "label_yaw_rad"}; filled
+    # by pipeline.perceive, consumed by skills.RealBackend.scan (optional).
+    segments: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 class Perceiver:
@@ -832,9 +935,22 @@ class AutonomyLoop:
                 if candidate is None:
                     return self._finish(attempts, "aborted", "no_candidates_left", perception)
                 tried.append(candidate.T_base)
-
                 rec = AttemptRecord(attempt=attempt, candidate=candidate)
                 attempts.append(rec)
+
+                margin_of = getattr(self.execute, "pose_margin", None)
+                if callable(margin_of):
+                    resolved, how = reachable_candidate(
+                        candidate,
+                        lambda c: plan_candidate(c, box=self.box, T_base_place=self.T_base_place,
+                                                 standoff_m=self.standoff_m, lift_m=self.lift_m),
+                        margin_of, log=self.log)
+                    if resolved is None:
+                        rec.outcome, rec.reason = "rejected_unreachable", how["reason"]
+                        self.log(f"  rejected: {how['reason']}")
+                        continue
+                    candidate = rec.candidate = resolved
+
                 self.log(
                     f"[attempt {attempt}/{self.max_retries + 1}] candidate "
                     f"{candidate.key()} score={candidate.score:.3f} "
@@ -859,6 +975,10 @@ class AutonomyLoop:
                     ok, reason = self._attempt(
                         prompt, candidate, plan, perception, rec, attempt
                     )
+                except DescentRefused as exc:
+                    rec.outcome, rec.reason = "descent_refused", str(exc)
+                    self.log(f"  refused to descend: {exc}")
+                    return self._finish(attempts, "aborted", "descent_refused", perception)
                 except ExecutionError as exc:
                     rec.outcome, rec.reason = "execute_failed", str(exc)
                     self._safe_abort()
@@ -877,6 +997,39 @@ class AutonomyLoop:
         finally:
             self._safe_abort()
 
+    def approach(self, prompt: str) -> Tuple[GraspCandidate, PickPlan, Dict[str, Any]]:
+        """First-run stage: perceive, choose the grasp, go to its pregrasp, and stop.
+
+        One move and nothing after it: no gripper command, no descent, no retreat,
+        and no abort on the way out, so the arm holds where it arrived. Raises
+        :class:`ExecutionError` if nothing can be approached.
+        """
+        check_hand_eye(self.hand_eye)
+        check_scales(self.velocity_scale, self.acceleration_scale)
+        perception = self.perceive(prompt, attempt=1, purpose="pick")
+        if not perception.candidates:
+            raise ExecutionError(f"no grasp candidate for {prompt!r}")
+        plan_fn = lambda c: plan_candidate(c, box=self.box, T_base_place=self.T_base_place,  # noqa: E731
+                                           standoff_m=self.standoff_m, lift_m=self.lift_m)
+        reasons: List[str] = []
+        for candidate in perception.candidates:
+            how: Dict[str, Any] = {}
+            margin_of = getattr(self.execute, "pose_margin", None)
+            if callable(margin_of):
+                resolved, how = reachable_candidate(candidate, plan_fn, margin_of, log=self.log)
+                if resolved is None:
+                    reasons.append(how["reason"])
+                    continue
+                candidate = resolved
+            try:
+                plan = plan_fn(candidate)
+            except WorkspaceError as exc:
+                reasons.append(str(exc))
+                continue
+            self.execute.move("pregrasp", plan.pregrasp)
+            return candidate, plan, how
+        raise ExecutionError(f"no candidate can be approached: {reasons}")
+
     # -- one attempt -------------------------------------------------------
 
     def _attempt(
@@ -892,6 +1045,9 @@ class AutonomyLoop:
         self._require(open_res, "open_gripper")
 
         self.execute.move("pregrasp", plan.pregrasp)
+        descent_check = getattr(self.execute, "descent_check", None)
+        if callable(descent_check):
+            descent_check(plan.grasp)
         self.execute.move("grasp", plan.grasp)
 
         if candidate.width_m is not None:
@@ -1075,6 +1231,7 @@ class MoveItExecutor(Executor):
         planning_time: float = 5.0,
         retreat_m: float = 0.05,
         log: Callable[[str], None] = print,
+        validator: Optional[Callable[[str, Any], Any]] = None,
     ) -> None:
         import rclpy
         from sensor_msgs.msg import JointState
@@ -1086,6 +1243,11 @@ class MoveItExecutor(Executor):
         self.arm = arm
         self.log = log
         self.retreat_m = float(retreat_m)
+        # Called as validator(name, joint_trajectory) after planning and before
+        # execution; raising refuses the move. pipeline.table_guard.TrajectoryGuard
+        # is the intended one: MoveIt checks the commanded path, the guard checks
+        # the path the arm will actually follow (droop) against the static table.
+        self.validator = validator
         self._finger_joint = ARM_GROUPS[arm]["gripper_joint"]
         self._finger_q: Optional[float] = None
         self._pending = None
@@ -1110,18 +1272,108 @@ class MoveItExecutor(Executor):
         self._T_last_grasp: Optional[np.ndarray] = None
 
     def _on_joint_state(self, msg: Any) -> None:
+        self._last_joints = {n: float(p) for n, p in zip(msg.name, msg.position)}
         for name, pos in zip(msg.name, msg.position):
             if name == self._finger_joint:
                 self._finger_q = float(pos)
 
-    # -- moves -------------------------------------------------------------
+    def _read_joints(self) -> Optional[list]:
+        js = getattr(self, "_last_joints", None) or {}
+        names = __import__("pipeline.moveit_client", fromlist=["ARM_GROUPS"]).ARM_GROUPS[self.arm]["joints"]
+        if not all(n in js for n in names):
+            return None
+        return [js[n] for n in names]
 
-    def move(self, name: str, T_base: np.ndarray) -> None:
+    def current_joints(self, timeout_s: float = 3.0) -> Optional[list]:
+        """Newest arm joint values, or None if none arrive in ``timeout_s``.
+
+        The subscription only delivers while this node spins, and between moves
+        nothing spins it: without this the first call after start-up sees nothing
+        and later calls see the state from the end of the last move.
+        """
+        self._last_joints = None
+        deadline = time.monotonic() + float(timeout_s)
+        while time.monotonic() < deadline:
+            self._rclpy.spin_once(self.client, timeout_sec=0.05)
+            q = self._read_joints()
+            if q is not None:
+                return q
+        return None
+
+    def measured_joints(self, settle_s: float = 1.0, window_s: float = 1.0) -> Optional[list]:
+        """Joint values after the arm has settled: median over ``window_s``."""
+        end = time.monotonic() + float(settle_s)
+        while time.monotonic() < end:
+            self._rclpy.spin_once(self.client, timeout_sec=0.05)
+        samples = []
+        end = time.monotonic() + float(window_s)
+        while time.monotonic() < end:
+            self._rclpy.spin_once(self.client, timeout_sec=0.05)
+            q = self._read_joints()
+            if q is not None:
+                samples.append(q)
+        return [float(v) for v in np.median(np.asarray(samples), axis=0)] if samples else None
+
+    def move_joints(self, name: str, positions: Sequence[float]) -> None:
+        """Joint-space move. Used by the unfold, where a pose goal would let the
+        planner pick any IK branch and a joint goal pins the configuration."""
         import rclpy
+        from moveit_msgs.action import ExecuteTrajectory
+        from moveit_msgs.msg import RobotTrajectory
 
-        ok, traj, msg = self.client.plan_pose(self.arm, self._T_to_pose(T_base))
+        ok, traj, msg = self.client.plan_joints(self.arm, list(positions),
+                                                start_state=None)
         if not ok or traj is None:
             raise ExecutionError(f"plan failed for {name}: {msg}")
+        if self.validator is not None:
+            try:
+                self.validator(name, traj)
+            except Exception as exc:  # noqa: BLE001
+                raise ExecutionError(f"{name} refused before execution: {exc}") from exc
+        goal = ExecuteTrajectory.Goal()
+        goal.trajectory = RobotTrajectory()
+        goal.trajectory.joint_trajectory = traj
+        self._pending = None
+        send = self._exec.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self.client, send, timeout_sec=15.0)
+        handle = send.result() if send.done() else None
+        if handle is None or not handle.accepted:
+            raise ExecutionError(f"{name} trajectory rejected")
+        self._pending = handle
+        res_fut = handle.get_result_async()
+        deadline = time.monotonic() + 120.0
+        while not res_fut.done():
+            rclpy.spin_once(self.client, timeout_sec=0.05)
+            if time.monotonic() > deadline:
+                handle.cancel_goal_async()
+                self._pending = None
+                raise ExecutionError(f"{name} timed out")
+        self._pending = None
+        if int(res_fut.result().result.error_code.val) != 1:
+            raise ExecutionError(f"{name} execute failed")
+        self.log(f"  moved {name} (joint goal)")
+
+    # -- moves -------------------------------------------------------------
+
+    def move_to_config(self, name: str, T_base: np.ndarray, q: Sequence[float]) -> None:
+        """Move to an exact joint solution of ``T_base``. The pose is kept for retreat()."""
+        ok, traj, msg = self.client.plan_joints(self.arm, [float(v) for v in q])
+        self._run_planned(name, T_base, ok, traj, msg)
+
+    def move(self, name: str, T_base: np.ndarray) -> None:
+        ok, traj, msg = self.client.plan_pose(self.arm, self._T_to_pose(T_base))
+        self._run_planned(name, T_base, ok, traj, msg)
+
+    def _run_planned(self, name: str, T_base: np.ndarray, ok: bool, traj: Any, msg: str) -> None:
+        import rclpy
+
+        if not ok or traj is None:
+            raise ExecutionError(f"plan failed for {name}: {msg}")
+        if self.validator is not None:
+            try:
+                self.validator(name, traj)
+            except Exception as exc:  # noqa: BLE001 - any refusal stops the move
+                raise ExecutionError(f"{name} refused before execution: {exc}") from exc
         if name == "grasp":
             self._T_last_grasp = np.asarray(T_base, dtype=np.float64).reshape(4, 4)
 
@@ -1139,8 +1391,12 @@ class MoveItExecutor(Executor):
         self._pending = handle
         result_future = handle.get_result_async()
         deadline = time.monotonic() + 60.0
+        self.last_leg_joints = []
         while not result_future.done():
             rclpy.spin_once(self.client, timeout_sec=0.05)
+            q_now = self._read_joints()
+            if q_now is not None:
+                self.last_leg_joints.append(q_now)
             if time.monotonic() > deadline:
                 handle.cancel_goal_async()
                 self._pending = None

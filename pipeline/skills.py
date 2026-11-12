@@ -68,9 +68,11 @@ class ObjectState:
     graspable: bool = True
     label_yaw_rad: Optional[float] = None
     label_up_possible: Optional[bool] = None
+    top_z: Optional[float] = None      # highest point seen by the camera (body frame, m)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "top_z": None if self.top_z is None else round(float(self.top_z), 4),
             "label": self.label,
             "xyz": [round(float(v), 4) for v in self.xyz],
             "yaw_rad": round(float(self.yaw_rad), 4),
@@ -93,6 +95,7 @@ class ObjectState:
             graspable=bool(raw.get("graspable", True)),
             label_yaw_rad=None if raw.get("label_yaw_rad") is None else float(raw["label_yaw_rad"]),
             label_up_possible=raw.get("label_up_possible"),
+            top_z=None if raw.get("top_z") is None else float(raw["top_z"]),
         )
 
 
@@ -295,6 +298,18 @@ SKILLS: Dict[str, Skill] = {
         retryable=True,
         effect="hand is empty; object rests at the target region",
     ),
+    "place_on": Skill(
+        name="place_on",
+        summary="Put the held object down ON TOP of another perceived object "
+                "(e.g. the remote on the tape roll), then release and retreat upward.",
+        args=(_a("support", "object", "Object id of the object to place onto."),),
+        preconditions=("hand is holding an object", "world observation is fresh",
+                       "support is a different, visible object with a measured top"),
+        failure_modes=("nothing_held", "unknown_object", "same_object", "no_support_geometry",
+                       "unreachable", "release_failed"),
+        retryable=True,
+        effect="hand is empty; the held object rests on the support",
+    ),
     "orient": Skill(
         name="orient",
         summary="Rotate the held object about the tool axis to a target label yaw.",
@@ -493,7 +508,7 @@ def check_call(call: SkillCall, ctx: PlanContext,
         return v
 
     # Motion needs a trusted observation, unless the skill does not move.
-    if call.skill in ("move_to", "grasp", "lift", "place", "orient"):
+    if call.skill in ("move_to", "grasp", "lift", "place", "place_on", "orient"):
         if not ctx.fresh:
             v.append(
                 f"{call.skill}: world observation is stale or empty; a scan() must "
@@ -521,6 +536,15 @@ def check_call(call: SkillCall, ctx: PlanContext,
             # The place pose is the region; the backend adds approach geometry.
             if not all(math.isfinite(float(x)) for x in region.xyz):
                 v.append(f"place: region {call.args['target']!r} has a non-finite pose")
+    elif call.skill == "place_on":
+        if ctx.held is None:
+            v.append("place_on: nothing is held")
+        sup = call.args["support"]
+        if ctx.held is not None and sup == ctx.held:
+            v.append(f"place_on: cannot place {sup!r} on itself")
+        obj = ctx.objects.get(sup)
+        if obj is not None and not obj.visible:
+            v.append(f"place_on: support {sup!r} is not visible")
     elif call.skill == "orient":
         oid = call.args["object"]
         if ctx.held != oid:
@@ -552,7 +576,7 @@ def apply_effect(call: SkillCall, result: SkillResult, ctx: PlanContext,
             ctx.objects[oid] = raw if isinstance(raw, ObjectState) else ObjectState.from_dict(oid, raw)
     elif call.skill == "grasp":
         ctx.held = str(call.args["object"])
-    elif call.skill == "place":
+    elif call.skill in ("place", "place_on"):
         ctx.held = None
 
 
@@ -647,6 +671,9 @@ class SkillBackend:
         raise NotImplementedError
 
     def place(self, target: str) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def place_on(self, support: str) -> SkillResult:  # pragma: no cover
         raise NotImplementedError
 
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002  # pragma: no cover
@@ -749,6 +776,12 @@ class FakeBackend(SkillBackend):
             return SkillResult(False, "place", scripted[1], scripted[2], {"target": target})
         return self._ok("place", f"released at {target}", target=target)
 
+    def place_on(self, support: str) -> SkillResult:
+        scripted = self._record("place_on")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "place_on", scripted[1], scripted[2], {"support": support})
+        return self._ok("place_on", f"released on {support}", support=support)
+
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
         scripted = self._record("orient")
         if scripted and not scripted[0]:
@@ -766,6 +799,26 @@ class FakeBackend(SkillBackend):
         if scripted and not scripted[0]:
             return SkillResult(False, "abort", scripted[1], scripted[2])
         return self._ok("abort", "stopped")
+
+    def approach_only(self, object: str) -> Dict[str, Any]:  # noqa: A002
+        scripted = self._record("approach_only")
+        if scripted and not scripted[0]:
+            raise SkillFailure("grasp", scripted[1], scripted[2], object_id=object)
+        self.events.append(("approach_only", "ok", object))
+        return {"object": object, "simulated": True}
+
+
+def release_poses(T_current: Any, support_xyz: Sequence[float], support_top_z: float, held_offset_m: float,
+                  *, drop_m: float = 0.010, approach_m: float = 0.06) -> Tuple[Any, Any]:
+    """(release, above-release) TCP poses for place_on, in the current tool orientation."""
+    import numpy as np
+
+    T = np.asarray(T_current, dtype=np.float64).copy()
+    T[0, 3], T[1, 3] = float(support_xyz[0]), float(support_xyz[1])
+    T[2, 3] = float(support_top_z) + float(held_offset_m) + float(drop_m)
+    above = T.copy()
+    above[2, 3] += float(approach_m)
+    return T, above
 
 
 class RealBackend(SkillBackend):
@@ -796,8 +849,19 @@ class RealBackend(SkillBackend):
         acceleration_scale: float = DEFAULT_SPEED,
         labeller: Optional[Any] = None,
         log: Any = print,
+        box: Optional[Any] = None,
+        T_place: Optional[Any] = None,
+        support_z: Optional[Any] = None,
     ) -> None:
         self.executor = executor
+        # callable -> table top z (m); needed to know how far above its bottom an
+        # object was gripped, which sets the release height for place_on
+        self.support_z = support_z
+        self._held_offset: Optional[float] = None
+        # Workspace for grasp ranking; pass one derived from the static table
+        # (table_guard.workspace_zmin) so candidates under the table are dropped
+        # before planning rather than refused after.
+        self.box = box
         self.perceive = perceive
         self.hand_eye = hand_eye
         self.world = world
@@ -840,16 +904,39 @@ class RealBackend(SkillBackend):
         by_seg: Dict[str, List[Any]] = {}
         for cand in getattr(perception, "candidates", []) or []:
             by_seg.setdefault(str(cand.seg_id), []).append(cand)
+        segments = getattr(perception, "segments", None) or {}
         for seg_id, cands in by_seg.items():
             pts = np.stack([np.asarray(c.T_base, dtype=np.float64)[:3, 3] for c in cands])
             centroid = np.median(pts, axis=0)
             oid = self.labeller(seg_id, cands)
+            seg = segments.get(str(seg_id), {})
             objects[oid] = {
                 "label": oid,
-                "xyz": [float(v) for v in centroid],
+                "xyz": [float(v) for v in seg.get("xyz", centroid)],
+                "yaw_rad": float(seg.get("yaw_rad", 0.0)),
                 "width_m": cands[0].width_m,
                 "visible": True,
                 "graspable": True,
+                "label_yaw_rad": seg.get("label_yaw_rad"),
+                "top_z": seg.get("top_z"),
+                # a label seen from the head camera is on the top face; a
+                # tool-axis rotation can then aim it. Not seen -> unknown.
+                "label_up_possible": True if seg.get("label_yaw_rad") is not None else None,
+            }
+        # Seen but not graspable (e.g. a tape roll wider than the jaws): still part
+        # of the world, so it can be a place_on support or an obstacle to reason about.
+        for seg_id, seg in segments.items():
+            if seg_id in by_seg or any(w in str(seg.get("label", "")).lower() for w in ("label", "sticker")):
+                continue
+            oid = self.labeller(seg_id, [])
+            objects[oid] = {
+                "label": oid,
+                "xyz": [float(v) for v in seg.get("xyz", (0.0, 0.0, 0.0))],
+                "yaw_rad": float(seg.get("yaw_rad", 0.0)),
+                "width_m": None,
+                "visible": True,
+                "graspable": False,
+                "top_z": seg.get("top_z"),
             }
         if not objects:
             return SkillResult(False, "scan", "no_objects_found",
@@ -860,7 +947,16 @@ class RealBackend(SkillBackend):
                            {"run_dir": str(getattr(perception, "run_dir", ""))},
                            outputs={"objects": objects})
 
+    def _unfold_if_hanging(self) -> None:
+        """From hanging the hand is under the table top and every work move would
+        sweep it up through the desk. A no-op once the arm is up."""
+        unfold = getattr(self.executor, "unfold_if_needed", None)
+        if callable(unfold):
+            home = self.world.regions.get("home")
+            unfold(home.xyz) if home is not None else unfold()
+
     def move_to(self, target: str, speed: float = DEFAULT_SPEED) -> SkillResult:
+        self._unfold_if_hanging()
         T = self._region_T(target)
         self.executor.move("move_to", T)
         self._last_pose = T
@@ -874,6 +970,8 @@ class RealBackend(SkillBackend):
                                f"{object!r} is not in the world state",
                                evidence={"known": sorted(self.world.objects)},
                                object_id=object)
+        self._unfold_if_hanging()
+        extra = {} if self.box is None else {"box": self.box}
         loop = autonomy.AutonomyLoop(
             perceive=self.perceive,
             execute=self.executor,
@@ -882,6 +980,7 @@ class RealBackend(SkillBackend):
             velocity_scale=self.velocity_scale,
             acceleration_scale=self.acceleration_scale,
             log=self.log,
+            **extra,
         )
         result = loop.run(prompt=self._prompt_for(object))
         payload = result.to_dict()
@@ -894,9 +993,33 @@ class RealBackend(SkillBackend):
         try:
             plan = result.attempts[-1].plan
             self._last_pose = plan.named()["lift"]
+            if self.support_z is not None:
+                self._held_offset = float(plan.grasp[2, 3]) - float(self.support_z())
         except Exception:  # noqa: BLE001 - pose is optional; lift will refuse
             self._last_pose = None
         return SkillResult(True, "grasp", "ok", f"holding {object}", payload)
+
+    def approach_only(self, object: str) -> Dict[str, Any]:  # noqa: A002
+        """Go to the pregrasp above ``object``, measure the sag there, send nothing more."""
+        from pipeline import autonomy
+
+        if object not in self.world.objects and self.world.objects:
+            raise SkillFailure("grasp", "object_not_in_view",
+                               f"{object!r} is not in the world state", object_id=object)
+        self._unfold_if_hanging()
+        extra = {} if self.box is None else {"box": self.box}
+        loop = autonomy.AutonomyLoop(
+            perceive=self.perceive, execute=self.executor, hand_eye=self.hand_eye, place=False,
+            velocity_scale=self.velocity_scale, acceleration_scale=self.acceleration_scale,
+            log=self.log, **extra)
+        candidate, plan, how = loop.approach(self._prompt_for(object))
+        evidence: Dict[str, Any] = {"object": object, "grasp_variant": how.get("variant"),
+                                    "joint_margin_rad": how.get("margin_rad")}
+        obj = self.world.objects.get(object)
+        measure = getattr(self.executor, "sag_report", None)
+        if callable(measure):
+            evidence["sag"] = measure(plan.grasp, object_top_z=None if obj is None else obj.top_z)
+        return evidence
 
     def lift(self, dz: float) -> SkillResult:
         import numpy as np
@@ -920,6 +1043,39 @@ class RealBackend(SkillBackend):
         self._last_pose = T
         return SkillResult(True, "place", "ok", f"released at {target}",
                            {"target": target, "verified": False})
+
+    def place_on(self, support: str, *, drop_m: float = 0.010, approach_m: float = 0.06) -> SkillResult:
+        """Release the held object just above the support's measured top.
+
+        TCP z = support top + (grasp TCP z - table top) + drop: the held object's
+        bottom ends ``drop_m`` above the support. Approach and retreat are
+        vertical, ``approach_m`` above the release pose. Orientation: the current
+        tool orientation (the object keeps the yaw it was picked with).
+        """
+        import numpy as np
+
+        sup = self.world.objects.get(support)
+        if sup is None:
+            raise SkillFailure("place_on", "unknown_object", f"{support!r} is not in the world state",
+                               evidence={"known": sorted(self.world.objects)}, object_id=support)
+        if sup.top_z is None or self._held_offset is None:
+            raise SkillFailure("place_on", "no_support_geometry",
+                               f"support top ({sup.top_z}) or grip height ({self._held_offset}) unknown",
+                               object_id=support)
+        current = self._T(sup.xyz, 0.0) if self._last_pose is None else self._last_pose
+        T, above = release_poses(current, sup.xyz, sup.top_z, self._held_offset,
+                                 drop_m=drop_m, approach_m=approach_m)
+        self.executor.move("place_above", above)
+        self.executor.move("place", T)
+        opened = self.executor.open_gripper()
+        if not opened:
+            raise SkillFailure("place_on", "release_failed", f"gripper did not confirm release: {opened!r}")
+        self.executor.move("retreat_up", above)
+        self._last_pose = above
+        return SkillResult(True, "place_on", "ok", f"released on {support}",
+                           {"support": support, "release_z": round(float(T[2, 3]), 4),
+                            "support_top_z": round(float(sup.top_z), 4),
+                            "grip_height_m": round(self._held_offset, 4), "verified": False})
 
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
         import numpy as np
@@ -954,6 +1110,7 @@ class RealBackend(SkillBackend):
                            {"delta_rad": delta, "goal": goal, "verified": False})
 
     def home(self) -> SkillResult:
+        self._unfold_if_hanging()
         if "home" in self.world.regions:
             T = self._region_T("home")
             self.executor.move("home", T)
@@ -966,6 +1123,94 @@ class RealBackend(SkillBackend):
     def abort(self) -> SkillResult:
         self.executor.abort()
         return SkillResult(True, "abort", "ok", "stopped")
+
+
+class OperatorStop(Exception):
+    """The operator declined a step. Propagates out of the runner on purpose."""
+
+
+RAISED_ARM_WARNING = ("WARNING: do not stop bring-up while the arm is raised: the motors go limp and it falls. "
+                      "Bring it down first with: python3 scripts/fold_arm.py")
+
+
+class StagedStop(BaseException):
+    """A run ending where it was told to, or short of it. Not a failure to recover from.
+
+    A BaseException so that nothing on the way out takes it for one: not
+    ``SkillBackend.execute``, the retrying backend, or the plan runner, whose
+    recovery re-plans and sends the arm home. The arm stays where it is.
+    """
+
+    def __init__(self, reached: bool, reason: str, evidence: Optional[Dict[str, Any]] = None) -> None:
+        super().__init__(reason)
+        self.reached = bool(reached)
+        self.reason = reason
+        self.evidence = dict(evidence or {})
+
+
+class StopAtPregrasp(SkillBackend):
+    """First-run mode: run the plan up to the pregrasp of its grasp, then stop for good.
+
+    ``scan`` and ``home`` pass through, ``grasp`` becomes ``approach_only``, and
+    any other skill or any failure ends the run where the arm is. Every exit is a
+    :class:`StagedStop`, so no later skill, retry, re-plan or stop-path motion can follow.
+    """
+
+    name = "stop_at_pregrasp"
+    PASS_THROUGH = ("scan", "home")
+
+    def __init__(self, inner: SkillBackend, *, log: Any = print) -> None:
+        self.inner = inner
+        self.log = log
+
+    def execute(self, call: SkillCall, ctx: PlanContext,
+                ttl_s: float = SCAN_TTL_S) -> SkillResult:
+        if call.skill in self.PASS_THROUGH:
+            result = self.inner.execute(call, ctx, ttl_s)
+            if not result.ok:
+                raise StagedStop(False, f"{call.render()} failed before the pregrasp: "
+                                        f"{result.code}: {result.detail}")
+            return result
+        if call.skill != "grasp":
+            raise StagedStop(False, f"the plan reached {call.render()} before a grasp; "
+                                    "first-run mode sends nothing else")
+        violations = check_call(call, ctx, ttl_s)
+        if violations:
+            raise StagedStop(False, f"{call.render()} refused: {'; '.join(violations)}")
+        try:
+            evidence = self.inner.approach_only(object=call.args["object"])
+        except Exception as exc:  # noqa: BLE001 - any failure ends the run where the arm is
+            raise StagedStop(False, f"approach failed: {type(exc).__name__}: {exc}") from exc
+        raise StagedStop(True, "at pregrasp; nothing further was sent", evidence)
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self.inner, item)
+
+
+class ConfirmingBackend(SkillBackend):
+    """Ask the operator before every skill call (hardware runs only).
+
+    Declining raises :class:`OperatorStop` instead of returning a failure: a
+    "no" from the human must stop the run, not trigger a re-plan that asks the
+    same human a slightly different question.
+    """
+
+    name = "confirming"
+
+    def __init__(self, inner: SkillBackend, *, ask: Any = input, log: Any = print) -> None:
+        self.inner = inner
+        self.ask = ask
+        self.log = log
+
+    def execute(self, call: SkillCall, ctx: PlanContext,
+                ttl_s: float = SCAN_TTL_S) -> SkillResult:
+        answer = str(self.ask(f"  next: {call.render()}  -- execute? [y/N] ")).strip().lower()
+        if answer not in ("y", "yes"):
+            raise OperatorStop(f"operator declined {call.render()}")
+        return self.inner.execute(call, ctx, ttl_s)
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self.inner, item)
 
 
 class RetryingBackend(SkillBackend):

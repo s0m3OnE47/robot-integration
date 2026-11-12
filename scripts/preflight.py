@@ -109,12 +109,25 @@ def check_joint_states(timeout: float = 8.0) -> dict[str, float]:
 
 def check_ros_nodes(need_move_group: bool) -> None:
     print("ROS graph")
+    # --no-daemon: the ros2 daemon caches discovery and keeps listing nodes of
+    # processes that were killed (2026-11-05: "3 move_group nodes" right after a
+    # clean teardown + one fresh bring-up). Ask the live graph instead.
+    # A --no-daemon call starts with no discovery, so one short look can return a
+    # partial graph (2026-11-05: move_group reported missing while it ran; the
+    # default spin time missed nodes 7 times in 10). Look longer, and retry.
+    required = ["/joint_state_broadcaster", "/controller_manager"] + (["/move_group"] if need_move_group else [])
+    nodes: list[str] = []
     try:
-        out = subprocess.run(["ros2", "node", "list"], capture_output=True, text=True, timeout=15).stdout
+        for _ in range(3):
+            out = subprocess.run(["ros2", "node", "list", "--no-daemon", "--spin-time", "3"],
+                                 capture_output=True, text=True, timeout=20).stdout.split()
+            if len(out) > len(nodes):
+                nodes = out
+            if all(n in nodes for n in required):
+                break
     except Exception as e:  # noqa: BLE001
         fail(f"ros2 node list failed: {e}")
         return
-    nodes = out.split()
     for need, label in (
         ("/joint_state_broadcaster", "joint_state_broadcaster"),
         ("/controller_manager", "controller_manager"),
@@ -129,10 +142,23 @@ def check_ros_nodes(need_move_group: bool) -> None:
         else:
             fail("move_group not running - nothing can be planned")
 
-    # more than one move_group means duplicate action servers
+    # more than one move_group means duplicate action servers. The process table
+    # is the ground truth on this machine; the graph count can include ghosts.
     dup = nodes.count("/move_group")
-    if dup > 1:
-        fail(f"{dup} move_group nodes - duplicate /move_action servers, plans will be dropped")
+    try:
+        procs = int(subprocess.run(["pgrep", "-fc", r"^[^ ]*move_group( |$)"], capture_output=True,
+                                   text=True, timeout=5).stdout.strip() or 0)
+    except Exception:  # noqa: BLE001
+        procs = None
+    if procs is not None and procs > 1:
+        fail(f"{procs} move_group processes running - duplicate /move_action servers, plans will be dropped "
+             "(run: zsh scripts/teardown.sh, then start ONE bring-up)")
+    elif dup > 1:
+        if procs == 1:
+            warn(f"the ROS graph lists {dup} move_group nodes but only 1 process runs: stale discovery "
+                 "entries (harmless; `ros2 daemon stop` clears them)")
+        else:
+            fail(f"{dup} move_group nodes - duplicate /move_action servers, plans will be dropped")
 
 
 def check_hand_eye() -> None:
@@ -161,13 +187,32 @@ def check_collision_world() -> None:
     except Exception as e:  # noqa: BLE001
         warn(f"could not query /get_planning_scene: {e}")
         return
-    if "collision_objects=[]" in out:
+    # A PlanningScene carries two lists: world.collision_objects holds the scene
+    # obstacles, and the top-level collision_objects holds ATTACHED objects. A
+    # naive substring test on "collision_objects=[]" matches the empty attached
+    # list and reports a false failure while the world is fully populated.
+    # Count real object entries instead.
+    count = out.count("CollisionObject(")
+    if count == 0:
         fail("planning scene has NO collision objects - MoveIt will plan straight "
              "through real obstacles. Run the obstacle layer first.")
-    elif "collision_objects=[" in out:
-        ok("collision objects present in the planning scene")
     else:
-        warn("unexpected /get_planning_scene response")
+        ok(f"{count} collision object(s) in the planning scene")
+    # The table must be the STATIC one: perceived slabs expire after 2 s and only
+    # cover what the camera sees, which excludes the near edge the hands hit.
+    if "id='static_table'" in out:
+        ok("static_table present")
+    else:
+        fail("static_table is not in the planning scene - run "
+             "`python3 scripts/publish_static_scene.py` (measure config/static_scene.yaml first)")
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from pipeline.table_guard import StaticScene
+
+        if not StaticScene.load().measured:
+            warn("config/static_scene.yaml table extents are not measured (measured: false)")
+    except Exception as e:  # noqa: BLE001
+        warn(f"cannot read config/static_scene.yaml: {e}")
 
 
 def main() -> int:

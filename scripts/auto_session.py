@@ -1,0 +1,570 @@
+#!/usr/bin/env python3
+"""One command for the left-arm MVP session: measure, check, then act on its own.
+
+Run with the bring-up already up (terminal 1: `zsh scripts/openarm_pick.zsh`),
+a package on the table in front of the left arm, the Jetson streaming, and the
+E-stop in your hand:
+
+    python3 scripts/auto_session.py --stop-at pregrasp   # the FIRST run on a table: see below
+    python3 scripts/auto_session.py
+    python3 scripts/auto_session.py --instruction "put the remote on top of the cello tape" \
+        --prompt "remote control. tape."          (this is the default)
+    python3 scripts/auto_session.py --instruction "pick up the box and put it in the reject bin" \
+        --prompt "box."
+    python3 scripts/auto_session.py --dry-run        # everything except motion
+
+Phase A (no motion, fully automatic)
+  1. preflight (CAN, joint states, move_group, hand-eye)
+  2. fresh stereo capture + detection + depth
+  3. TABLE from the camera: top height (plane fit within +/-3 cm of the config)
+     and near edge (only if provable: floor visible in front of the table), written
+     into config/static_scene.yaml, re-published to MoveIt, watcher restarted
+  4. objects + grasp candidates from that capture; stops if there is no package
+  5. planner: LLM (LM Studio or Ollama, auto-detected) plans each instruction;
+     if no LLM answers with a valid plan, a built-in plan for the canonical
+     instructions is used (logged as such)
+
+Phase B (motion) starts after you type GO once. Then, with no further prompts:
+  "go to the home position", then the pick instruction, at speed 0.05, every move
+  through the table guard, joint-limit guard and droop compensation. Any failure
+  stops the run (the runner retreats home if the hand is empty).
+
+First run: --stop-at pregrasp does the unfold, home and the pregrasp about 6 cm above
+the object, then sends nothing further: no descent, no gripper command, no retreat.
+The arm holds there. summary.md gets the target, commanded and predicted settled TCP,
+FK from measured /joint_states, predicted against measured sag per axis, and the pad
+height the grasp would get with that sag. Do not stop bring-up while the arm is raised:
+it goes limp and falls. Bring it down first with: python3 scripts/fold_arm.py
+
+Everything is logged to outputs/auto_session/<ts>/ (summary.md is the overview).
+Ctrl-C at any time stops; scripts/stop.sh cancels a running trajectory.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+SCENE_YAML = ROOT / "config" / "static_scene.yaml"
+OUT_ROOT = ROOT / "outputs" / "auto_session"
+DEFAULT_PICK = "put the remote on top of the cello tape"
+DEFAULT_PROMPT = "remote control. tape."
+HOME = "go to the home position"
+
+
+class Session:
+    def __init__(self, out: Path) -> None:
+        self.out = out
+        self.log_f = (out / "log.txt").open("w")
+        self.summary: list[str] = []
+
+    def log(self, msg: str = "") -> None:
+        print(msg, flush=True)
+        self.log_f.write(msg + "\n")
+        self.log_f.flush()
+
+    def note(self, msg: str) -> None:
+        self.summary.append(msg)
+        self.log(f"  * {msg}")
+
+    def run(self, cmd: list, env=None, timeout=None) -> int:
+        self.log(f"$ {' '.join(str(c) for c in cmd)}")
+        p = subprocess.Popen([str(c) for c in cmd], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, bufsize=1)
+        t0 = time.time()
+        for line in p.stdout:
+            self.log("  " + line.rstrip())
+            if timeout and time.time() - t0 > timeout:
+                p.kill()
+                self.log("  (timeout)")
+                return 124
+        return p.wait()
+
+    def write_summary(self, status: str) -> None:
+        (self.out / "summary.md").write_text(
+            f"# auto session {self.out.name}: {status}\n\n" + "\n".join(f"- {s}" for s in self.summary) + "\n")
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def free_gpu_from_ollama(s: Session) -> None:
+    """Unload any Ollama model sitting in VRAM: the perception models need it
+    (field run 20261105_012104 hit CUDA OOM with a 27B model resident)."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=3) as r:
+            loaded = json.loads(r.read()).get("models") or []
+    except Exception:  # noqa: BLE001 - no ollama, nothing to free
+        return
+    for m in loaded:
+        name = m.get("name") or m.get("model")
+        try:
+            req = urllib.request.Request("http://127.0.0.1:11434/api/generate",
+                                         data=json.dumps({"model": name, "keep_alive": 0}).encode(),
+                                         headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=30).read()
+            s.note(f"freed GPU: unloaded Ollama model {name} ({m.get('size_vram', 0) / 1e9:.1f} GB VRAM)")
+        except Exception as exc:  # noqa: BLE001
+            s.note(f"could not unload Ollama model {name}: {exc}")
+
+
+def _udp_video_arriving(port: int = 5000, seconds: float = 3.0) -> bool:
+    import socket
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("", port))
+        sock.settimeout(seconds)
+        sock.recv(65535)
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def _pc_ip_towards(host: str) -> str:
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((host, 9))
+        return s.getsockname()[0]
+    finally:
+        s.close()
+
+
+def ensure_stream(s: Session, jetson: str, user: str = "aniket") -> bool:
+    """Make sure rectified stereo video reaches UDP :5000 before capturing.
+
+    1. kill capture workers orphaned by an interrupted run (they keep the port);
+    2. listen for video for 3 s;
+    3. if silent, restart the Jetson streamer over ssh (key auth) and listen again.
+    """
+    for pat in ("gst_worker.py", "pipeline.compute_grasp"):
+        r = subprocess.run(["pkill", "-f", pat], capture_output=True)
+        if r.returncode == 0:
+            s.note(f"killed leftover process(es) matching {pat!r} from an interrupted run")
+    time.sleep(0.5)
+    if _udp_video_arriving():
+        s.note("video stream: packets arriving on UDP :5000")
+        return True
+    pc = _pc_ip_towards(jetson)
+    s.note(f"video stream: nothing on UDP :5000 -> restarting the streamer on {user}@{jetson} (to {pc})")
+    remote = (f"pkill -f stream_to_pc.py; sleep 1; cd ~/robot-integration && "
+              f"nohup python3 scripts/stream_to_pc.py --host {pc} > /tmp/stream.log 2>&1 & sleep 8; tail -5 /tmp/stream.log")
+    s.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{user}@{jetson}", remote], timeout=40)
+    if _udp_video_arriving(seconds=5.0):
+        s.note("video stream: arriving after restart")
+        return True
+    s.note("STOP: still no video on UDP :5000. Check the Jetson: ssh %s@%s 'tail -30 /tmp/stream.log'" % (user, jetson))
+    return False
+
+
+def detect_llm(s: Session) -> dict:
+    env = {}
+    if os.environ.get("OPENARM_LLM_BASE_URL"):
+        s.note(f"LLM: {os.environ['OPENARM_LLM_BASE_URL']} (from environment)")
+        return env
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:1234/v1/models", timeout=3) as r:
+            if json.loads(r.read()).get("data"):
+                s.note("LLM: LM Studio at :1234")
+                return {"OPENARM_LLM_BASE_URL": "http://127.0.0.1:1234/v1"}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
+            models = json.loads(r.read()).get("models") or []
+        # smallest model: it has to share 10 GB of VRAM with GDINO + SAM2 + CREStereo
+        models = sorted(models, key=lambda m: m.get("size") or (1 << 62))
+        for m in models:
+            s.log(f"  ollama model {m.get('name')}: {(m.get('size') or 0) / 1e9:.1f} GB")
+        if models:
+            name = models[0]["name"]
+            s.note(f"LLM: Ollama :11434, model {name} ({models[0].get('size', 0) / 1e9:.1f} GB)")
+            return {"OPENARM_LLM_BASE_URL": "http://127.0.0.1:11434/v1", "OPENARM_LLM_MODEL": name}
+    except Exception:  # noqa: BLE001
+        pass
+    s.note("LLM: none reachable -> built-in plans will be used")
+    return env
+
+
+def set_yaml_value(text: str, key: str, value: str, comment: str | None = None) -> str:
+    """Replace `  key: <value>  # comment`; keep the comment unless a new one is given."""
+    pat = re.compile(rf"^(\s+{key}:\s*)([^#\n]*?)(\s*#.*)?$", re.M)
+
+    def sub(m):
+        c = f"# {comment}" if comment else (m.group(3).strip() if m.group(3) else "")
+        return f"{m.group(1)}{value}" + (f"  {c}" if c else "")
+
+    return pat.sub(sub, text, count=1)
+
+
+PUT_ON = re.compile(r"(?:put|place|keep|move|stack|set)\s+(?:the\s+)?(.+?)\s+(?:on\s+top\s+of|onto|on)\s+"
+                    r"(?:the\s+)?(.+?)\s*\.?$", re.I)
+INTO_BIN = re.compile(r"(?:pick up|take|put|move)\s+(?:the\s+)?(.+?)\s+(?:and put it\s+)?(?:in|into)\s+"
+                      r"(?:the\s+)?reject bin", re.I)
+
+
+def match_object(phrase: str, ids: list) -> "str | None":
+    """Object id whose label shares the most words with the phrase ('remote' -> remote_control_1)."""
+    words = {w for w in re.findall(r"[a-z]+", phrase.lower()) if w not in ("the", "a", "of", "roll")}
+    best, score = None, 0
+    for oid in ids:
+        lw = set(re.sub(r"_\d+$", "", oid).split("_"))
+        sc = len(words & lw)
+        if sc > score:
+            best, score = oid, sc
+    return best
+
+
+def fallback_plans(instruction: str, graspable: list, all_ids: list) -> dict:
+    """Built-in plans, used only when the LLM gives no valid plan."""
+    plans = {HOME: [{"plan": [{"skill": "home", "args": {}}], "reason": "built-in plan"}]}
+    m = PUT_ON.search(instruction)
+    if m:
+        obj, sup = match_object(m.group(1), graspable), match_object(m.group(2), all_ids)
+        if obj and sup and obj != sup:
+            plans[instruction] = [{"plan": [
+                {"skill": "scan", "args": {}},
+                {"skill": "grasp", "args": {"object": obj}},
+                {"skill": "lift", "args": {"dz": 0.06}},
+                {"skill": "place_on", "args": {"support": sup}},
+                {"skill": "home", "args": {}},
+            ], "reason": f"built-in plan: {obj} onto {sup}"}]
+        return plans
+    m = INTO_BIN.search(instruction)
+    if m:
+        obj = match_object(m.group(1), graspable) or (graspable[0] if graspable else None)
+        if obj:
+            plans[instruction] = [{"plan": [
+                {"skill": "scan", "args": {}},
+                {"skill": "grasp", "args": {"object": obj}},
+                {"skill": "lift", "args": {"dz": 0.06}},
+                {"skill": "place", "args": {"target": "reject_bin"}},
+                {"skill": "home", "args": {}},
+            ], "reason": f"built-in plan: {obj} to reject_bin"}]
+    return plans
+
+
+def RAISED_ARM_WARNING_TEXT() -> str:
+    from pipeline.skills import RAISED_ARM_WARNING
+
+    return RAISED_ARM_WARNING
+
+
+def finish_staged(s: Session, stage: str, rc: int, report: Path, out: Path) -> int:
+    """Write the staged stop into summary.md and end the session. Sends nothing."""
+    from pipeline.skills import RAISED_ARM_WARNING
+
+    record = json.loads(report.read_text()) if report.is_file() else {}
+    s.note(RAISED_ARM_WARNING)
+    if rc != 0 or not record.get("reached"):
+        s.note(f"STOP: did not reach {stage} (exit {rc}): {record.get('reason', 'no stop report')}")
+        s.write_summary(f"stopped short of {stage}")
+        s.log(f"\nsummary: {out / 'summary.md'}")
+        return 7
+    s.note(f"at {stage}: nothing further was sent, the arm is holding there")
+    sag = record.get("evidence", {}).get("sag")
+    if sag:
+        from pipeline.sag_check import report_lines
+
+        for line in report_lines(sag):
+            s.note(line)
+    else:
+        s.note("no sag measurement in the stop report")
+    s.write_summary(f"stopped at {stage} as asked; arm holding")
+    s.log(f"\nsummary: {out / 'summary.md'}")
+    return 0
+
+
+# ------------------------------------------------------------------ main
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--instruction", default=DEFAULT_PICK)
+    ap.add_argument("--dry-run", action="store_true", help="phase A only, no motion")
+    ap.add_argument("--stop-at", choices=["pregrasp"], default=None,
+                    help="first run: unfold, home and pregrasp, log the measured sag, then send nothing further")
+    ap.add_argument("--allow-side-swing", action="store_true",
+                    help="let the unfold fall back to the side-swing if the back route fails (default runs only). "
+                         "It reaches y 0.65 m toward the door and wall on the robot's left: clear them first.")
+    ap.add_argument("--speed", type=float, default=0.05)
+    ap.add_argument("--prompt", default=DEFAULT_PROMPT, help="detector prompt (what to look for)")
+    ap.add_argument("--jetson", default="192.168.50.168")
+    ap.add_argument("--llm", choices=["deepseek", "local", "none"], default="deepseek",
+                    help="planner: deepseek (default; cloud, key read from ~/Documents/deepseek-apikey.txt), "
+                         "local (Ollama/LM Studio; shares the GPU with perception), none (built-in plans only). "
+                         "Built-in plans are always the fallback if the LLM gives no valid plan.")
+    args = ap.parse_args(argv)
+    if args.stop_at and args.allow_side_swing:
+        ap.error("--stop-at is the first run: back route only, it cannot be combined with --allow-side-swing")
+
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    out = OUT_ROOT / ts
+    out.mkdir(parents=True, exist_ok=True)
+    s = Session(out)
+    py = sys.executable
+    s.log(f"=== OpenArm autonomous session {ts} (left arm) ===")
+
+    # ---- A1 preflight (the static table is (re)published below, so skip the scene check here)
+    s.log("\n[A1] preflight")
+    if s.run([py, "scripts/preflight.py", "--for-plan", "--skip-scene"]) != 0:
+        s.note("STOP: preflight failed - is the bring-up running (zsh scripts/openarm_pick.zsh)?")
+        s.write_summary("stopped at preflight")
+        return 2
+    s.note("preflight ok")
+
+    # ---- A2 capture
+    s.log("\n[A2] stereo capture + detection + depth")
+    free_gpu_from_ollama(s)
+    if not ensure_stream(s, args.jetson):
+        s.write_summary("stopped: no video stream")
+        return 3
+    from pipeline.perceive import capture
+
+    try:
+        run_dir = capture(args.prompt, jetson=args.jetson)
+    except LookupError:
+        s.note(f"STOP: nothing detected for {args.prompt!r}. Put a package in front of the left arm.")
+        s.write_summary("stopped: no package")
+        return 3
+    except Exception as exc:  # noqa: BLE001
+        s.note(f"STOP: capture failed: {exc}")
+        s.write_summary("stopped: capture failed")
+        return 3
+    s.note(f"capture: {run_dir}")
+
+    # ---- A3 table from the camera
+    s.log("\n[A3] table from the camera")
+    from pipeline.table_guard import StaticScene, estimate_table_from_run
+
+    cfg = StaticScene.load(SCENE_YAML)
+    est = estimate_table_from_run(run_dir, cfg.table_top_z)
+    (out / "table_estimate.json").write_text(json.dumps(est, indent=1))
+    if est.get("fit") is None:
+        s.note(f"STOP: no table plane within 3 cm of the configured {cfg.table_top_z:.3f} m. "
+               "Was the table moved? Re-measure top_z in config/static_scene.yaml.")
+        s.write_summary("stopped: table not found")
+        return 4
+    top = est["fit"]["top_z"]
+    text = SCENE_YAML.read_text()
+    text = set_yaml_value(text, "top_z", f"{top:.4f}", f"camera plane fit, auto_session {ts}")
+    edge = est.get("edge") or {}
+    cfg_near = cfg.table.center[0] - cfg.table.size[0] / 2
+    # One capture's edge estimate swings by 24 cm (0.181..0.421 m) with the table
+    # unmoved. A table modelled too short lets paths through the real one, so a
+    # capture may only bring the edge closer, and never overrides a tape measurement.
+    if cfg.measured:
+        s.note(f"table: top {top:.4f} m; x_near {cfg_near:.3f} m is measured, camera estimate "
+               f"{edge.get('x_near')} ignored")
+    elif edge.get("visible") and edge["x_near"] < cfg_near:
+        text = set_yaml_value(text, "x_near", f"{edge['x_near']:.3f}",
+                              f"camera: floor seen up to {edge['first_table_x']:.3f} m, minus 2 cm "
+                              f"(auto_session {ts}); tape-check when convenient")
+        s.note(f"table: top {top:.4f} m, near edge {edge['first_table_x']:.3f} m seen by the camera "
+               f"-> x_near {edge['x_near']:.3f} m (2 cm margin)")
+    elif edge.get("visible"):
+        s.note(f"table: top {top:.4f} m; camera near edge {edge['first_table_x']:.3f} m is farther than the "
+               f"configured x_near {cfg_near:.3f} m, keeping the closer value")
+    else:
+        s.note(f"table: top {top:.4f} m; near edge NOT provable ({edge.get('reason')}); "
+               f"keeping configured x_near {cfg.table.center[0] - cfg.table.size[0] / 2:.3f} m")
+    stamp = f"# auto_session {ts}: top_z and x_near from {Path(run_dir).name} (camera)\n"
+    SCENE_YAML.write_text(stamp + text if not text.startswith("# auto_session") else
+                          stamp + text.split("\n", 1)[1])
+    # restart the watcher so MoveIt, the watcher and the guards all use the new geometry
+    subprocess.run(["pkill", "-f", "publish_static_scene.py"], check=False)
+    time.sleep(0.5)
+    if s.run([py, "scripts/publish_static_scene.py"], timeout=60) != 0:
+        s.note("STOP: could not put the table into the planning scene")
+        s.write_summary("stopped: scene")
+        return 4
+    subprocess.Popen([py, "scripts/publish_static_scene.py", "--watch", "--dynamic"], cwd=str(ROOT),
+                     stdout=(out / "scene_watcher.log").open("w"), stderr=subprocess.STDOUT)
+    s.note("unfold from hanging, past the near edge: back route (back_two_via)"
+           + (", side-swing allowed if it does not clear" if args.allow_side_swing
+              else "; if it does not clear the run stops, the side-swing needs --allow-side-swing")
+           + "; every leg is planned and guarded before it moves")
+
+    # ---- A4 objects
+    s.log("\n[A4] objects and grasp candidates")
+    from pipeline.autonomy import WorkspaceBox
+    from pipeline.obstacles import load_T_body_cam
+    from pipeline.perceive import StereoPerceiver, perception_from_run
+    from pipeline.table_guard import workspace_zmin
+
+    scene = StaticScene.load(SCENE_YAML)
+    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
+    perc = perception_from_run(run_dir, load_T_body_cam(None), box=box,
+                               table_top_z=scene.table_top_z, scene=scene)
+    for n in perc.notes:
+        s.log("  " + n)
+    if not perc.candidates:
+        s.note("STOP: no reachable grasp candidate (object outside the left arm's workspace, too wide "
+               f"for the gripper, or too low). Rejections: {[r['reason'][:80] for r in perc.rejections[:3]]}")
+        s.write_summary("stopped: no grasp")
+        return 5
+    from pipeline.perceive import segment_labels
+
+    sp = StereoPerceiver(load_T_body_cam(None), capture_fn=lambda p: run_dir)
+    sp.last_labels = segment_labels(run_dir)
+    graspable = []
+    for c in perc.candidates:
+        oid = sp.labeller(c.seg_id, None)
+        if oid not in graspable:
+            graspable.append(oid)
+    all_ids = [sp.labeller(k, None) for k, v in perc.segments.items()
+               if not any(w in str(v.get("label", "")).lower() for w in ("label", "sticker"))]
+    for k, v in perc.segments.items():
+        oid = sp.labeller(k, None)
+        s.note(f"seen: {oid} at {[round(float(x), 3) for x in v['xyz']]} m, top z {v.get('top_z')} m, "
+               f"{'graspable' if oid in graspable else 'not graspable (support only)'}")
+    best = perc.candidates[0]
+    s.note(f"best grasp: {sp.labeller(best.seg_id, None)} TCP {[round(float(v), 4) for v in best.xyz]} m, "
+           f"width {(best.width_m or 0) * 1000:.0f} mm")
+
+    m = PUT_ON.search(args.instruction)
+    if m:
+        obj, sup = match_object(m.group(1), graspable), match_object(m.group(2), all_ids)
+        if not obj or not sup or obj == sup:
+            s.note(f"STOP: for {args.instruction!r} I need to see both objects; matched object={obj}, "
+                   f"support={sup}; seen {all_ids}, graspable {graspable}. Check the prompt "
+                   f"({args.prompt!r}) and that both are in view of the head camera.")
+            s.write_summary("stopped: objects not found")
+            return 5
+        s.note(f"task: grasp {obj}, place it on {sup}")
+
+    # world for the planner: the cell's regions + the object ids just seen, marked
+    # STALE (scan_age null) so every plan must still begin with a fresh scan()
+    world = json.loads((ROOT / "config" / "world_conveyor.json").read_text())
+    world["objects"] = {}
+    for k, v in perc.segments.items():
+        oid = sp.labeller(k, None)
+        if oid in all_ids:
+            world["objects"][oid] = {"label": oid, "xyz": v["xyz"], "top_z": v.get("top_z"),
+                                     "graspable": oid in graspable}
+    world["scan_age_s"] = None
+    world_path = out / "world.json"
+    world_path.write_text(json.dumps(world, indent=1))
+
+    # ---- A5 plans
+    s.log("\n[A5] planning")
+    env = dict(os.environ)
+    if args.llm == "deepseek":
+        keyfile = os.path.expanduser(os.environ.get("OPENARM_LLM_API_KEY_FILE", "~/Documents/deepseek-apikey.txt"))
+        if os.path.isfile(keyfile):
+            env["OPENARM_LLM_PROVIDER"] = "deepseek"
+            env.setdefault("OPENARM_LLM_API_KEY_FILE", keyfile)
+            s.note(f"planner: DeepSeek ({env.get('OPENARM_LLM_MODEL', 'deepseek-chat')}), key read from {keyfile} "
+                   "at request time (never logged)")
+        else:
+            s.note(f"planner: DeepSeek key file {keyfile} not found -> built-in plans")
+            args.llm = "none"
+    elif args.llm == "local":
+        env.update(detect_llm(s))
+    else:
+        s.note("planner: built-in validated plans")
+    instructions = [HOME, args.instruction]
+    fb = out / "fallback_plans.json"
+    fbp = fallback_plans(args.instruction, graspable, all_ids)
+    fb.write_text(json.dumps(fbp, indent=1))
+    use_fallback = {}
+    for ins in instructions:
+        if args.llm == "none":
+            if ins not in fbp:
+                s.note(f"STOP: no built-in plan for {ins!r}; rerun with --llm")
+                s.write_summary("stopped: planning")
+                return 6
+            use_fallback[ins] = True
+            rc = s.run([py, "scripts/run_instruction.py", ins, "--prompt", args.prompt, "--world", str(world_path),
+                        "--proposals", str(fb)], env=env, timeout=120)
+            if rc != 0:
+                s.note(f"STOP: the built-in plan for {ins!r} did not validate")
+                s.write_summary("stopped: planning")
+                return 6
+            s.note(f"plan for {ins!r}: built-in plan validated")
+            continue
+        rc = s.run([py, "scripts/run_instruction.py", ins, "--prompt", args.prompt, "--world", str(world_path)],
+                   env=env, timeout=240)
+        if args.llm == "local":
+            free_gpu_from_ollama(s)
+        if rc != 0:
+            if ins in fbp:
+                use_fallback[ins] = True
+                s.note(f"plan for {ins!r}: LLM gave no valid plan -> built-in plan")
+            else:
+                s.note(f"STOP: no valid plan for {ins!r} and no built-in plan for it")
+                s.write_summary("stopped: planning")
+                return 6
+        else:
+            s.note(f"plan for {ins!r}: LLM plan validated")
+
+    if args.dry_run:
+        s.note("dry run: no motion")
+        s.write_summary("dry run complete")
+        s.log(f"\nsummary: {out / 'summary.md'}")
+        return 0
+
+    # ---- B motion
+    s.log("\n" + "=" * 70)
+    s.log("PHASE B: the LEFT arm will now move on its own, at speed "
+          f"{args.speed}, through: {instructions}")
+    if args.stop_at:
+        s.log(f"It stops at the {args.stop_at} of the second one and holds there: no descent, no gripper command.")
+    s.log("E-stop in hand. Ctrl-C stops. Type GO and press Enter to start.")
+    try:
+        if input("> ").strip().upper() != "GO":
+            s.note("operator did not type GO: no motion")
+            s.write_summary("stopped before motion")
+            return 0
+    except (EOFError, KeyboardInterrupt):
+        s.write_summary("stopped before motion")
+        return 0
+    for ins in instructions:
+        cmd = [py, "scripts/run_instruction.py", ins, "--execute", "--arm", "left",
+               "--speed", str(args.speed), "--yes-to-all", "--jetson", args.jetson, "--prompt", args.prompt,
+               "--world", str(world_path)]
+        if use_fallback.get(ins):
+            cmd += ["--proposals", str(fb)]
+        if args.allow_side_swing:
+            cmd += ["--allow-side-swing"]
+        staged = bool(args.stop_at) and ins != HOME
+        stop_report = out / "stop_report.json"
+        if staged:
+            cmd += ["--stop-at", args.stop_at, "--stop-report", str(stop_report)]
+        rc = s.run(cmd, env=env)
+        if staged:
+            return finish_staged(s, args.stop_at, rc, stop_report, out)
+        if rc != 0:
+            s.log(f"\n{RAISED_ARM_WARNING_TEXT()}")
+            s.note(f"STOP: {ins!r} did not succeed (exit {rc}); see outputs/instruction_runs/ (newest)")
+            s.write_summary(f"stopped during {ins!r}")
+            return 7
+        s.note(f"done: {ins!r}")
+    s.write_summary("all instructions completed")
+    s.log(f"\nsummary: {out / 'summary.md'}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("\nstopped (Ctrl-C). If a trajectory is still running: bash scripts/stop.sh")
+        raise SystemExit(130)

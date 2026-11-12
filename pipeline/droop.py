@@ -64,6 +64,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_URDF = Path(__file__).resolve().parent / "model" / "openarm_left_arm.urdf"
+# Both arms; needed for the right arm (the single-arm file only has the left).
+BIMANUAL_URDF = Path(__file__).resolve().parent / "model" / "openarm_v10_bimanual.urdf"
 
 G = 9.81
 LEFT_JOINTS = [f"openarm_left_joint{i}" for i in range(1, 8)]
@@ -116,8 +118,13 @@ class Link:
 class ChainModel:
     """Kinematics + inertials of one arm chain, straight from the URDF."""
 
-    def __init__(self, urdf: Optional[Path] = None) -> None:
-        path = Path(urdf or DEFAULT_URDF)
+    def __init__(self, urdf: Optional[Path] = None, *, arm: str = "left") -> None:
+        if arm not in ("left", "right"):
+            raise ValueError(f"arm must be 'left' or 'right', got {arm!r}")
+        self.arm = arm
+        if urdf is None:
+            urdf = DEFAULT_URDF if arm == "left" else BIMANUAL_URDF
+        path = Path(urdf)
         if not path.is_file():
             raise FileNotFoundError(
                 f"no URDF at {path}; regenerate with "
@@ -153,7 +160,10 @@ class ChainModel:
                 j.get("name") if j is not None else "",
             )
 
-        self.joint_names = [LEFT_JOINTS[i] for i in range(7)]
+        self._fk_static: Optional[Dict[str, np.ndarray]] = None
+        self._fk_moving: List[Any] = []
+        self.joint_names = [f"openarm_{arm}_joint{i}" for i in range(1, 8)]
+        self.tcp_link = f"openarm_{arm}_hand_tcp"
         self._joint_to_link = {
             ln.joint_name: name for name, ln in self.links.items()
             if ln.joint_name in self.joint_names
@@ -162,43 +172,87 @@ class ChainModel:
             raise RuntimeError(f"expected 7 arm joints, found {self._joint_to_link}")
         # chain order, root -> tip, for FK
         self.chain: List[str] = []
-        cur = TCP_LINK
+        cur = self.tcp_link
         while cur in self.links and self.links[cur].parent is not None:
             self.chain.append(cur)
             cur = self.links[cur].parent
         self.chain.reverse()
+        lo, hi = np.full(7, -np.pi), np.full(7, np.pi)
+        for k, jn in enumerate(self.joint_names):
+            for j in root.findall("joint"):
+                if j.get("name") == jn:
+                    lim = j.find("limit")
+                    if lim is not None:
+                        lo[k] = float(lim.get("lower", -np.pi))
+                        hi[k] = float(lim.get("upper", np.pi))
+        self._limits = (lo, hi)
 
     # -- kinematics ----------------------------------------------------
 
     def fk(self, q: Sequence[float]) -> Dict[str, np.ndarray]:
         """Link name -> 4x4 pose in openarm_body_link0, for 7 joint values."""
-        qv = {n: float(v) for n, v in zip(self.joint_names, np.asarray(q).reshape(7))}
-        frames: Dict[str, np.ndarray] = {self.root_link: np.eye(4)}
-        todo = [self.root_link]
-        while todo:
-            parent = todo.pop()
-            for name, link in self.links.items():
-                if link.parent != parent:
-                    continue
-                T = frames[parent] @ link.origin
-                if link.kind in ("revolute", "prismatic"):
-                    v = qv.get(link.joint_name, 0.0)
-                    if link.kind == "revolute":
-                        a = link.axis
-                        K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
-                        M = np.eye(4)
-                        M[:3, :3] = np.eye(3) + math.sin(v) * K + (1 - math.cos(v)) * (K @ K)
-                        T = T @ M
-                    else:
-                        M = np.eye(4)
-                        M[:3, 3] = link.axis * v
-                        T = T @ M
-                frames[name] = T
-                todo.append(name)
+        if self._fk_static is None:
+            self._build_fk_plan()
+        qv = np.asarray(q, dtype=np.float64).reshape(7)
+        frames = dict(self._fk_static)
+        # Compensation calls this tens of thousands of times per pose, so only
+        # the links this arm's joints actually move are recomputed.
+        for name, parent, origin, kind, j, axis, K, K2 in self._fk_moving:
+            T = frames[parent] @ origin
+            if kind == "revolute" and j >= 0:
+                M = np.eye(4)
+                M[:3, :3] += math.sin(qv[j]) * K + (1.0 - math.cos(qv[j])) * K2
+                T = T @ M
+            elif kind == "prismatic" and j >= 0:
+                M = np.eye(4)
+                M[:3, 3] = axis * qv[j]
+                T = T @ M
+            frames[name] = T
         return frames
 
+    def _build_fk_plan(self) -> None:
+        """Split the tree once into links fixed relative to the root and links q moves."""
+        children: Dict[str, List[str]] = {}
+        for name, link in self.links.items():
+            if link.parent is not None:
+                children.setdefault(link.parent, []).append(name)
+        index = {n: i for i, n in enumerate(self.joint_names)}
+        static: Dict[str, np.ndarray] = {self.root_link: np.eye(4)}
+        moving = []
+        todo = [(self.root_link, False)]
+        while todo:
+            parent, parent_moves = todo.pop()
+            for name in children.get(parent, []):
+                link = self.links[name]
+                j = index.get(link.joint_name, -1)
+                moves = parent_moves or j >= 0
+                if moves:
+                    K = K2 = None
+                    if link.kind == "revolute" and j >= 0:
+                        a = link.axis
+                        K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+                        K2 = K @ K
+                    moving.append((name, parent, link.origin, link.kind, j, link.axis, K, K2))
+                else:
+                    # the other arm's joints stay at zero in this model
+                    static[name] = static[parent] @ link.origin
+                todo.append((name, moves))
+        self._fk_static = static
+        self._fk_moving = moving
+
     def tcp_pose(self, q: Sequence[float]) -> np.ndarray:
-        return self.fk(q)[TCP_LINK]
+        return self.fk(q)[self.tcp_link]
+
+    def joint_limits(self) -> Tuple[np.ndarray, np.ndarray]:
+        """(lower, upper) per arm joint, from the URDF the model was built from."""
+        return self._limits
+
+    def joint_origin(self, j: int) -> np.ndarray:
+        """4x4 origin of arm joint ``j`` (0-based), parent -> child at q = 0."""
+        return self.links[self._joint_to_link[self.joint_names[j]]].origin.copy()
+
+    def joint_axis(self, j: int) -> np.ndarray:
+        return self.links[self._joint_to_link[self.joint_names[j]]].axis.copy()
 
     def com_points(self, q: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
         """World-frame CoM per link and the matching masses."""
@@ -246,6 +300,38 @@ class ChainModel:
             pm = self.tcp_pose(q0 - dq)[:3, 3]
             J[:, j] = (pp - pm) / (2.0 * eps)
         return J
+
+
+# Compensation picks between IK solutions by how far each is from a stop.
+MIN_JOINT_MARGIN_RAD = 0.03      # closer than this and the arm cannot hold it: droop and backlash reach the stop
+MARGIN_ENOUGH_RAD = 0.15         # beyond this more margin buys nothing, so sag decides
+
+
+def is_normal_branch(q: Sequence[float], arm: str = "left") -> bool:
+    """False for the folded branch (left J1 ~ -3.3, J2 ~ -2.5): arm behind the robot.
+
+    J1 uses the measured stop, 1.20 rad, not the URDF's 1.396 (config/static_scene.yaml).
+    Only the left arm is characterised; the right is not filtered.
+    """
+    if arm != "left":
+        return True
+    v = np.asarray(q, dtype=np.float64).reshape(7)
+    return bool(-1.0 < v[0] < 1.20 and v[1] > -1.6)
+
+
+def normal_seeds(arm: str = "left") -> List[np.ndarray]:
+    """IK seeds in the normal branch, spread over elbow and wrist roll."""
+    if arm != "left":
+        return [np.zeros(7)]
+    bases = ((0.0, -0.3, 0.0, 1.0, 0.0, 0.0),
+             (0.2, -0.6, 0.6, 1.2, -0.6, 0.2),
+             (0.0, 0.0, -0.6, 0.7, 0.6, -0.3),
+             # J3 high with the wrist turned: the only family that reaches a top-down
+             # yaw near -80 deg at the table (offline sweep 2026-11-05)
+             (0.15, -0.55, 1.2, 1.05, -0.6, -0.45))
+    # J7 is the tool roll: a yaw +-90 deg away is out of reach of a local solver
+    # seeded on the wrong side of it
+    return [np.array([*b, j7]) for b in bases for j7 in (1.2, 0.0, -1.2)]
 
 
 # ------------------------------------------------------------------ droop
@@ -312,6 +398,11 @@ class GravityModel:
         max_iters: int = 6,
         tol_m: float = 5e-4,
         q0: Optional[Sequence[float]] = None,
+        seeded_ik: Optional[Dict[str, Callable[..., Optional[Sequence[float]]]]] = None,
+        accept: Optional[Callable[[np.ndarray], bool]] = None,
+        min_margin_rad: float = MIN_JOINT_MARGIN_RAD,
+        continuity: bool = False,
+        orient: bool = False,
     ) -> Tuple[Optional[np.ndarray], Dict[str, Any]]:
         """Joint command whose *settled* pose matches ``target_tcp``.
 
@@ -320,49 +411,148 @@ class GravityModel:
         Aim the command at ``T_des - e(q)`` and re-solve IK; ``e`` changes
         slowly with q, so this contracts in 2-3 passes.
 
-        ``ik`` is any callable mapping a 4x4 pose to 7 joint values (None when
-        unreachable); the default is the numpy DLS solver in this module.
-        Returns ``(q_cmd or None, info)``.
+        One pose has many solutions and only some can be compensated, so the
+        fixed point runs from every seed of every solver and the results compete:
+        solutions outside the normal branch or within ``min_margin_rad`` of a stop
+        are rejected, then the most joint margin wins (margin above
+        ``MARGIN_ENOUGH_RAD`` counts the same), then the least sag. With
+        ``continuity`` the least joint travel from ``q0`` decides instead of sag,
+        for short approach legs that must not swing the elbow.
+
+        Solvers: the local DLS always; ``ik`` is a legacy unseeded ``ik(T)``;
+        ``seeded_ik`` maps a name to ``ik(T, seed)``, e.g. MoveIt's ``/compute_ik``.
+        ``accept`` is a final check on a solution, e.g. collision validity.
+
+        ``orient`` compensates the tool orientation too. Droop tilts the settled
+        tool about 8 deg; with it off the command keeps the target orientation and
+        the hand settles tilted. It also matters for reach: the J7 stop is what
+        limits top-down yaw, and aiming off-vertical moves J7 away from it.
+        Returns ``(q_cmd or None, info)``; on failure ``info["reason"]`` says which
+        solvers and seeds ran and why each result was thrown away.
         """
         T_des = np.asarray(target_tcp, dtype=np.float64).reshape(4, 4)
+        lo, hi = self.model.joint_limits()
+        q_near = None if q0 is None else np.asarray(q0, dtype=np.float64).reshape(7)
+        seeds = normal_seeds(self.model.arm)
+        if q_near is not None:
+            seeds = [q_near] + seeds
+
+        def dls(T: np.ndarray, seed: np.ndarray) -> Optional[np.ndarray]:
+            return solve_ik(self.model, T, q0=seed)
+
+        solvers: Dict[str, Callable[..., Optional[Sequence[float]]]] = {}
         if ik is None:
-            def ik(T):  # noqa: E306 - local solver
-                return solve_ik(self.model, T, q0=q0)
+            solvers["dls"] = dls
+        else:
+            solvers["ik"] = lambda T, _seed: ik(T)
+        solvers.update(seeded_ik or {})
 
-        q = ik(T_des)
-        info: Dict[str, Any] = {"iters": 0, "residual_mm": None}
-        if q is None:
-            info["reason"] = "target unreachable before compensation"
+        tally: Dict[str, Dict[str, Any]] = {}
+        found: List[Dict[str, Any]] = []
+        for solver_name, solve in solvers.items():
+            row = tally.setdefault(solver_name, {
+                "seeds": 0, "unreachable": 0, "not_converged": 0, "off_branch": 0,
+                "stop_riding": 0, "rejected": 0, "ok": 0, "best_residual_mm": None})
+            # an external solver is a service call per iteration: a few seeds only
+            use = seeds if solver_name == "dls" else seeds[:1] if solver_name == "ik" else seeds[:4]
+            for seed in use:
+                row["seeds"] += 1
+                q_s, residual = self._fixed_point(T_des, solve, seed, max_iters, tol_m, orient=orient)
+                if q_s is None:
+                    row["unreachable"] += 1
+                    continue
+                if row["best_residual_mm"] is None or residual < row["best_residual_mm"]:
+                    row["best_residual_mm"] = round(residual, 1)
+                if residual > max(5.0, tol_m * 1000.0):
+                    row["not_converged"] += 1
+                    continue
+                if not is_normal_branch(q_s, self.model.arm):
+                    row["off_branch"] += 1
+                    continue
+                margin = float(np.min(np.minimum(q_s - lo, hi - q_s)))
+                if margin < min_margin_rad:
+                    row["stop_riding"] += 1
+                    continue
+                if accept is not None and not accept(q_s):
+                    row["rejected"] += 1
+                    continue
+                row["ok"] += 1
+                sag = float(np.linalg.norm(self.predict(q_s).tcp_error))
+                travel = 0.0 if q_near is None else float(np.linalg.norm(q_s - q_near))
+                found.append({"q": q_s, "residual_mm": residual, "margin": margin, "sag": sag,
+                              "travel": travel, "solver": solver_name})
+
+        info: Dict[str, Any] = {"iters": 0, "residual_mm": None, "sag_at_solution_mm": None,
+                                "solvers": tally}
+        if not found:
+            info["reason"] = "cannot compensate: " + "; ".join(
+                f"{name}: {r['seeds']} seeds, {r['unreachable']} unreachable, "
+                f"{r['not_converged']} not converged (best residual {r['best_residual_mm']} mm), "
+                f"{r['off_branch']} off the normal branch, {r['stop_riding']} within "
+                f"{min_margin_rad:.2f} rad of a stop, {r['rejected']} rejected"
+                for name, r in tally.items())
             return None, info
-        q = np.asarray(q, dtype=np.float64).reshape(7)
 
-        best_q = q
-        best_res = float("inf")
-        for k in range(max_iters):
+        def rank(c: Dict[str, Any]) -> Tuple[float, ...]:
+            # 5 cm of arm-wide margin steps and 5 mm of sag are below what these
+            # numbers can resolve, so they should not decide between solutions
+            m = round(min(c["margin"], MARGIN_ENOUGH_RAD) / 0.05)
+            if continuity:
+                return (-m, c["travel"], c["sag"])
+            return (-m, round(c["sag"] / 0.005), c["travel"])
+
+        best = min(found, key=rank)
+        q = best["q"]
+        pred = self.predict(q)
+        info.update({
+            "iters": len(found),
+            "residual_mm": round(best["residual_mm"], 2),
+            "sag_at_solution_mm": round(best["sag"] * 1000.0, 1),
+            "margin_rad": round(best["margin"], 3),
+            "solver": best["solver"],
+            "predicted_droop_mm": [round(float(v) * 1000.0, 2) for v in pred.tcp_error],
+            "dq_deg": [round(float(math.degrees(v)), 2) for v in pred.dq],
+        })
+        return q, info
+
+    def _fixed_point(
+        self,
+        T_des: np.ndarray,
+        solve: Callable[..., Optional[Sequence[float]]],
+        seed: np.ndarray,
+        max_iters: int,
+        tol_m: float,
+        orient: bool = False,
+    ) -> Tuple[Optional[np.ndarray], float]:
+        """``FK(q) + droop(q) = target`` from one seed: (best q, its residual in mm)."""
+        q = solve(T_des, seed)
+        if q is None:
+            return None, float("inf")
+        q = np.asarray(q, dtype=np.float64).reshape(7)
+        best_q, best_res = q, float("inf")
+        for _ in range(max_iters):
             pred = self.predict(q)
             settled = self.model.tcp_pose(q)[:3, 3] + pred.tcp_error
             residual = float(np.linalg.norm(settled - T_des[:3, 3]) * 1000.0)
-            info["iters"] = k + 1
-            info["residual_mm"] = round(residual, 2)
+            if orient:
+                # 1 deg of tool tilt moves the tips about as much as 1 mm of TCP
+                R_settled = self.model.tcp_pose(q - pred.dq)[:3, :3]
+                residual += math.degrees(float(np.linalg.norm(_rotvec(T_des[:3, :3] @ R_settled.T))))
             if residual < best_res:
                 best_q, best_res = q, residual
             if residual <= tol_m * 1000.0:
                 break
             T_aim = T_des.copy()
             T_aim[:3, 3] = T_des[:3, 3] - pred.tcp_error
-            q_next = ik(T_aim)
+            if orient:
+                R_cmd = self.model.tcp_pose(q)[:3, :3]
+                R_settled = self.model.tcp_pose(q - pred.dq)[:3, :3]
+                T_aim[:3, :3] = (R_settled @ R_cmd.T).T @ T_des[:3, :3]
+            q_next = solve(T_aim, q)
             if q_next is None:
-                info["reason"] = f"compensated aim unreachable at iter {k}"
                 break
             q = np.asarray(q_next, dtype=np.float64).reshape(7)
-
-        pred = self.predict(best_q)
-        info["residual_mm"] = round(best_res, 2)
-        info["predicted_droop_mm"] = [
-            round(float(v) * 1000.0, 2) for v in pred.tcp_error
-        ]
-        info["dq_deg"] = [round(float(math.degrees(v)), 2) for v in pred.dq]
-        return best_q, info
+        return best_q, best_res
 
     # -- fitting -------------------------------------------------------
 
@@ -507,6 +697,8 @@ def solve_ik(
     tol: float = 1e-4,
     damping: float = 0.02,
     max_step_rad: float = 0.4,
+    limits: bool = True,
+    limit_margin: float = 1e-4,
 ) -> Optional[np.ndarray]:
     """Damped-least-squares IK for the arm, numpy only (no scipy, no ROS).
 
@@ -517,6 +709,12 @@ def solve_ik(
     """
     T_des = np.asarray(target, dtype=np.float64).reshape(4, 4)
     q = np.zeros(7) if q0 is None else np.asarray(q0, dtype=np.float64).reshape(7).copy()
+    # URDF limits. Without them the solver happily returns q7 = 2.007 rad against
+    # a +-1.5708 limit: the pose looks solved and the command is illegal, so
+    # droop compensation would send the arm past a hard stop.
+    lo, hi = model.joint_limits() if limits else (None, None)
+    if lo is not None:
+        q = np.clip(q, lo + limit_margin, hi - limit_margin)
     eps = 1e-5
     for _ in range(iters):
         T = model.tcp_pose(q)
@@ -543,8 +741,15 @@ def solve_ik(
         if n > max_step_rad:
             step *= max_step_rad / n
         q = q + step
+        if lo is not None:
+            q = np.clip(q, lo + limit_margin, hi - limit_margin)
     T = model.tcp_pose(q)
     ok = np.linalg.norm(T_des[:3, 3] - T[:3, 3]) < 1e-3
+    if ok and lo is not None:
+        # a solution sitting exactly on a stop is the solver leaning on the
+        # limit to satisfy the pose; treat it as unreachable rather than send it
+        if np.any(q <= lo + 2 * limit_margin) or np.any(q >= hi - 2 * limit_margin):
+            return None
     return q if ok else None
 
 

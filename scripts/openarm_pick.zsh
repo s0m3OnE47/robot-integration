@@ -37,20 +37,46 @@ echo "Launching MoveIt move_group..."
 ros2 launch openarm_bimanual_moveit_config move_group.launch.py &
 moveit_pid=$!
 
+scene_pid=""
 cleanup() {
-  for pid in "$moveit_pid" "$bringup_pid"; do
+  trap - EXIT INT TERM
+  for pid in "$scene_pid" "$moveit_pid" "$bringup_pid"; do
+    [[ -z "$pid" ]] && continue
     if kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
     fi
   done
+  # auto_session.py replaces our scene watcher with its own detached one.
+  # Anchored: an unanchored pattern also matches any shell whose text mentions it.
+  pkill -f '^[^ ]*python3 [^ ]*scripts/publish_static_scene\.py' 2>/dev/null || true
+  # Wait for the motors to be disabled, so a new bring-up cannot overlap this one.
+  echo "Stopping bring-up..."
+  for i in {1..15}; do
+    kill -0 "$moveit_pid" 2>/dev/null || kill -0 "$bringup_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$moveit_pid" 2>/dev/null || kill -0 "$bringup_pid" 2>/dev/null; then
+    echo "Bring-up still stopping: run zsh scripts/teardown.sh before starting again." >&2
+  else
+    echo "Bring-up stopped."
+  fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A trap that only ran cleanup left the script sitting at `read` after Ctrl-C,
+# with the robot stack dead: looked running, was not.
+trap 'exit 130' INT TERM
 
 echo "Waiting for move_action / joint trajectory controllers..."
 for i in {1..90}; do
   if ros2 action list 2>/dev/null | grep -q move_action; then
     if ros2 action list 2>/dev/null | grep -q left_joint_trajectory_controller; then
       echo "Controllers + MoveIt ready."
+      # The measured table goes into the planning scene permanently, and is
+      # re-added if move_group restarts. Without it MoveIt plans through the
+      # table (docs/TABLE_AND_CALIBRATION.md). --dynamic: its height follows
+      # each perception run, within +/-3 cm of the configured value.
+      python3 "$REPO_ROOT/scripts/publish_static_scene.py" --watch --dynamic &
+      scene_pid=$!
       break
     fi
   fi

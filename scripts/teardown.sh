@@ -21,6 +21,7 @@ PATTERNS=(
   "rviz2"
   "move_group"
   "openarm_estop"
+  "publish_static_scene.py"
 )
 
 GROUPS=(
@@ -71,7 +72,7 @@ if [[ -n "$pids" ]]; then
 fi
 
 # 3) Whatever is left (RViz and rsp orphans) gets TERM then KILL.
-for p in robot_state_publisher move_group rviz2; do
+for p in robot_state_publisher move_group rviz2 publish_static_scene.py; do
   pids=$(pgrep -f "$p" 2>/dev/null | grep -v "zsh -c")
   [[ -z "$pids" ]] && continue
   log "TERM $p -> $pids"

@@ -211,7 +211,7 @@ class WorkspaceTest(unittest.TestCase):
     def test_contains_and_reason(self) -> None:
         box = A.DEFAULT_WORKSPACE
         self.assertTrue(box.contains([0.25, 0.0, 0.22]))
-        self.assertTrue(box.contains([0.15, -0.20, 0.15]))   # corner, inclusive
+        self.assertTrue(box.contains([0.16, -0.06, 0.15]))   # corner, inclusive (approved box 2026-11-12)
         self.assertFalse(box.contains([0.05, 0.0, 0.22]))
         self.assertFalse(box.contains([0.25, 0.0, 0.60]))
         reason = box.reject_reason([0.25, 0.0, 0.60])

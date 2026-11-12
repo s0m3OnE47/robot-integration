@@ -441,3 +441,62 @@ class ProposerTransportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# --- DeepSeek provider (fake server; the real key is never touched) -----------------
+
+def test_deepseek_provider_reads_key_file_and_uses_json_mode(tmp_path, monkeypatch):
+    import http.server
+    import threading
+
+    seen = {}
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            seen["auth"] = self.headers.get("Authorization")
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            out = {"choices": [{"message": {"content": json.dumps(
+                {"plan": [{"skill": "home", "args": {}}], "reason": "ok"})}}]}
+            data = json.dumps(out).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    key = tmp_path / "key.txt"
+    key.write_text("sk-test-123\n")
+    monkeypatch.setenv("OPENARM_LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("OPENARM_LLM_BASE_URL", f"http://127.0.0.1:{srv.server_port}/v1")
+    monkeypatch.setenv("OPENARM_LLM_API_KEY_FILE", str(key))
+    monkeypatch.delenv("OPENARM_LLM_MODEL", raising=False)
+    monkeypatch.delenv("OPENARM_LLM_API_KEY", raising=False)
+    prop = P.LLMProposer()
+    assert prop.model == "deepseek-chat" and prop.json_mode
+    assert "sk-test" not in repr(vars(prop))                 # key not held in the object
+    out = prop.propose(P.PlanningRequest("go home", {"objects": {}}))
+    srv.shutdown()
+    assert out["plan"][0]["skill"] == "home"
+    assert seen["auth"] == "Bearer sk-test-123"
+    assert seen["body"]["response_format"] == {"type": "json_object"}
+    assert seen["body"]["model"] == "deepseek-chat"
+
+
+def test_missing_key_file_is_a_proposal_error(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setenv("OPENARM_LLM_PROVIDER", "deepseek")
+    monkeypatch.setenv("OPENARM_LLM_API_KEY_FILE", str(tmp_path / "nope.txt"))
+    monkeypatch.setenv("OPENARM_LLM_BASE_URL", "http://127.0.0.1:9/v1")
+    with pytest.raises(P.ProposalError) as ei:
+        P.LLMProposer().propose(P.PlanningRequest("go home", {}))
+    assert "key file" in str(ei.value)
+
+
+def test_think_blocks_are_stripped():
+    assert P._parse_json_content('<think>{"x": 1} maybe</think>{"plan": []}') == {"plan": []}

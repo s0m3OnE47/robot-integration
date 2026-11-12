@@ -9,9 +9,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 
-# CGN gripper frame → OpenArm hand_tcp. Identity: both approach along +Z
-# (base → fingertips). Adjust here if dry-run viz shows a fixed axis flip.
-R_CGN_TO_TCP = np.eye(3, dtype=np.float64)
+# CGN gripper frame -> OpenArm hand_tcp. Both approach along +Z, but CGN and
+# grasp_sampler close along +X and the OpenArm jaws travel along +Y (URDF
+# finger_joint axes are 0 +-1 0; table_guard.FINGER_SPREAD_Y agrees). So TCP +Y =
+# grasp +X: a 90 deg roll about the approach. Identity here closed the jaws along
+# the object's other axis, along the length of a 114 mm remote they cannot span.
+R_CGN_TO_TCP = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
 
 def _as_T(mat: Any) -> np.ndarray:

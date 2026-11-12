@@ -51,11 +51,17 @@ PREV = ["20261105_020554", "20261101_075536", "20261109_065510", "20261109_06553
         "20261109_090556", "20261109_090617", "20261109_090638"]
 FRESH = ["20261110_055219", "20261110_055301", "20261110_055341"]
 CAPS = PREV + FRESH
+# rerun overrides (tableup, 2026-11-10): capture list, output suffix, explicit table height
+if os.environ.get("BENCH_CAPS"):
+    CAPS = [c.strip() for c in os.environ["BENCH_CAPS"].split(",") if c.strip()]
+    FRESH = list(CAPS)
+TAG = os.environ.get("BENCH_TAG", "")
+TABLE_TOP = float(os.environ["BENCH_TABLE_TOP"]) if os.environ.get("BENCH_TABLE_TOP") else None
 REMOTE_RUNS = {"20261105_020554": 1, "20261101_075536": 1}  # capture -> seg id of the remote
 REMOTE_LONG_YAW_DEG = -88.0
 CGN_TCP_DEPTH = 0.1034  # Contact-GraspNet gripper base -> contact centre
 JAW_MAX = 0.084
-METHODS = ["cgn", "analytic", "graspgenx_pytorch", "graspgenx_trt"]
+METHODS = ["cgn", "analytic", "graspgenx_pytorch", "graspgenx_trt", "hybrid"]
 
 
 def _stats(v):
@@ -107,7 +113,7 @@ def step_prep() -> None:
 
 def step_cgn(warmup: int, repeats: int) -> None:
     scenes = [str(RUNS / r / "grasp_compare" / "scene_ffs_sam31.npz") for r in CAPS]
-    out = TMP / "bench_cgn.json"
+    out = TMP / f"bench_cgn{TAG}.json"
     # CUDA_LAUNCH_BLOCKING=1: the rebuilt PointNet2 ops abort TF ("Unexpected Event status: 1")
     # on multi-object scenes with asynchronous launches; synchronous launches avoid it
     env = dict(os.environ, TF_CPP_MIN_LOG_LEVEL="3", PYOPENGL_PLATFORM="egl", TMPDIR=str(TMP), CUDA_LAUNCH_BLOCKING="1")
@@ -129,7 +135,7 @@ def step_cgn(warmup: int, repeats: int) -> None:
             for r in res["rows"]]
     rows += [{"method": "cgn", "run": CAPS[0], "phase": "warmup", "rep": i, "grasp_ms": w["total_ms"]}
              for i, w in enumerate(res["warmup"])]
-    (TMP / "bench_rows_cgn.json").write_text(json.dumps({"rows": rows, "peak_mib": res.get("peak_mib"),
+    (TMP / f"bench_rows_cgn{TAG}.json").write_text(json.dumps({"rows": rows, "peak_mib": res.get("peak_mib"),
                                                           "thresholds": res["thresholds"]}))
     print("cgn done")
 
@@ -142,8 +148,35 @@ def step_grasps(warmup: int, repeats: int) -> None:
     caps = {r: load_capture(r) for r in CAPS}
     rows: List[Dict[str, Any]] = []
     extra: Dict[str, Any] = {}
-    for method in ("analytic", "graspgenx_pytorch", "graspgenx_trt"):
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.grasp_select import cam_grasp_to_base
+    from pipeline.table_guard import StaticScene, check_target
+
+    gms = {arm: GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm)) for arm in ("left", "right")}
+    top = TABLE_TOP if TABLE_TOP is not None else 0.224
+    hscene = StaticScene.from_dict({"table": {"top_z": top, "x_near": 0.10, "x_far": 1.2, "y_min": -0.8,
+                                              "y_max": 0.8, "measured": True}})
+    hybrid_choice: Dict[str, Dict[str, str]] = {}
+
+    def analytic_reachable(cands, k=10) -> bool:
+        """Any of the top-k analytic poses passes check_target and has a droop-compensated IK solution."""
+        for c in cands[:k]:
+            Tb = cam_grasp_to_base(c.T_cam, T)
+            if not check_target(hscene, Tb).ok:
+                continue
+            try:
+                q, _ = gms["left" if Tb[1, 3] >= 0 else "right"].compensate(Tb, orient=True)
+            except Exception:  # noqa: BLE001
+                q = None
+            if q is not None:
+                return True
+        return False
+
+    for method in ("analytic", "graspgenx_pytorch", "graspgenx_trt", "hybrid"):
         client = None
+        if method == "hybrid":
+            client = GraspGenX(runtime="trt")
+            extra[method] = {"runtime": f"analytic + graspgenx[{client.runtime}] fallback", "table_top_z": top}
         if method.startswith("graspgenx"):
             t = time.time()
             client = GraspGenX(runtime=method.split("_")[1])
@@ -159,6 +192,14 @@ def step_grasps(warmup: int, repeats: int) -> None:
                 ts = time.perf_counter()
                 if method == "analytic":
                     c = sample_mask_analytic(depth, m, K, T)
+                elif method == "hybrid":
+                    c = sample_mask_analytic(depth, m, K, T)
+                    used = "analytic"
+                    if not c or not analytic_reachable(c):
+                        c = sample_mask_graspgenx(depth, m, K, T, client=client)
+                        used = "graspgenx_trt"
+                    if phase == "timed" and rep == 0:
+                        hybrid_choice.setdefault(run, {})[str(i + 1)] = used
                 else:
                     c = sample_mask_graspgenx(depth, m, K, T, client=client)
                 per_obj.append((time.perf_counter() - ts) * 1e3)
@@ -178,7 +219,8 @@ def step_grasps(warmup: int, repeats: int) -> None:
         if client is not None:
             extra[method]["peak_mib"] = client.peak_mib
             client.close()
-    (TMP / "bench_rows_grasps.json").write_text(json.dumps({"rows": rows, "extra": extra}))
+    (TMP / f"bench_rows_grasps{TAG}.json").write_text(json.dumps({"rows": rows, "extra": extra,
+                                                                 "hybrid_choice": hybrid_choice}))
     print("grasps done")
 
 
@@ -235,7 +277,7 @@ def step_e2e(warmup: int, repeats: int) -> None:
             client.close()
     seg.close()
     ffs.close()
-    (TMP / "bench_rows_e2e.json").write_text(json.dumps({"rows": rows}))
+    (TMP / f"bench_rows_e2e{TAG}.json").write_text(json.dumps({"rows": rows}))
     print("e2e done")
 
 
@@ -267,7 +309,7 @@ def step_pose(warmup: int, repeats: int) -> None:
                                     "op": "track", "ms": fp.last_ms})
         out[f"peak_mib_{rt}"] = fp.peak_mib
         fp.close()
-    (TMP / "bench_rows_pose.json").write_text(json.dumps(out))
+    (TMP / f"bench_rows_pose{TAG}.json").write_text(json.dumps(out))
     print("pose done")
 
 
@@ -310,6 +352,8 @@ def analyse(caps=None) -> None:
             if tf_ is not None:
                 break
         top = tf_.top_z if tf_ is not None else 0.224
+        if TABLE_TOP is not None:
+            top = TABLE_TOP  # explicit (camera-plane fit at x 0.25-0.30 m), config/static_scene.yaml untouched
         scene = StaticScene.from_dict({"table": {"top_z": top, "x_near": 0.10, "x_far": 1.2, "y_min": -0.8,
                                                  "y_max": 0.8, "measured": True}})
         seg = np.zeros(depth.shape, np.int32)
@@ -402,7 +446,7 @@ def analyse(caps=None) -> None:
                     rec["jaw_within_15deg_share"] = float(np.mean(np.asarray(dev) <= 15))
                 rows.append(rec)
     cols = sorted({k for r in rows for k in r}, key=lambda k: (k not in ("run", "capture", "method", "object_id", "label"), k))
-    with (DOCS / "grasp_pose_quality.csv").open("w", newline="") as f:
+    with (DOCS / f"grasp_pose_quality{TAG}.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=cols)
         w.writeheader()
         for r in rows:
@@ -411,7 +455,7 @@ def analyse(caps=None) -> None:
     timing: Dict[str, Any] = {"captures": CAPS, "fresh": FRESH}
     allrows = []
     for part in ("cgn", "grasps", "e2e", "pose"):
-        f = TMP / f"bench_rows_{part}.json"
+        f = TMP / f"bench_rows_{part}{TAG}.json"
         if f.exists():
             d = json.loads(f.read_text())
             timing[part] = d
@@ -431,9 +475,9 @@ def analyse(caps=None) -> None:
                 sel = [r["ms"] for r in timing["pose"]["rows"] if r["runtime"] == rt and r["op"] == op and r["phase"] == "timed"]
                 stats[f"pose:{rt}:{op}"] = _stats(sel)
     timing["stats"] = stats
-    (DOCS / "grasp_pose_timing.json").write_text(json.dumps(timing, indent=1, default=float))
+    (DOCS / f"grasp_pose_timing{TAG}.json").write_text(json.dumps(timing, indent=1, default=float))
     keys = sorted({k for r in allrows for k in r})
-    with (DOCS / "grasp_pose_timing.csv").open("w", newline="") as f:
+    with (DOCS / f"grasp_pose_timing{TAG}.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
         for r in allrows:
@@ -449,7 +493,7 @@ def pose_checks() -> None:
     from pipeline.mask_depth import camera_points, local_plane
 
     T = load_T_body_cam()
-    d = json.loads((TMP / "bench_rows_pose.json").read_text())
+    d = json.loads((TMP / f"bench_rows_pose{TAG}.json").read_text())
     L_, W_, H_ = 0.114, 0.034, 0.011
     corners = np.array([[sx * L_ / 2, sy * W_ / 2, sz * H_ / 2] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
     out = {}
@@ -488,7 +532,7 @@ def pose_checks() -> None:
         a, b = out.get(f"pytorch|{run}"), out.get(f"trt|{run}")
         if a and b:
             out[f"trt_minus_pytorch|{run}"] = {"centre_mm": float(np.linalg.norm(np.subtract(a["centre_cam_mm"], b["centre_cam_mm"])))}
-    (DOCS / "grasp_pose_posecheck.json").write_text(json.dumps(out, indent=1))
+    (DOCS / f"grasp_pose_posecheck{TAG}.json").write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
 
 

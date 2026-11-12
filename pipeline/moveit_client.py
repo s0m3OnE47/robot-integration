@@ -13,6 +13,7 @@ from geometry_msgs.msg import Pose, PoseStamped
 from moveit_msgs.action import MoveGroup
 from moveit_msgs.msg import (
     Constraints,
+    JointConstraint,
     MotionPlanRequest,
     OrientationConstraint,
     PlanningOptions,
@@ -100,14 +101,14 @@ class GripperResult:
 
 
 def T_to_pose(T: np.ndarray) -> Pose:
-    from scipy.spatial.transform import Rotation
+    from pipeline.rotations import R_to_quat_xyzw   # numpy only: no scipy in the ROS python
 
     T = np.asarray(T, dtype=np.float64).reshape(4, 4)
     pose = Pose()
     pose.position.x = float(T[0, 3])
     pose.position.y = float(T[1, 3])
     pose.position.z = float(T[2, 3])
-    qx, qy, qz, qw = Rotation.from_matrix(T[:3, :3]).as_quat()
+    qx, qy, qz, qw = R_to_quat_xyzw(T[:3, :3])
     pose.orientation.x = float(qx)
     pose.orientation.y = float(qy)
     pose.orientation.z = float(qz)
@@ -116,11 +117,11 @@ def T_to_pose(T: np.ndarray) -> Pose:
 
 
 def pose_from_xyz_rpy(xyz: Sequence[float], rpy: Sequence[float]) -> Pose:
-    from scipy.spatial.transform import Rotation
+    from pipeline.rotations import R_to_quat_xyzw, rpy_to_R
 
     pose = Pose()
     pose.position.x, pose.position.y, pose.position.z = [float(v) for v in xyz]
-    qx, qy, qz, qw = Rotation.from_euler("xyz", [float(v) for v in rpy]).as_quat()
+    qx, qy, qz, qw = R_to_quat_xyzw(rpy_to_R(rpy))
     pose.orientation.x = float(qx)
     pose.orientation.y = float(qy)
     pose.orientation.z = float(qz)
@@ -172,7 +173,7 @@ class MoveItPickClient(Node):
             return False
         for side, client in self._gripper_clients.items():
             if not client.wait_for_server(timeout_sec=5.0):
-                self.get_logger().warn(f"{side} gripper action not available")
+                self.get_logger().warning(f"{side} gripper action not available")
         return True
 
     def _pose_constraints(
@@ -226,6 +227,9 @@ class MoveItPickClient(Node):
     ) -> Tuple[bool, Optional[JointTrajectory], str]:
         """Plan (and optionally execute) a TCP pose for left|right arm.
 
+        A pose goal is free to land in the folded IK branch (J1 ~ -3.3, J2 ~ -2.5).
+        To hold a configuration, solve it first and use :meth:`plan_joints`.
+
         ``start_state`` (``moveit_msgs/RobotState``) makes the plan start from a
         given joint configuration instead of the robot's current one. Without it
         every leg of a multi-stage transfer is planned from wherever the arm is
@@ -276,6 +280,135 @@ class MoveItPickClient(Node):
         if error_code != 1:
             return False, None, f"MoveIt error_code={error_code}"
 
+        traj = result.planned_trajectory.joint_trajectory
+        if not traj.points:
+            return False, None, "empty trajectory"
+        return True, traj, "ok"
+
+    def _arm_state(self, arm: str, q: Sequence[float]) -> Any:
+        from moveit_msgs.msg import RobotState
+
+        rs = RobotState()
+        rs.joint_state = JointState()
+        rs.joint_state.name = list(ARM_GROUPS[arm]["joints"])
+        rs.joint_state.position = [float(v) for v in np.asarray(q).reshape(7)]
+        rs.is_diff = True           # everything else stays as move_group sees it
+        return rs
+
+    def _call(self, name: str, srv_type: Any, service: str, request: Any, timeout: float) -> Any:
+        """Blocking service call on a client created once; None if it does not answer."""
+        import rclpy
+
+        clients = self.__dict__.setdefault("_service_clients", {})
+        cli = clients.get(name)
+        if cli is None:
+            cli = clients[name] = self.create_client(srv_type, service)
+        if not cli.wait_for_service(timeout_sec=timeout):
+            return None
+        fut = cli.call_async(request)
+        rclpy.spin_until_future_complete(self, fut, timeout_sec=timeout)
+        return fut.result() if fut.done() else None
+
+    def compute_ik(self, arm: str, T: np.ndarray, seed: Sequence[float],
+                   *, timeout: float = 0.05, avoid_collisions: bool = True) -> Optional[np.ndarray]:
+        """MoveIt ``/compute_ik`` for one pose from one seed. No motion."""
+        from moveit_msgs.srv import GetPositionIK
+
+        cfg = ARM_GROUPS[arm]
+        req = GetPositionIK.Request()
+        ik = req.ik_request
+        ik.group_name = cfg["group"]
+        ik.ik_link_name = cfg["tcp"]
+        ik.avoid_collisions = bool(avoid_collisions)
+        ik.robot_state = self._arm_state(arm, seed)
+        ik.timeout.sec = int(timeout)
+        ik.timeout.nanosec = int((timeout % 1.0) * 1e9)
+        ps = PoseStamped()
+        ps.header.frame_id = self.planning_frame
+        ps.pose = T_to_pose(T)
+        ik.pose_stamped = ps
+        res = self._call("compute_ik", GetPositionIK, "/compute_ik", req, 5.0)
+        if res is None or int(res.error_code.val) != 1:
+            return None
+        got = dict(zip(res.solution.joint_state.name, res.solution.joint_state.position))
+        return np.asarray([got[j] for j in cfg["joints"]], dtype=np.float64)
+
+    def state_valid(self, arm: str, q: Sequence[float]) -> bool:
+        """MoveIt ``/check_state_validity``: collisions at ``q``, the other arm included."""
+        from moveit_msgs.srv import GetStateValidity
+
+        req = GetStateValidity.Request()
+        req.group_name = ARM_GROUPS[arm]["group"]
+        req.robot_state = self._arm_state(arm, q)
+        res = self._call("state_valid", GetStateValidity, "/check_state_validity", req, 5.0)
+        return bool(res is not None and res.valid)
+
+    def plan_joints(
+        self,
+        arm: str,
+        positions: Sequence[float],
+        *,
+        plan_only: bool = True,
+        start_state: Optional[Any] = None,
+        tol: float = 0.0005,
+    ) -> Tuple[bool, Optional[JointTrajectory], str]:
+        """Plan to an exact joint configuration.
+
+        ``tol`` is how far from the asked value the planner may end, per joint. At
+        2 mrad a grasp ended up to 0.4 mm either side of its target from one plan
+        to the next (2026-11-05), against 0.4 mm of pad margin.
+
+        A pose goal is satisfied anywhere inside its position/orientation
+        tolerances, and MoveIt accepts the first sample the planner reaches: on
+        the 2026-11-04 transfer that put the tool 0.16 rad off the requested
+        orientation, which drags the TCP sideways at grasp depth. A joint goal
+        has no such freedom - the endpoint is the configuration you asked for.
+        """
+        import rclpy
+
+        if arm not in ARM_GROUPS:
+            raise ValueError(f"arm must be left|right, got {arm}")
+        cfg = ARM_GROUPS[arm]
+        joints = list(cfg["joints"])
+        if len(positions) != len(joints):
+            raise ValueError(f"expected {len(joints)} joint values, got {len(positions)}")
+
+        goal = MoveGroup.Goal()
+        req = MotionPlanRequest()
+        req.group_name = cfg["group"]
+        req.num_planning_attempts = 5
+        req.allowed_planning_time = self.planning_time
+        req.max_velocity_scaling_factor = self.velocity_scale
+        req.max_acceleration_scaling_factor = self.acceleration_scale
+        cs = Constraints()
+        for name, pos in zip(joints, positions):
+            jc = JointConstraint()
+            jc.joint_name = name
+            jc.position = float(pos)
+            jc.tolerance_above = float(tol)
+            jc.tolerance_below = float(tol)
+            jc.weight = 1.0
+            cs.joint_constraints.append(jc)
+        req.goal_constraints.append(cs)
+        if start_state is not None:
+            req.start_state = start_state
+        goal.request = req
+        opts = PlanningOptions()
+        opts.plan_only = bool(plan_only)
+        opts.replan = False
+        goal.planning_options = opts
+
+        send_future = self._move_client.send_goal_async(goal)
+        rclpy.spin_until_future_complete(self, send_future)
+        goal_handle = send_future.result()
+        if goal_handle is None or not goal_handle.accepted:
+            return False, None, "goal rejected"
+        result_future = goal_handle.get_result_async()
+        rclpy.spin_until_future_complete(self, result_future)
+        result = result_future.result().result
+        error_code = int(result.error_code.val)
+        if error_code != 1:
+            return False, None, f"MoveIt error_code={error_code}"
         traj = result.planned_trajectory.joint_trajectory
         if not traj.points:
             return False, None, "empty trajectory"

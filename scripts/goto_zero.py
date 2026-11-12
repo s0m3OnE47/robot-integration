@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""Drive the OpenArm arms to their URDF zero pose, slowly.
+"""Drive the OpenArm arms to their REST pose (hanging), slowly. Guarded.
+
+2026-11-04: the URDF J1 origin carries a +/-0.878 rad offset, so joint-space
+ZERO is no longer "arms hanging": q = 0 now means the arm pitched ~50 deg
+FORWARD, towards the table. The default target is therefore ``rest`` -- the
+gravity-equilibrium hanging pose computed from the URDF
+(``pipeline.joint_calib.rest_pose``). ``--target zero`` still exists for
+diagnostics. Every straight joint-space path is checked against the static
+table, droop included (``pipeline.table_guard``), before it is sent.
 
 Why: after a zero calibration the motors are released and gravity pulls the
 arm off the freshly-calibrated zero. The next bring-up then "holds the encoder
@@ -83,18 +91,21 @@ class GoToZero(Node):
     def start(self, side: str) -> list[float]:
         return [self.latest[j] for j in ARM_JOINTS[side]]
 
-    def send(self, side: str, start: list[float], seconds: float) -> bool:
+    def send(self, side: str, start: list[float], seconds: float,
+             target: Sequence[float] | None = None) -> bool:
         names = ARM_JOINTS[side]
-        total = max(abs(0.0 - q) for q in start)
+        target = [0.0] * len(names) if target is None else list(target)
+        total = max(abs(t - q) for q, t in zip(start, target))
         self.get_logger().info(
-            f"{side}: start {[round(q, 3) for q in start]} -> 0 (max travel {total:.3f} rad) over {seconds:.0f}s"
+            f"{side}: start {[round(q, 3) for q in start]} -> {[round(t, 3) for t in target]} "
+            f"(max travel {total:.3f} rad) over {seconds:.0f}s"
         )
         traj = JointTrajectory()
         traj.joint_names = list(names)
         for i in range(1, WAYPOINTS + 1):
             a = i / WAYPOINTS
             pt = JointTrajectoryPoint()
-            pt.positions = [q * (1.0 - a) for q in start]
+            pt.positions = [q + (t - q) * a for q, t in zip(start, target)]
             pt.velocities = [0.0] * len(names)
             pt.time_from_start = _duration(seconds * a)
             traj.points.append(pt)
@@ -121,28 +132,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--arm", choices=["left", "right", "both"], default="both")
     p.add_argument("--seconds", type=float, default=20.0, help="duration per arm [20]")
     p.add_argument("--dry-run", action="store_true", help="print the plan only")
+    p.add_argument("--target", choices=["rest", "zero"], default="rest",
+                   help="rest = hanging (default); zero = joint-space zero (J1 pitched ~50 deg forward!)")
+    p.add_argument("--no-guard", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
     sides = ("left", "right") if args.arm == "both" else (args.arm,)
+
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.joint_calib import rest_pose
+    from pipeline.table_guard import StaticScene, check_trajectory
+
+    models = {s: ChainModel(BIMANUAL_URDF, arm=s) for s in sides}
+    targets = {s: (list(rest_pose(models[s])) if args.target == "rest" else [0.0] * 7) for s in sides}
+    scene = StaticScene.load()
 
     rclpy.init()
     node = GoToZero()
     try:
         if not node.wait_ready(sides):
             return 1
+        verdict = {}
+        for side in sides:
+            start = node.start(side)
+            rep = check_trajectory(scene, models[side], [start, targets[side]],
+                                   gravity=GravityModel(model=models[side]),
+                                   name=f"{side} -> {args.target}", relax_at_start=False)
+            verdict[side] = rep
+            print(f"{side}: {[round(q, 3) for q in start]} -> {args.target} "
+                  f"{[round(q, 3) for q in targets[side]]} over {args.seconds:.0f}s")
+            print(f"  table guard: min clearance {rep.min_clearance_m * 1000:+.1f} mm "
+                  f"(need {rep.required_m * 1000:.0f}) -> {'ok' if rep.ok else 'REFUSED: ' + rep.reason}")
         if args.dry_run:
-            for side in sides:
-                start = node.start(side)
-                print(f"{side}: {[round(q, 3) for q in start]} -> 0 over {args.seconds:.0f}s")
-                print(f"  travel per joint: {[round(-q, 3) for q in start]}")
             return 0
 
         for side in sides:
             start = node.start(side)
-            if max(abs(q) for q in start) < 1e-3:
-                print(f"{side}: already at zero, skipping")
+            if not verdict[side].ok and not args.no_guard:
+                print(f"{side}: refused by the table guard; move it by hand or plan with MoveIt", file=sys.stderr)
+                return 1
+            if max(abs(q - t) for q, t in zip(start, targets[side])) < 1e-3:
+                print(f"{side}: already at {args.target}, skipping")
                 continue
-            if not node.send(side, start, args.seconds):
+            if not node.send(side, start, args.seconds, targets[side]):
                 return 1
             time.sleep(0.5)
             print(f"{side}: now {[round(node.latest[j], 4) for j in ARM_JOINTS[side]]}")

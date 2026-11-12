@@ -1,0 +1,52 @@
+# auto_session 20261105_020535: top_z and x_near from 20261105_020554 (camera)
+# Static collision world for MoveIt: things that do not move and must never
+# expire. Published by scripts/publish_static_scene.py, required by
+# scripts/preflight.py, enforced by pipeline/table_guard.py.
+#
+# Frame: openarm_body_link0 (x forward, y = robot left, z up; z = 0 is the body
+# base, the shoulder joints are at z = 0.697).
+#
+# HOW TO MEASURE (tape, 5 minutes, see docs/TABLE_AND_CALIBRATION.md):
+#   top_z   = 0.697 - (vertical distance from shoulder-joint centre down to the table top)
+#   x_near  = horizontal distance from the body's front plane line through the shoulder
+#             joints (x = 0) forward to the near table edge
+#   x_far   = same, to the far edge
+#   y_min/y_max = table edges to the robot's right (negative) / left (positive)
+# Then set measured: true.
+
+frame: openarm_body_link0
+
+table:
+  top_z: 0.2385  # camera plane fit over 4 live captures 20261112_120645..120754, spread 0.6 mm,
+                 # operator approved 2026-11-12. Was 0.2518 (2026-11-10, horizontal fit over a plane
+                 # tilted 2-3 deg; arm zone x 0.25-0.30 read 0.238-0.243). Before that 0.2240.
+                 # A tape check at x~0.3 m (see docs/TABLE_AND_CALIBRATION.md) still stands.
+  x_near: 0.161  # operator confirmed the edge at about 0.18 m (2026-11-05), minus 2 cm. x_far and y_* are not taped
+                       # the arm can unfold from hanging without striking the edge.
+  x_far: 1.00
+  y_min: -0.70
+  y_max: 0.70
+  thickness: 0.15      # modelled below the top. Thick on purpose: OMPL checks collisions
+                       # every ~26 mm of hand travel, so a 12 mm slab can be stepped over.
+  measured: true
+
+# Clearances used by pipeline/table_guard.py (metres).
+clearance:
+  fingertip_m: 0.004     # fingertip pads vs table at a grasp/place target (pads reach TCP+5.5 mm along tool Z)
+  palm_m: 0.020          # hand body vs table, everywhere
+  transit_m: 0.040       # any hand/forearm point vs table during transit, droop included
+  approach_zone_m: 0.10  # within this distance of the final target the transit
+                         # clearance relaxes linearly to fingertip_m
+  max_step_rad: 0.01     # trajectory densification for the check
+
+# Other static boxes (conveyor frame, monitor, camera tripod ...):
+#   - {id: static_conveyor, center: [x, y, z], size: [dx, dy, dz]}
+extra_boxes: []
+
+# Measured hard stops that are tighter than the URDF limits (limp audit
+# 20261104_222031/230619). MoveIt still plans with the URDF limits until
+# openarm_description is edited; TrajectoryGuard refuses any trajectory that
+# goes past these. Left J1 back-stop measured at 70.3 deg vs URDF 80.0 deg;
+# 1.20 rad = 68.8 deg leaves 1.5 deg margin.
+joint_limits:
+  openarm_left_joint1: {upper: 1.20}

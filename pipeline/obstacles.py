@@ -77,7 +77,11 @@ SELF_MARGIN_M = 0.02        # extra clearance on top of each link radius
 MIN_CLUSTER_VOXELS = 8      # < this many voxels is sensor noise, not an object
 MAX_CLUSTER_POINTS = 200_000
 SUPPORT_PLANE_TOL_M = 0.012
-SUPPORT_SLAB_M = 0.012          # published slab thickness, below the surface
+SUPPORT_SLAB_M = 0.05           # published slab thickness, below the surface. Was 12 mm;
+                                # OMPL validates motions every ~26 mm of hand travel here,
+                                # so a 12 mm slab could be stepped over. The authoritative
+                                # table is the static one (config/static_scene.yaml).
+STATIC_PREFIX = "static_"       # ids owned by scripts/publish_static_scene.py: never expired
 
 # ---------------------------------------------------- OpenArm v10 kinematics
 # The chain is generated from the URDF by scripts/gen_kinematics_chain.py and
@@ -1043,11 +1047,16 @@ class ObstaclePublisher:
         now = time.monotonic() if now is None else now
         added = 0
         for ob in obstacles:
+            if ob.object_id.startswith(STATIC_PREFIX):
+                continue   # the static scene is not this layer's to add or expire
             self._pub.publish(to_collision_object(ob, operation=self._add))
             self.seen[ob.object_id] = now
             added += 1
         removed = 0
         for oid, stamp in list(self.seen.items()):
+            if oid.startswith(STATIC_PREFIX):
+                del self.seen[oid]
+                continue
             if now - stamp > self.ttl:
                 msg = to_collision_object(
                     Obstacle(oid, "box", (0.0, 0.0, 0.0)), operation=self._remove

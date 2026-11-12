@@ -60,6 +60,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--yes", action="store_true",
                     help="required: the human is present and watching")
     ap.add_argument("--leg-timeout", type=float, default=60.0)
+    ap.add_argument("--start-at", default=None,
+                    help="begin at this leg (earlier legs are assumed already done)")
     args = ap.parse_args(argv)
 
     if not args.yes:
@@ -77,6 +79,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("REFUSING: plan has no legs", file=sys.stderr)
         return 2
     order = _ordered_legs(legs_all)
+    if args.start_at:
+        if args.start_at not in order:
+            print(f"REFUSING: no leg named {args.start_at!r} in the plan "
+                  f"(have {order})", file=sys.stderr)
+            return 2
+        order = order[order.index(args.start_at):]
 
     # A plan that was not cleared must not be executed, even if the caller asks.
     bad = [(n, legs_all[n]) for n in order if not legs_all[n].get("ok", False)]
@@ -206,7 +214,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         for i, name in enumerate(order, start=1):
             leg = legs_all[name]
             cur = here()
-            traj, dev, head = make_traj(leg, cur)
+            wait_end = time.monotonic() + 15.0
+            while cur is None and time.monotonic() < wait_end:
+                spin_for(0.1)
+                cur = here()
+            if cur is None:
+                raise Aborted(f"{name}: no /joint_states, refusing to send a "
+                              f"trajectory with an unknown start")
+            # here() is a positional list; make_traj keys by joint name
+            traj, dev, head = make_traj(leg, dict(zip(joint_names, cur)))
             dur = float(leg["points"][-1]["time_from_start"]) + head
             print(f"[{i}/{len(order)}] {name}: {len(traj.points)} waypoints, "
                   f"{dur:.2f} s"
