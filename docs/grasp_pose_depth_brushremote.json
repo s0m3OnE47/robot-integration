@@ -1,0 +1,564 @@
+{
+ "rows": [
+  {
+   "run": "20261112_130235",
+   "seg_id": 1,
+   "label": "brush",
+   "ffs_z_median_mm": 511.69276237487793,
+   "ffs_z_p10_mm": 503.9142370223999,
+   "ffs_z_p90_mm": 515.8472061157227,
+   "sgbm_z_median_mm": 510.32275596949717,
+   "sgbm_z_p10_mm": 504.2474850650983,
+   "sgbm_z_p90_mm": 520.0697117451765,
+   "sgbm_valid_share": 0.999,
+   "ffs_minus_sgbm_mm": 1.3700064053807637,
+   "height_raw_mm": 14.825041668095674,
+   "height_mm": 14.825041668095674,
+   "height_floor": false
+  },
+  {
+   "run": "20261112_130235",
+   "seg_id": 2,
+   "label": "remote control",
+   "ffs_z_median_mm": 513.4156346321106,
+   "ffs_z_p10_mm": 491.28308296203613,
+   "ffs_z_p90_mm": 543.4228181838989,
+   "sgbm_z_median_mm": 518.6545560669583,
+   "sgbm_z_p10_mm": 494.43722270974627,
+   "sgbm_z_p90_mm": 550.0881655255619,
+   "sgbm_valid_share": 1.0,
+   "ffs_minus_sgbm_mm": -5.238921434847725,
+   "height_raw_mm": 7.949933303833312,
+   "height_mm": 12.5,
+   "height_floor": true
+  },
+  {
+   "run": "20261112_130259",
+   "seg_id": 1,
+   "label": "brush",
+   "ffs_z_median_mm": 511.69276237487793,
+   "ffs_z_p10_mm": 504.2474865913391,
+   "ffs_z_p90_mm": 516.8964266777039,
+   "sgbm_z_median_mm": 510.32275596949717,
+   "sgbm_z_p10_mm": 504.2474850650983,
+   "sgbm_z_p90_mm": 518.6545560669583,
+   "sgbm_valid_share": 0.994,
+   "ffs_minus_sgbm_mm": 1.3700064053807637,
+   "height_raw_mm": 14.273549039814593,
+   "height_mm": 14.273549039814593,
+   "height_floor": false
+  },
+  {
+   "run": "20261112_130259",
+   "seg_id": 2,
+   "label": "remote control",
+   "ffs_z_median_mm": 514.1080021858215,
+   "ffs_z_p10_mm": 491.88530445098877,
+   "ffs_z_p90_mm": 544.1985726356506,
+   "sgbm_z_median_mm": 518.6545560669583,
+   "sgbm_z_p10_mm": 492.52079936591,
+   "sgbm_z_p90_mm": 550.883090620252,
+   "sgbm_valid_share": 0.999,
+   "ffs_minus_sgbm_mm": -4.546553881136788,
+   "height_raw_mm": 7.093975173849854,
+   "height_mm": 12.5,
+   "height_floor": true
+  },
+  {
+   "run": "20261112_130324",
+   "seg_id": 1,
+   "label": "brush",
+   "ffs_z_median_mm": 512.036383152008,
+   "ffs_z_p10_mm": 504.5812129974365,
+   "ffs_z_p90_mm": 516.5812134742738,
+   "sgbm_z_median_mm": 508.2814649456191,
+   "sgbm_z_p10_mm": 502.2544120015999,
+   "sgbm_z_p90_mm": 517.94986237665,
+   "sgbm_valid_share": 0.984,
+   "ffs_minus_sgbm_mm": 3.754918206388936,
+   "height_raw_mm": 14.34519709045845,
+   "height_mm": 14.34519709045845,
+   "height_floor": false
+  },
+  {
+   "run": "20261112_130324",
+   "seg_id": 2,
+   "label": "remote control",
+   "ffs_z_median_mm": 514.4549608230591,
+   "ffs_z_p10_mm": 491.88530445098877,
+   "ffs_z_p90_mm": 544.1985726356506,
+   "sgbm_z_median_mm": 517.94986237665,
+   "sgbm_z_p10_mm": 495.72314526555834,
+   "sgbm_z_p90_mm": 552.47985320176,
+   "sgbm_valid_share": 0.999,
+   "ffs_minus_sgbm_mm": -3.494901553590921,
+   "height_raw_mm": 6.830665161132565,
+   "height_mm": 12.5,
+   "height_floor": true
+  },
+  {
+   "run": "20261112_130348",
+   "seg_id": 1,
+   "label": "brush",
+   "ffs_z_median_mm": 512.036383152008,
+   "ffs_z_p10_mm": 504.2474865913391,
+   "ffs_z_p90_mm": 516.1964893341064,
+   "sgbm_z_median_mm": 510.32275596949717,
+   "sgbm_z_p10_mm": 503.58137213898857,
+   "sgbm_z_p90_mm": 518.6545560669583,
+   "sgbm_valid_share": 0.966,
+   "ffs_minus_sgbm_mm": 1.7136271825108906,
+   "height_raw_mm": 14.543307530777149,
+   "height_mm": 14.543307530777149,
+   "height_floor": false
+  },
+  {
+   "run": "20261112_130348",
+   "seg_id": 2,
+   "label": "remote control",
+   "ffs_z_median_mm": 514.1080021858215,
+   "ffs_z_p10_mm": 490.9350872039795,
+   "ffs_z_p90_mm": 544.5873141288757,
+   "sgbm_z_median_mm": 517.94986237665,
+   "sgbm_z_p10_mm": 491.88528865705075,
+   "sgbm_z_p90_mm": 550.883090620252,
+   "sgbm_valid_share": 1.0,
+   "ffs_minus_sgbm_mm": -3.84186019082847,
+   "height_raw_mm": 6.832020536745642,
+   "height_mm": 12.5,
+   "height_floor": true
+  }
+ ],
+ "per_capture": {
+  "20261112_130235": {
+   "table_ring": {
+    "ffs_median_mm": 522.9233503341675,
+    "sgbm_median_mm": 517.94986237665
+   },
+   "brush": {
+    "chosen": {
+     "key": "seg1#0",
+     "source": "reach_aware",
+     "tcp_xyz": [
+      0.2764,
+      0.0135,
+      0.2515
+     ],
+     "width_mm": 10.8,
+     "branch": "normal",
+     "plan_ms": 275.2,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 46.6
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 7.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 7.4
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0108,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 46.6
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 7.4
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 7.4
+     }
+    }
+   },
+   "remote control": {
+    "chosen": {
+     "key": "seg2#5",
+     "source": "perception",
+     "tcp_xyz": [
+      0.2845,
+      0.1235,
+      0.2515
+     ],
+     "width_mm": 39.6,
+     "branch": "normal",
+     "plan_ms": 269.3,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 57.6
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 4.7
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 4.7
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0396,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 57.6
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 4.7
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 4.7
+     }
+    }
+   }
+  },
+  "20261112_130259": {
+   "table_ring": {
+    "ffs_median_mm": 522.5648880004883,
+    "sgbm_median_mm": 517.247081016573
+   },
+   "brush": {
+    "chosen": {
+     "key": "seg1#0",
+     "source": "reach_aware",
+     "tcp_xyz": [
+      0.2757,
+      0.0231,
+      0.2515
+     ],
+     "width_mm": 12.0,
+     "branch": "normal",
+     "plan_ms": 280.0,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 46.7
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.5
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.5
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.012,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 46.7
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 5.5
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 5.5
+     }
+    }
+   },
+   "remote control": {
+    "chosen": {
+     "key": "seg2#5",
+     "source": "perception",
+     "tcp_xyz": [
+      0.302,
+      0.1415,
+      0.2515
+     ],
+     "width_mm": 38.9,
+     "branch": "normal",
+     "plan_ms": 282.2,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 60.4
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 6.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 6.4
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0389,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 60.4
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 6.4
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 6.4
+     }
+    }
+   }
+  },
+  "20261112_130324": {
+   "table_ring": {
+    "ffs_median_mm": 520.0697183609009,
+    "sgbm_median_mm": 520.0697117451765
+   },
+   "brush": {
+    "chosen": {
+     "key": "seg1#0",
+     "source": "reach_aware",
+     "tcp_xyz": [
+      0.2757,
+      0.0232,
+      0.2515
+     ],
+     "width_mm": 12.2,
+     "branch": "normal",
+     "plan_ms": 260.7,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 47.6
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 6.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 6.4
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0122,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 47.6
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 6.4
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 6.4
+     }
+    }
+   },
+   "remote control": {
+    "chosen": {
+     "key": "seg2#5",
+     "source": "perception",
+     "tcp_xyz": [
+      0.301,
+      0.1417,
+      0.2515
+     ],
+     "width_mm": 39.2,
+     "branch": "normal",
+     "plan_ms": 278.2,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 59.0
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.8
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.8
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0392,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 59.0
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 5.8
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 5.8
+     }
+    }
+   }
+  },
+  "20261112_130348": {
+   "table_ring": {
+    "ffs_median_mm": 520.0697183609009,
+    "sgbm_median_mm": 517.94986237665
+   },
+   "brush": {
+    "chosen": {
+     "key": "seg1#0",
+     "source": "reach_aware",
+     "tcp_xyz": [
+      0.2761,
+      0.0234,
+      0.2515
+     ],
+     "width_mm": 12.7,
+     "branch": "normal",
+     "plan_ms": 249.4,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 46.5
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.4
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0127,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 46.5
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 5.4
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 5.4
+     }
+    }
+   },
+   "remote control": {
+    "chosen": {
+     "key": "seg2#3",
+     "source": "perception",
+     "tcp_xyz": [
+      0.2844,
+      0.1237,
+      0.2515
+     ],
+     "width_mm": 39.9,
+     "branch": "normal",
+     "plan_ms": 255.1,
+     "plan_status": "Planning to lift pose succeeded.",
+     "guard": {
+      "approach": {
+       "ok": true,
+       "min_clearance_mm": 58.9
+      },
+      "grasp": {
+       "ok": true,
+       "min_clearance_mm": 5.9
+      },
+      "lift": {
+       "ok": true,
+       "min_clearance_mm": 5.9
+      }
+     }
+    },
+    "reason": null,
+    "width_m": 0.0399,
+    "guards": {
+     "approach": {
+      "ok": true,
+      "min_clearance_mm": 58.9
+     },
+     "grasp": {
+      "ok": true,
+      "min_clearance_mm": 5.9
+     },
+     "lift": {
+      "ok": true,
+      "min_clearance_mm": 5.9
+     }
+    }
+   }
+  }
+ },
+ "selection_log": [
+  "  cuRobo grasp selection: 7 perception candidate(s) on seg(s) ['1']",
+  "  vram: perception models closed, before cuRobo: 1012 MiB card total",
+  "  cuRobo: BranchFirstReach(left, normal branch only) loaded in 14.3 s",
+  "  vram: cuRobo loaded: 2199 MiB card total",
+  "  cuRobo world for seg 1: table + 2 head boxes + 326 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 1: 8 reachable grasp(s) (straight, elongation 8.43)",
+  "  cuRobo reach seg 1: 8/15 feasible on the normal branch (767 ms)",
+  "    seg1#0 [reach_aware] TCP [0.2764, 0.0135, 0.2515] width 10.8 mm: MotionGen ok in 275.2 ms; guards: approach ok (46.6 mm), grasp ok (7.4 mm), lift ok (7.4 mm)",
+  "  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['2']",
+  "  cuRobo world for seg 2: table + 2 head boxes + 349 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.44)",
+  "  cuRobo reach seg 2: 21/23 feasible on the normal branch (1057 ms)",
+  "    seg2#4 [perception] TCP [0.2845, 0.1235, 0.2515] width 39.6 mm: MotionGen ok in 267.4 ms; guards: approach ok (57.6 mm), grasp REFUSED, lift not checked",
+  "    seg2#5 [perception] TCP [0.2845, 0.1235, 0.2515] width 39.6 mm: MotionGen ok in 269.3 ms; guards: approach ok (57.6 mm), grasp ok (4.7 mm), lift ok (4.7 mm)",
+  "  cuRobo grasp selection: 13 perception candidate(s) on seg(s) ['1']",
+  "  cuRobo world for seg 1: table + 2 head boxes + 356 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 1: 7 reachable grasp(s) (straight, elongation 8.39)",
+  "  cuRobo reach seg 1: 6/20 feasible on the normal branch (1323 ms)",
+  "    seg1#0 [reach_aware] TCP [0.2757, 0.0231, 0.2515] width 12.0 mm: MotionGen ok in 280.0 ms; guards: approach ok (46.7 mm), grasp ok (5.5 mm), lift ok (5.5 mm)",
+  "  cuRobo grasp selection: 11 perception candidate(s) on seg(s) ['2']",
+  "  cuRobo world for seg 2: table + 2 head boxes + 381 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.42)",
+  "  cuRobo reach seg 2: 21/21 feasible on the normal branch (1077 ms)",
+  "    seg2#5 [perception] TCP [0.302, 0.1415, 0.2515] width 38.9 mm: MotionGen ok in 282.2 ms; guards: approach ok (60.4 mm), grasp ok (6.4 mm), lift ok (6.4 mm)",
+  "  cuRobo grasp selection: 13 perception candidate(s) on seg(s) ['1']",
+  "  cuRobo world for seg 1: table + 2 head boxes + 335 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 1: 7 reachable grasp(s) (straight, elongation 8.69)",
+  "  cuRobo reach seg 1: 6/19 feasible on the normal branch (755 ms)",
+  "    seg1#0 [reach_aware] TCP [0.2757, 0.0232, 0.2515] width 12.2 mm: MotionGen ok in 260.7 ms; guards: approach ok (47.6 mm), grasp ok (6.4 mm), lift ok (6.4 mm)",
+  "  cuRobo grasp selection: 15 perception candidate(s) on seg(s) ['2']",
+  "  cuRobo world for seg 2: table + 2 head boxes + 357 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 2: 12 reachable grasp(s) (straight, elongation 3.43)",
+  "  cuRobo reach seg 2: 25/25 feasible on the normal branch (1155 ms)",
+  "    seg2#5 [perception] TCP [0.301, 0.1417, 0.2515] width 39.2 mm: MotionGen ok in 278.2 ms; guards: approach ok (59.0 mm), grasp ok (5.8 mm), lift ok (5.8 mm)",
+  "  cuRobo grasp selection: 7 perception candidate(s) on seg(s) ['1']",
+  "  cuRobo world for seg 1: table + 2 head boxes + 282 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 1: 7 reachable grasp(s) (straight, elongation 8.76)",
+  "  cuRobo reach seg 1: 7/14 feasible on the normal branch (1147 ms)",
+  "    seg1#0 [reach_aware] TCP [0.2761, 0.0234, 0.2515] width 12.7 mm: MotionGen ok in 249.4 ms; guards: approach ok (46.5 mm), grasp ok (5.4 mm), lift ok (5.4 mm)",
+  "  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['2']",
+  "  cuRobo world for seg 2: table + 2 head boxes + 305 FFS voxels (target cut out)",
+  "  reach-aware sampler seg 2: 12 reachable grasp(s) (straight, elongation 3.44)",
+  "  cuRobo reach seg 2: 25/25 feasible on the normal branch (1017 ms)",
+  "    seg2#3 [perception] TCP [0.2844, 0.1237, 0.2515] width 39.9 mm: MotionGen ok in 255.1 ms; guards: approach ok (58.9 mm), grasp ok (5.9 mm), lift ok (5.9 mm)"
+ ]
+}

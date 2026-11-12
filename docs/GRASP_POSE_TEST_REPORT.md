@@ -1100,3 +1100,121 @@ Rerun (`BENCH12_BF=1 BENCH12_NOFOLD=1`, same 4 captures, `rows_reach12_brushremo
 | remote / any source | none (too thin) | none (too thin), CGN default-box survivors 15 → 8, none reachable |
 | hybrid per frame (median) | 4547 ms | 3952 ms |
 | VRAM, cuRobo + GraspGen-X TRT (card total) | 6.5 GB | **4.5 GB** (no free solver) |
+
+### 12.13 Planned grasps as pictures, per-object depth, cuRobo in the live pick path (2026-11-12)
+
+**Does cuRobo kick in? Yes, now, by default.** Before this section it did not. The live path
+(`run_instruction` → `skills.RealBackend` → `autonomy.AutonomyLoop` → `SafeExecutor` → `MoveItExecutor`) chose
+grasps with the droop IK per pose (`safe_executor.py:116-128`, `GravityModel.compensate` + MoveIt `compute_ik`)
+and planned each leg with MoveIt (`autonomy.py` `MoveItExecutor.move_to_config/move`). cuRobo existed only in the
+bench scripts. The one exception, `pipeline/feasibility.py:207` `filter_with_curobo` (the old spike venv), is
+reachable only from its own CLI and tests. Commit `f761aa4` wires it in:
+
+* **Planner switch:** `scripts/run_instruction.py` builds `CuroboPickExecutor` around the usual `SafeExecutor` when
+  `resolve_planner()` says `curobo`. That is the default; `--planner moveit` or `OPENARM_PICK_PLANNER=moveit` brings back
+  the old path. The same composition is used by `build_dry_backend`.
+* **Hook:** `pipeline/autonomy.py` `_curobo_select()` lets `AutonomyLoop.run/approach/plan_only` hand grasp choice to the
+  executor's `select_candidate` when its class defines one.
+* **`pipeline/curobo_pick.py` `CuroboPickExecutor.select_candidate`:**
+  * candidates: the perception candidates plus the reach-aware sampler for long objects;
+  * reach: `BranchFirstReach(allow_folded=False)`, normal branch only, both jaw signs, droop-compensated, settled pose
+    collision-free against table + head + FFS voxels;
+  * plan: MotionGen `plan_grasp` home → pre-grasp (80 mm) → grasp → lift (80 mm);
+  * guards: every phase through the same `TrajectoryGuard` (measured joint stops, settled-path table clearance).
+    A refused phase refuses the candidate and the next one is tried.
+* **Hand-off:** `move()` sends a planned leg to `MoveItExecutor._run_planned`, which runs the validator again and only
+  then would execute. `dry_run` sends nothing.
+* **VRAM in sequence:** perception workers are closed before cuRobo loads (`auto_session._free_perception_gpu`, and
+  `CuroboPickExecutor.reach()`). The dry runs log 1.0 GB card total before cuRobo and 2.2 GB after.
+* **Perception** (`perceive.perception_from_run`): now uses the table-relative height rule (`object_height`, calipered
+  remote floor 12.5 mm) and the jaw-width guard. A one-object prompt keeps only that object's segments.
+* **Tests:** `tests/test_curobo_pick.py` (9), with cuRobo faked:
+  * the planner switch;
+  * a guard refusal moves on to the next candidate;
+  * a refused or infeasible set gives no plan, and no guard means no plan;
+  * a dry run sends nothing, and a refused leg cannot be sent;
+  * the real `TrajectoryGuard` refuses a cuRobo leg past the measured J1 stop;
+  * `plan_only` uses the cuRobo selection;
+  * the built-in "pick up" plan.
+
+**Dry runs (nothing sent to the arm), logs in `docs/dryrun12/`:**
+
+| run | instruction | chosen grasp | MotionGen | guards (min clearance) |
+|---|---|---|---|---|
+| `run_instruction --dry-run-plan --capture …130235` | pick up the brush | reach-aware, TCP (0.276, 0.014, 0.252), 10.8 mm handle | 275 ms | approach +46.6, grasp +7.4, lift +7.4 mm, all ok |
+| same | pick up the remote | perception, TCP (0.285, 0.124, 0.252), 39.6 mm | 277 ms → refused, then 262 ms | 1st: grasp **+3.6 mm (need 4) REFUSED**; 2nd: approach +58.2, grasp +5.4, lift +5.4 ok |
+| `auto_session --dry-run --capture …130348` (A4–A6) | pick up the brush | reach-aware, TCP (0.276, 0.023, 0.252), 12.7 mm | 256 ms | +45.4 / +5.6 / +5.7 mm ok |
+| same | pick up the remote | perception, TCP (0.284, 0.124, 0.252), 39.9 mm | 274 ms | +54.6 / +4.7 / +4.8 mm ok |
+| `run_instruction … --planner moveit` | pick up the remote | old path: droop IK per pose, top-down −6° variant (margin 0.173 rad); MoveIt would plan at execution | — | — (MoveIt guards run at execution) |
+
+**Pictures** (`scripts/render_grasp12.py`, which runs the same dry-run selection on each capture; `render_ik_view.py`
+was not reused because it needs ROS `/compute_ik`):
+* **Overlays:** SAM masks with label and depth label, and the executed grasp: red jaw line with its closing width,
+  magenta approach arrow (pre-grasp → grasp), white TCP cross.
+* **Arm renders:** the arm at the grasp as it will **settle** (commanded joints minus the predicted droop; the
+  droop-compensated command is dashed), the TCP path approach / grasp / lift, the target TCP, the table plane, FFS
+  voxels with the target cut out, and the object points. 89–206 KB each.
+
+**`20261112_130235`**
+
+![overlay 20261112_130235](img/grasp12/20261112_130235_overlay.png)
+
+![brush arm 20261112_130235](img/grasp12/20261112_130235_brush_arm.png)
+![remote arm 20261112_130235](img/grasp12/20261112_130235_remote_arm.png)
+
+**`20261112_130259`**
+
+![overlay 20261112_130259](img/grasp12/20261112_130259_overlay.png)
+
+![brush arm 20261112_130259](img/grasp12/20261112_130259_brush_arm.png)
+![remote arm 20261112_130259](img/grasp12/20261112_130259_remote_arm.png)
+
+**`20261112_130324`**
+
+![overlay 20261112_130324](img/grasp12/20261112_130324_overlay.png)
+
+![brush arm 20261112_130324](img/grasp12/20261112_130324_brush_arm.png)
+![remote arm 20261112_130324](img/grasp12/20261112_130324_remote_arm.png)
+
+**`20261112_130348`**
+
+![overlay 20261112_130348](img/grasp12/20261112_130348_overlay.png)
+
+![brush arm 20261112_130348](img/grasp12/20261112_130348_brush_arm.png)
+![remote arm 20261112_130348](img/grasp12/20261112_130348_remote_arm.png)
+
+
+Selected grasps on all four captures, all planned and guard-passed:
+* **Brush:** reach-aware grasp on the handle, TCP (0.276, 0.014–0.023, 0.252), 10.8–12.7 mm, MotionGen 249–280 ms,
+  grasp-phase clearance 5.4–7.4 mm.
+* **Remote:** perception grasp at (0.284–0.302, 0.124–0.142, 0.252), 38.9–39.9 mm, MotionGen 255–282 ms, clearance 4.7–6.4 mm.
+
+**Depth per detected object** (`docs/grasp_pose_depth_brushremote.csv/.json`):
+* **Measure:** camera-frame Z over the mask eroded by 2 px.
+* **FFS:** the depth the pipeline uses.
+* **SGBM:** a stereo-only OpenCV depth from the same rectified pair, for comparison; it was valid on 100 % of the core pixels.
+* **Height:** `object_height` above the measured table.
+
+| capture | object | FFS Z median [p10–p90] mm | SGBM Z median [p10–p90] mm | FFS − SGBM mm | height above table, stereo mm | height used mm |
+|---|---|---|---|---|---|---|
+| `130235` | brush | 512 [504–516] | 510 [504–520] | +1.4 | 14.8 | 14.8 |
+| `130235` | remote control | 513 [491–543] | 519 [494–550] | -5.2 | 8.0 | 12.5 (calipered floor) |
+| `130259` | brush | 512 [504–517] | 510 [504–519] | +1.4 | 14.3 | 14.3 |
+| `130259` | remote control | 514 [492–544] | 519 [493–551] | -4.5 | 7.1 | 12.5 (calipered floor) |
+| `130324` | brush | 512 [505–517] | 508 [502–518] | +3.8 | 14.3 | 14.3 |
+| `130324` | remote control | 514 [492–544] | 518 [496–552] | -3.5 | 6.8 | 12.5 (calipered floor) |
+| `130348` | brush | 512 [504–516] | 510 [504–519] | +1.7 | 14.5 | 14.5 |
+| `130348` | remote control | 514 [491–545] | 518 [492–551] | -3.8 | 6.8 | 12.5 (calipered floor) |
+
+* **The table** around the objects: FFS 520–523 mm, SGBM 517–520 mm. The two agree to 0–5 mm.
+* **Brush:** FFS and SGBM agree to 1.4–3.8 mm. Its 13–15 mm height needs no floor.
+* **Remote: known low bias.** FFS puts its top 6.8–8.0 mm above the table, but it is calipered at 12.5–16.7 mm
+  (tapered). The stereo under-reads it by about **5–10 mm**; §12.6 found 7–9 mm from FoundationPose's mesh fit. SGBM does
+  not fix it: SGBM reads the remote 3.5–5.2 mm *deeper* still. The bias is a property of stereo on the dark,
+  low-texture remote, not of FFS alone. The height rule therefore uses the calipered 12.5 mm floor (resolved objects
+  only), and the grasp height comes from the table plane plus the guard floor, never from the remote's stereo top.
+  The p10–p90 spread (491–545 mm) is the remote's own length along the view ray (125 mm footprint), not noise.
+
+**Not verified / not done:** nothing was executed; the hand-off to `MoveItExecutor._run_planned` (ROS) is code-reviewed
+and covered only by the dry-run and fake-executor tests, not run on hardware. The right arm is not wired (the pipeline
+runs the left).
