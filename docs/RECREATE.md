@@ -5,7 +5,7 @@ follow it without guessing.
 
 ## 0. Hardware
 
-- Bimanual OpenArm v1 (v10 in ROS naming). Two USB-CAN adapters (`1d50:606f`) on the PC.
+- Bimanual OpenArm v1 (v10 in ROS naming). innomaker USB2CAN-X2 (one USB device, two CAN channels, gs_usb `1d50:606f`) on the PC.
   **can0 = robot LEFT arm, can1 = robot RIGHT arm** (verified by nudging one arm).
 - Arducam AR0234 stereo head between the shoulders, 56.17 deg below horizontal.
 - Jetson Orin Nano Super (`aniket@192.168.50.168`, ssh alias `jetson`): camera server only.
@@ -156,3 +156,30 @@ checks; an elongated one biased y by 15-20 mm.
 | plan succeeds, arm punches an object | planning scene has no obstacles (`collision_objects=[]`) |
 | grasp misses low | gravity droop, ~65 mm |
 | gripper closes on nothing | wrong action type (`GripperCommand` vs `ParallelGripperCommand`), or goal tolerance too loose |
+
+## 11. Additions 2026-11-04 (calibration, table, guarded execution, NL runner)
+
+Full procedure with expected results: `docs/TEST_PROTOCOL.md`. Why: `docs/TABLE_AND_CALIBRATION.md`.
+
+```bash
+bash scripts/hw_check.sh                                   # read-only inventory -> outputs/hw_check/latest.txt
+python3 scripts/joint_audit.py passive --iface can0 --arm left --ros   # bring-up running; listen-only
+zsh scripts/teardown.sh
+python3 scripts/joint_audit.py limp --arm left --publish   # bring-up STOPPED; motors never enabled
+# edit config/static_scene.yaml (tape-measure the table), then
+python3 scripts/publish_static_scene.py --report           # offline geometry + unfold check
+zsh scripts/openarm_pick.zsh                               # now also keeps static_table in the scene
+python3 scripts/preflight.py --for-plan                    # requires static_table
+python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --simulate
+python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --execute --arm left
+```
+
+New modules: `pipeline/dm_can.py` (passive Damiao decoding), `pipeline/joint_calib.py`
+(limp audit analysis), `pipeline/kinematic_calib.py` (fiducial LS), `pipeline/table_guard.py`
+(static scene, target + droop-aware trajectory checks), `pipeline/safe_executor.py`,
+`pipeline/perceive.py` (real Perceiver). `pipeline/model/openarm_v10_bimanual.urdf` is the rendered bimanual model (the right arm
+needs it); `scripts/gen_kinematics_chain.py` now rewrites it together with the test fixture
+and the chain JSON -- run it after any openarm_description change, including joint-zero
+corrections.
+
+Tests: `python3 -m pytest tests -q` (229 at the time of writing; no ROS, no hardware).

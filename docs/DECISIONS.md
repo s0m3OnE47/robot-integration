@@ -215,3 +215,138 @@ guarantees, where an HTN/BT with explicit resource locks is the honest tool; or
 the symbolic domain becomes stable enough that PDDLStream's guarantees are
 worth its maintenance. The skill registry and validator survive all three
 switches unchanged -- they are the contract, not the planner.
+
+---
+
+## D9. Joint-zero calibration method (2026-11-04)
+
+**Chosen:** two stages. (1) A **limp-arm audit**: gravity equilibrium for J1/J2,
+two-stop midpoints for J3/J5/J6/J7, the straight-elbow stop for J4, plus mapping
+and sign checks, motors never enabled (`pipeline/joint_calib.py`,
+`scripts/joint_audit.py`). (2) Optionally, a **camera-fiducial least-squares fit**
+of J1-J5 using *measured* encoder angles (`pipeline/kinematic_calib.py`,
+`scripts/fiducial_calib.py`).
+
+**Why:** the current J1 error (~50 deg, patched as a URDF origin yaw of +/-0.878)
+is what single-stop-plus-nominal-travel produces when this robot's back-stop is
+not where the CAD puts it (~31 deg behind vertical, not 80). Gravity and two-stop
+midpoints don't share that assumption. The fiducial stage uses measured joint
+angles, so the 65 mm droop is not in its residual.
+
+**Alternatives:** vendor zero tool alone (cause of the problem); eyeballing RViz
+(misses the 2-3 deg on J3/J5 that is 20-35 mm at the TCP); per-joint printed jigs
+(fabrication); touch-probing the table (corrupted by droop and the soft wrist
+gains); laser tracker (unavailable). Details and numbers in
+`docs/TABLE_AND_CALIBRATION.md`.
+
+**Measured (synthetic, tests/):**
+* stage 1 recovers offsets to 0.05 deg (stops) and 0.1 deg (gravity with
+  +/-0.6 deg friction)
+* stage 2, 30 poses, 3 mm / 1 deg tag noise: J1-J4 <= 0.55 deg, J5 <= 0.8 deg
+* J6 is weakly observable (2-5 deg), so J6/J7 come from stage 1
+* the URDF's own hanging equilibrium is 0.869 rad, not 0.878: today's snapshot
+  is 1.2 deg (left) and 2.0 deg (right) from it
+
+**Would change if:** stage 1 shows large friction spread on J1/J2 (> 2 deg). In
+that case, use stage 2 for those joints too.
+
+## D10. Table collisions: static world + droop-aware trajectory guard (2026-11-04)
+
+**Chosen:**
+* a measured, 150 mm-thick, never-expiring `static_table` published through
+  `/apply_planning_scene` (`config/static_scene.yaml`,
+  `scripts/publish_static_scene.py`, started by `openarm_pick.zsh`, required
+  by preflight)
+* `table_guard.check_target` on every TCP target
+* `TrajectoryGuard`, which checks every planned trajectory as the arm will
+  *settle* (q - tau_g/kp, densified to 0.01 rad)
+* `SafeExecutor`, which droop-compensates targets and refuses to plan without
+  the static scene
+
+**Why:** five independent causes (`docs/TABLE_AND_CALIBRATION.md`, section 1):
+* a 2 s TTL table
+* a 12 mm slab vs ~26 mm of hand travel between OMPL collision checks
+* the near edge invisible to the head camera, with the hands hanging 14 cm
+  below the table top
+* targets below the table accepted
+* uncompensated droop
+
+A better planner fixes none of these.
+
+**Alternatives:**
+* MoveIt `padding` on the robot links: inflates everything, including the
+  fingers that must approach the table, and still ignores droop.
+* An octomap from depth: dynamic, and still blind to the near edge.
+* A torque feed-forward in `v10_simple_hardware.cpp` (removes droop at the
+  source; preferred long-term, see D5) is a C++ change in a repo this session
+  could not reach.
+* A lower `longest_valid_segment_fraction`: helps cause 2 only, and costs
+  planning time everywhere.
+
+**Measured:** with the droop model and 40 mm transit clearance, an elbow-first
+unfold from hanging clears the table only if the near edge is >= 0.36 m in front
+of the shoulder plane (`publish_static_scene.py --report`).
+
+## D11. Perception -> task layer (2026-11-04)
+
+**Chosen:** `pipeline/perceive.py`. GDINO -> SAM2 -> CREStereo run in the
+Grounded-SAM-2 venv (subprocess, unchanged), and a numpy-only adapter builds
+`autonomy.Perception`:
+* grasp candidates from the analytic sampler (D1), ranked with a workspace whose
+  zmin comes from the table
+* per-segment body-frame centroid, yaw (PCA of the mask's points) and extent
+* a **label direction**: the vector from the package centroid to a "shipping
+  label" detection inside its mask
+
+`RealBackend.scan` puts these into the world state, so `orient(label_up)` has a
+measured label pose instead of none.
+
+**Why:** the skills and the autonomy loop took a `perceive` callable that nothing
+implemented for hardware, and `orient` required a `label_yaw_rad` that nothing
+produced.
+
+**Alternatives:** a dedicated label/barcode detector (better, a training job);
+OCR on the label text (slow, needs a readable label); package yaw only (enough to
+align with the belt, not to fix which way the label faces). The adapter carries
+both yaw and label direction.
+
+**Limits:** label direction needs the label on the *top* face. A label on a side
+face needs a regrasp, which the skill set does not have (`orient` refuses with
+`goal_needs_regrasp`).
+
+## D12. Where things run, revisited (2026-11-04)
+
+The proposed split (Jetson: cameras, ROS 2, CAN, safety, motion; RTX 3080:
+perception, planning, LLM) is still the right *end state* for a conveyor cell. The
+MVP keeps motion on the PC because that is where the USB2CAN-X2 is plugged in and
+where ROS 2 (Lyrical), the calibrated description and the GPU already are. The
+Jetson has no ROS install and one CAN port (bimanual needs two).
+
+Jetson -> PC already uses compressed (H.264) rectified SBS frames over UDP, with
+matrices over TCP: the "compress (optional)" box in the plan is done, and stays
+because 2x 2.3 MP raw at 30 fps does not fit the link.
+
+Migration trigger: cable length to the conveyor, or a safety requirement for an
+independent motion controller. Cost: ROS 2 on the Jetson, a second CAN channel
+(the X2 moves with it), `openarm_ros2` built there, and a full T2-T3 re-check of
+joint zeros on the new host.
+
+The LLM runs once per instruction (plus at most 3 re-plans). Latency matters
+little; correctness of the JSON matters a lot. Any OpenAI-compatible endpoint
+works (`OPENARM_LLM_*`). On the 3080, GDINO + SAM2 + CREStereo leave limited
+VRAM, so a small instruct model, CPU offload, or a hosted model all fit. The
+validator, not the model, decides whether a plan runs.
+
+**Amendment (same day): dynamic table.** On request, the static table became
+*permanent but dynamic*:
+* its top height follows perception: median of the last 5 plane fits, accepted
+  only within +/-3 cm of the configured height
+* far/side edges grow-only
+* the near edge is configured only
+* a bad or missing fit keeps the last table
+
+Rejected: fully perception-driven extents (the recorded run's plane "extent" is
+the camera frustum, not the table, and the near edge is never visible);
+re-anchoring the band on the last fit (lets the table ratchet onto a box lid,
+which the same run contains at 0.267 m). Tests: `tests/test_table_guard.py`
+(dynamic section).

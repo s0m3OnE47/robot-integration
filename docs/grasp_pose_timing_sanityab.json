@@ -1,0 +1,342 @@
+{
+ "captures": [
+  "20261105_020554",
+  "20261110_055219"
+ ],
+ "fresh": [
+  "20261105_020554",
+  "20261110_055219"
+ ],
+ "grasps": {
+  "rows": [
+   {
+    "method": "analytic",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 0,
+    "grasp_ms": 44.41108800529037,
+    "n_objects": 2,
+    "per_object_ms_mean": 22.17764649685705
+   },
+   {
+    "method": "analytic",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 1,
+    "grasp_ms": 34.922474005725235,
+    "n_objects": 2,
+    "per_object_ms_mean": 17.439310999179725
+   },
+   {
+    "method": "analytic",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 2,
+    "grasp_ms": 34.947711988934316,
+    "n_objects": 2,
+    "per_object_ms_mean": 17.45157450204715
+   },
+   {
+    "method": "analytic",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 34.22516700811684,
+    "n_objects": 2,
+    "per_object_ms_mean": 17.08976100781001
+   },
+   {
+    "method": "analytic",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 148.5839759989176,
+    "n_objects": 9,
+    "per_object_ms_mean": 16.485922444391893
+   },
+   {
+    "method": "analytic",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 33.166602996061556,
+    "n_objects": 2,
+    "per_object_ms_mean": 16.56266750069335
+   },
+   {
+    "method": "analytic",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 151.3203790091211,
+    "n_objects": 9,
+    "per_object_ms_mean": 16.789953554204356
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 0,
+    "grasp_ms": 506.99469799292274,
+    "n_objects": 2,
+    "per_object_ms_mean": 253.13492950226646
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 1,
+    "grasp_ms": 475.7065790035995,
+    "n_objects": 2,
+    "per_object_ms_mean": 237.51873249420896
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 2,
+    "grasp_ms": 444.79652799782343,
+    "n_objects": 2,
+    "per_object_ms_mean": 222.11271300329827
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 437.4746289977338,
+    "n_objects": 2,
+    "per_object_ms_mean": 218.4542240065639
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 2010.6455539935268,
+    "n_objects": 9,
+    "per_object_ms_mean": 223.05847822281066
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 458.62578200467397,
+    "n_objects": 2,
+    "per_object_ms_mean": 228.941069006396
+   },
+   {
+    "method": "graspgenx_pytorch",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 1992.7148400020087,
+    "n_objects": 9,
+    "per_object_ms_mean": 221.111490777629
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 0,
+    "grasp_ms": 391.11788300215267,
+    "n_objects": 2,
+    "per_object_ms_mean": 195.25619900377933
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 1,
+    "grasp_ms": 380.7024330017157,
+    "n_objects": 2,
+    "per_object_ms_mean": 190.04920000588754
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 2,
+    "grasp_ms": 364.03118100133725,
+    "n_objects": 2,
+    "per_object_ms_mean": 181.7290030012373
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 359.02002299553715,
+    "n_objects": 2,
+    "per_object_ms_mean": 179.22222249035258
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 1552.224571001716,
+    "n_objects": 9,
+    "per_object_ms_mean": 172.18346621989946
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 380.8417649997864,
+    "n_objects": 2,
+    "per_object_ms_mean": 190.07368099846644
+   },
+   {
+    "method": "graspgenx_trt",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 1586.6336520120967,
+    "n_objects": 9,
+    "per_object_ms_mean": 175.97386688673092
+   },
+   {
+    "method": "hybrid",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 0,
+    "grasp_ms": 3537.868453990086,
+    "n_objects": 2,
+    "per_object_ms_mean": 1768.7510535033653
+   },
+   {
+    "method": "hybrid",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 1,
+    "grasp_ms": 3394.556793005904,
+    "n_objects": 2,
+    "per_object_ms_mean": 1697.1200549960486
+   },
+   {
+    "method": "hybrid",
+    "run": "20261105_020554",
+    "phase": "warmup",
+    "rep": 2,
+    "grasp_ms": 3493.1274889968336,
+    "n_objects": 2,
+    "per_object_ms_mean": 1746.3503740000306
+   },
+   {
+    "method": "hybrid",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 3308.410659999936,
+    "n_objects": 2,
+    "per_object_ms_mean": 1654.0384620093391
+   },
+   {
+    "method": "hybrid",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 0,
+    "grasp_ms": 1878.3164730120916,
+    "n_objects": 9,
+    "per_object_ms_mean": 208.38366711137093
+   },
+   {
+    "method": "hybrid",
+    "run": "20261105_020554",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 3380.3609370079357,
+    "n_objects": 2,
+    "per_object_ms_mean": 1689.9935274996096
+   },
+   {
+    "method": "hybrid",
+    "run": "20261110_055219",
+    "phase": "timed",
+    "rep": 1,
+    "grasp_ms": 1828.3800359931774,
+    "n_objects": 9,
+    "per_object_ms_mean": 202.81525211531618
+   }
+  ],
+  "extra": {
+   "graspgenx_pytorch": {
+    "startup_s": 7.307143926620483,
+    "runtime": "pytorch",
+    "peak_mib": 585.75732421875
+   },
+   "graspgenx_trt": {
+    "startup_s": 8.754700422286987,
+    "runtime": "trt",
+    "peak_mib": 585.759765625
+   },
+   "hybrid": {
+    "runtime": "analytic + graspgenx[trt] fallback",
+    "table_top_z": 0.224,
+    "peak_mib": 585.759765625
+   }
+  },
+  "hybrid_choice": {
+   "20261105_020554": {
+    "1": "analytic",
+    "2": "graspgenx_trt"
+   },
+   "20261110_055219": {
+    "1": "graspgenx_trt",
+    "2": "graspgenx_trt",
+    "3": "graspgenx_trt",
+    "4": "graspgenx_trt",
+    "5": "graspgenx_trt",
+    "6": "graspgenx_trt",
+    "7": "graspgenx_trt",
+    "8": "graspgenx_trt",
+    "9": "graspgenx_trt"
+   }
+  }
+ },
+ "stats": {
+  "grasps:analytic": {
+   "grasp_ms": {
+    "n": 4,
+    "mean": 91.82403125305427,
+    "median": 91.40457150351722,
+    "std": 67.1312887206735,
+    "min": 33.166602996061556,
+    "max": 151.3203790091211
+   }
+  },
+  "grasps:graspgenx_pytorch": {
+   "grasp_ms": {
+    "n": 4,
+    "mean": 1224.8652012494858,
+    "median": 1225.6703110033413,
+    "std": 897.0601227280323,
+    "min": 437.4746289977338,
+    "max": 2010.6455539935268
+   }
+  },
+  "grasps:graspgenx_trt": {
+   "grasp_ms": {
+    "n": 4,
+    "mean": 969.680002752284,
+    "median": 966.5331680007512,
+    "std": 692.7303613114063,
+    "min": 359.02002299553715,
+    "max": 1586.6336520120967
+   }
+  },
+  "grasps:hybrid": {
+   "grasp_ms": {
+    "n": 4,
+    "mean": 2598.867026503285,
+    "median": 2593.3635665060137,
+    "std": 861.5931372895346,
+    "min": 1828.3800359931774,
+    "max": 3380.3609370079357
+   }
+  }
+ }
+}

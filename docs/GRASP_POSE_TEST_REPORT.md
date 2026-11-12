@@ -39,6 +39,10 @@ no bring-up, no CAN. Grasp quality is measured offline, without moving anything.
     the existing guards to filter them.
   * On the 97 objects in live captures **no method** passes the guards in useful numbers: the
     live head pose is not the calibrated one, and the objects are out of reach (§4.3).
+* **2026-11-10, table raised — see §10.** At the new height (0.2518 m, `config/static_scene.yaml`
+  updated) the guard chain keeps grasps again (52 of 55 analytic, 1973 of 2145 GraspGen-X TRT), and
+  live frames cost 147 ms (analytic) / 1775 ms (GraspGen-X TRT). Reach is the remaining blocker:
+  objects sit at x 0.31–0.67 m against an envelope of x ≤ 0.34 m.
 * **FoundationPose works in model-based mode** with a mesh: the remote as a 114 × 34 × 11 mm box.
   * Registration takes 1.49 s on PyTorch and 0.67 s on TensorRT FP16; tracking takes 22.7 ms
     and 15.4 ms per frame.
@@ -324,6 +328,8 @@ between the jaws beyond the width estimate.
 
 ### 4.3 Live captures (97 objects: cups, scissors, cup and box on 2026-11-09/10)
 
+**Superseded for the current table: see §10** (rerun after the 2026-11-10 raise).
+
 * **Guards:** every method has under 3 % of poses kept by the guard chain, and **0–11 reachable
   out of 1,000+** checked.
 * **Two reasons, neither the grasp source's fault:**
@@ -470,6 +476,105 @@ GPU test that GraspGen-X remote grasps are orthonormal, ≤ 104 mm wide and on t
   meshes).
 * **Contact-GraspNet end-to-end chain:** not timed as one process. Its runner is a per-call
   subprocess with TF start-up; stage sums are given.
+
+## 10. Table raised: rerun, 2026-11-10 (operator moved the table up)
+
+Four fresh live captures at the new height (`20261110_074819`, `_074903`, `_074933`, `_075006`, SAM 3.1
+TRT + FFS TRT, one prompt pass). Rerun by Bunty after the 5-hour usage limit stopped Tara's run before
+the benchmark. Sections 3, 4, 5 and 8 describe the earlier geometry and stay as measured; this section
+supersedes their live-capture numbers.
+
+Not rerun here: **§5 pose and `posecheck`.** The new captures contain only the red flower (9 instances);
+the remote, tape and box are not in that view, so there is no object with a mesh to register.
+
+### 10.1 What the new height measures (`docs/grasp_pose_table_tableup.json`)
+
+| | value |
+|---|---|
+| table top, 4 captures | 251.1, 252.5, 248.7, 253.1 mm (median **251.8 mm**, spread 4.4 mm) |
+| camera-to-plane distance | 526–531 mm (was 649–656 mm in the 11-09/11-10 live captures) |
+| plane fit rms | 1.3–3.2 mm; inlier share 0.22–0.47 |
+| object tops (flowers) | 276–291 mm, centroids z 252–284 mm — they sit **on** the measured plane |
+| distance from the body base | 327–678 mm, x 314–669 mm |
+
+* **`config/static_scene.yaml` `table.top_z` changed 0.2240 → 0.2518** (operator approved the camera
+  value; the guard would otherwise allow grasps 28 mm below the real surface).
+  A tape check (`top_z = 0.697 − shoulder centre to table top`) still stands as the better source.
+* **The previous live captures were geometrically wrong, not badly grasped.** `20261110_055219` fitted
+  its plane at 112 mm with rms 0.7 mm and put the flowers at z 125–146 mm — about 140 mm below where
+  the same objects read now. Every live number in §4.3 inherits that offset.
+
+### 10.2 The guards now keep grasps (sum over 4 captures, 9 objects each)
+
+| method | grasps | kept by guard chain, default box | kept, wide box | reachable with droop (top 10/object) |
+|---|---|---|---|---|
+| analytic | 55 | 6 | 52 | **9 / 55** |
+| Contact-GraspNet | 1235 | 2 | 798 | 2 / 231 |
+| GraspGen-X PyTorch | 2146 | 164 | 1964 | 9 / 360 |
+| GraspGen-X TensorRT | 2145 | 162 | 1973 | **10 / 360** |
+| hybrid (analytic → GraspGen-X fallback) | 1922 | 158 | 1764 | 10 / 334 |
+
+Before the raise, on the 3 captures of `20261110_0521` (old CSV, `capture=fresh`): **0 kept** for every
+method (analytic 0/57, CGN 0/713, GraspGen-X 0/1619). The cause was the workspace floor: with the plane
+reading 112 mm, every candidate sat below `workspace_zmin`, so `raise_thin_grasps` rejected all of them.
+That is now fixed by the geometry being right, and it is not evidence about any grasp source.
+
+### 10.3 Reach is now the only blocker left
+
+* Objects sit at x 0.31–0.67 m; the reach envelope is **x ≤ 0.34 m** (`pipeline/autonomy.py`). **2 of the
+  9 flower positions** are inside it, so 16 % (analytic) and 3–4 % (GraspGen-X) of sampled grasps reach IK.
+* The flowers are a poor quality object anyway: 78–86 mm minor axis against the **84 mm** jaw maximum.
+* Next step that would actually move these numbers: put 3–4 objects inside x ≤ 0.34 m and rerun. Until
+  then no method's reach share says anything about the method.
+
+### 10.4 Timing (N = 8 frames = 4 captures × 2 reps, 3 warm-up frames excluded, median ms)
+
+| method | grasps alone | end to end (SAM 3.1 TRT → FFS TRT → grasps) |
+|---|---|---|
+| analytic sampler | **147** | **373** |
+| Contact-GraspNet | 1856 | not measured as one chain |
+| GraspGen-X PyTorch | 2104 | 2372 |
+| GraspGen-X TensorRT | 1775 | 1960 |
+| hybrid (analytic → GraspGen-X) | 10053 | — |
+
+**These are not a slowdown.** The §3 headline (74 ms analytic, 851 ms GraspGen-X TRT) was a median over
+21 captures, 18 of them recorded board scenes, which are much cheaper. Re-measured on the same two
+captures in the same session (`docs/grasp_pose_*_sanityab.*`): analytic 33.7 vs 36.0 ms on `020554` and
+150.0 vs 144.8 ms on `055219`; GraspGen-X TRT 369.9 vs 351.4 ms and 1569.4 vs 1486.2 ms. So the machine
+is unchanged, the difference is capture mix: **live captures cost about 150 ms (analytic) and 1.6–1.8 s
+(GraspGen-X TRT) per frame**, and always did. GPU stage times vary ±15 % between sessions.
+
+**The hybrid method as written is unusable:** 10.0 s per frame (max 14.6 s). Its reach test calls the
+full droop-compensated IK on up to 10 candidates per object, and that costs **1.5 s per call** (measured,
+16 calls on `074819`: median 1.48 s, max 1.85 s, 15 of 16 with no solution). It needs either the top 2
+candidates only or a geometric reach test before IK.
+
+### 10.5 Recommendation for the raised table
+
+* **Keep the analytic sampler as the live default** at this geometry: 147 ms against 1775 ms for
+  GraspGen-X TRT, with equal or better reachability (16 % vs 3 %).
+* **Do not adopt the hybrid fallback** until its reach test is cheap.
+* **Fix the object placement before judging any grasp source**, then rerun §10.2.
+
+### 10.6 Files and commands
+
+```bash
+# rerun over the new captures (BENCH_CAPS/BENCH_TAG/BENCH_TABLE_TOP are the rerun overrides in the script)
+BENCH_CAPS="20261110_074819,20261110_074903,20261110_074933,20261110_075006" \
+BENCH_TAG=_tableup BENCH_TABLE_TOP=0.2518 \
+  python3 scripts/bench_grasp_pose.py --step prep     # then cgn, grasps, e2e, analyse
+```
+
+* New data: `docs/grasp_pose_{quality,timing}_tableup.*`, `docs/grasp_pose_table_tableup.json` (no
+  `posecheck_tableup`: §5 was not rerun).
+* Timing A/B: `docs/grasp_pose_{quality,timing}_sanityab.*`.
+* Tables take about 60 s each; `analyse` dominates at about 30 min because of the IK reach pass.
+* Tests after the config change: 358 pass + 3 skipped in the ROS-free suite, 16 pass in the perception
+  venv. `test_table_guard` and `test_auto_session` were updated with it: the repo scene is no longer compared to a hard-coded 0.2123 m,
+  and the recorded-run tests set the copied scene to that capture's own 0.2128 m.
+* **Flaky, not a regression:** `test_perception_from_recorded_run` fails about 1 run in 6 (5 of 6 pass
+  standalone) because GraspGen-X's diffusion sampler sometimes returns a top grasp of 78.7 mm width where
+  the test expects 30–60 mm for the 34 mm remote. Independent of the table height.
 
 ## 11. Paint brush, code review, cuRobo: rerun, 2026-11-12
 
