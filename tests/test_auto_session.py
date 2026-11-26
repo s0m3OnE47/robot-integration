@@ -57,14 +57,15 @@ def test_phase_a_dry_run(tmp_path, monkeypatch):
     # straight-down grasp on this table, so relax the workspace floor for this test only
     import pipeline.table_guard as tg
     monkeypatch.setattr(tg, "workspace_zmin", lambda scene: 0.20)
+    before = scene.read_bytes()
     rc = a.main(["--dry-run", "--instruction", "go to the home position"])
     assert rc == 0
-    from pipeline.table_guard import StaticScene
-    s = StaticScene.load(scene)
-    assert abs(s.table_top_z - 0.2128) < 0.002
-    assert (s.table.center[0] - s.table.size[0] / 2) <= 0.231   # a capture may only bring the edge closer
+    # A3 measures the table for this run only (2026-11-26): the config is never written
+    assert scene.read_bytes() == before
+    rt = json.loads(next((tmp_path / "out").glob("*/table_run.json")).read_text())
+    assert rt["ok"] and abs(rt["top_z"] - 0.2128) <= 0.015      # within the init's own limit of the config
     summ = next((tmp_path / "out").glob("*/summary.md")).read_text()
-    assert "near edge" in summ and "best grasp:" in summ and "dry run" in summ
+    assert "config untouched" in summ and "best grasp:" in summ and "dry run" in summ
     fb = json.loads(next((tmp_path / "out").glob("*/fallback_plans.json")).read_text())
     # the recorded run contains the remote but no tape: no built-in put-on plan can be made
     assert a.HOME in fb and a.DEFAULT_PICK not in fb

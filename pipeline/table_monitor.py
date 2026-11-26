@@ -285,6 +285,27 @@ def scene_for_run(scene: Any, run_table: RunTable) -> Any:
     return dc_replace(scene, table=table, measured=True)
 
 
+def load_run_table(path: Path) -> "RunTable":
+    """A ``RunTable`` written by ``init_run(record=...)`` (the per-run table a session hands on)."""
+    raw = json.loads(Path(path).read_text())
+    return RunTable(**{k: v for k, v in raw.items() if k in RunTable.__dataclass_fields__ and k != "fits"})
+
+
+class RunScene:
+    """``LiveScene`` stand-in serving the config scene with this run's measured table top.
+
+    Nothing is written: the table height lives in the run-table file and in memory only."""
+
+    def __init__(self, run_table: "RunTable", config: Optional[Path] = None) -> None:
+        from .table_guard import DEFAULT_SCENE, StaticScene
+
+        self.run_table = run_table
+        self._scene = scene_for_run(StaticScene.load(config or DEFAULT_SCENE), run_table)
+
+    def get(self) -> Any:
+        return self._scene
+
+
 class TableWatch:
     """Re-measures the table from captures the run takes anyway, before each descent."""
 

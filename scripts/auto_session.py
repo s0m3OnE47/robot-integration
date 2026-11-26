@@ -203,6 +203,29 @@ def detect_llm(s: Session) -> dict:
     return env
 
 
+TABLE_INIT_CAPTURES = 3   # table_monitor.init_run needs >= 3 captures (frame-to-frame spread)
+
+
+def session_table(s: "Session", run_dirs: list, out: Path):
+    """Per-run table (``table_monitor.init_run``) for this session: written to ``out/table_run.json``,
+    never to the config. None (and a STOP note) when the init refuses."""
+    from pipeline.table_monitor import init_run
+
+    from pipeline.table_guard import StaticScene
+
+    cfg_before = SCENE_YAML.read_bytes()
+    rt = init_run(run_dirs, config_top=StaticScene.load(SCENE_YAML).table_top_z, log=s.log,
+                  record=out / "table_run.json")
+    assert SCENE_YAML.read_bytes() == cfg_before, "table init must not write the config"
+    if not rt.ok:
+        s.note(f"STOP: table init refused: {rt.reason}")
+        s.write_summary("stopped: table init")
+        return None
+    s.note(f"table (this run only, config untouched): top {rt.top_z:.4f} m, spread {rt.spread_mm:.1f} mm, "
+           f"{rt.delta_mm:+.1f} mm from the config, tilt {rt.tilt_deg:.2f} deg")
+    return rt
+
+
 def set_yaml_value(text: str, key: str, value: str, comment: str | None = None) -> str:
     """Replace `  key: <value>  # comment`; keep the comment unless a new one is given."""
     pat = re.compile(rf"^(\s+{key}:\s*)([^#\n]*?)(\s*#.*)?$", re.M)
@@ -441,53 +464,33 @@ def main(argv=None) -> int:
         return 3
     s.note(f"capture: {run_dir}")
 
-    # ---- A3 table from the camera
-    s.log("\n[A3] table from the camera")
-    from pipeline.table_guard import StaticScene, estimate_table_from_run
-
-    cfg = StaticScene.load(SCENE_YAML)
-    est = estimate_table_from_run(run_dir, cfg.table_top_z)
-    (out / "table_estimate.json").write_text(json.dumps(est, indent=1))
-    if est.get("fit") is None:
-        s.note(f"STOP: no table plane within 3 cm of the configured {cfg.table_top_z:.3f} m. "
-               "Was the table moved? Re-measure top_z in config/static_scene.yaml.")
-        s.write_summary("stopped: table not found")
+    # ---- A3 table from the camera: per run, in memory and in this session's files ONLY.
+    # The config is never written. A plane fit within +/-3 cm of the config (the old A3) takes a box lid
+    # 15 mm below the config for the table when the desk has been lowered (2026-11-26: box top 0.225 m
+    # read as the table while the table was at 0.114 m) and wrote it into config/static_scene.yaml.
+    s.log("\n[A3] table from the camera (per-run init, config untouched)")
+    extra = []
+    for k in range(TABLE_INIT_CAPTURES - 1):
+        try:
+            extra.append(capture(args.prompt, jetson=args.jetson))
+        except Exception as exc:  # noqa: BLE001
+            s.note(f"STOP: table init capture {k + 2} failed: {exc}")
+            s.write_summary("stopped: table init")
+            return 4
+    rt = session_table(s, [run_dir] + extra, out)
+    if rt is None:
         return 4
-    top = est["fit"]["top_z"]
-    text = SCENE_YAML.read_text()
-    text = set_yaml_value(text, "top_z", f"{top:.4f}", f"camera plane fit, auto_session {ts}")
-    edge = est.get("edge") or {}
-    cfg_near = cfg.table.center[0] - cfg.table.size[0] / 2
-    # One capture's edge estimate swings by 24 cm (0.181..0.421 m) with the table
-    # unmoved. A table modelled too short lets paths through the real one, so a
-    # capture may only bring the edge closer, and never overrides a tape measurement.
-    if cfg.measured:
-        s.note(f"table: top {top:.4f} m; x_near {cfg_near:.3f} m is measured, camera estimate "
-               f"{edge.get('x_near')} ignored")
-    elif edge.get("visible") and edge["x_near"] < cfg_near:
-        text = set_yaml_value(text, "x_near", f"{edge['x_near']:.3f}",
-                              f"camera: floor seen up to {edge['first_table_x']:.3f} m, minus 2 cm "
-                              f"(auto_session {ts}); tape-check when convenient")
-        s.note(f"table: top {top:.4f} m, near edge {edge['first_table_x']:.3f} m seen by the camera "
-               f"-> x_near {edge['x_near']:.3f} m (2 cm margin)")
-    elif edge.get("visible"):
-        s.note(f"table: top {top:.4f} m; camera near edge {edge['first_table_x']:.3f} m is farther than the "
-               f"configured x_near {cfg_near:.3f} m, keeping the closer value")
-    else:
-        s.note(f"table: top {top:.4f} m; near edge NOT provable ({edge.get('reason')}); "
-               f"keeping configured x_near {cfg.table.center[0] - cfg.table.size[0] / 2:.3f} m")
-    stamp = f"# auto_session {ts}: top_z and x_near from {Path(run_dir).name} (camera)\n"
-    SCENE_YAML.write_text(stamp + text if not text.startswith("# auto_session") else
-                          stamp + text.split("\n", 1)[1])
-    # restart the watcher so MoveIt, the watcher and the guards all use the new geometry
+    run_table_path = out / "table_run.json"
+    run_table_args = ["--run-table", str(run_table_path)]
+    # put this run's table into MoveIt (static objects, run top) and keep it there, fixed for the run
     subprocess.run(["pkill", "-f", "publish_static_scene.py"], check=False)
     time.sleep(0.5)
-    if s.run([py, "scripts/publish_static_scene.py"], timeout=60) != 0:
+    if s.run([py, "scripts/publish_static_scene.py", "--run-table", str(run_table_path)], timeout=60) != 0:
         s.note("STOP: could not put the table into the planning scene")
         s.write_summary("stopped: scene")
         return 4
-    subprocess.Popen([py, "scripts/publish_static_scene.py", "--watch", "--dynamic"], cwd=str(ROOT),
-                     stdout=(out / "scene_watcher.log").open("w"), stderr=subprocess.STDOUT)
+    subprocess.Popen([py, "scripts/publish_static_scene.py", "--watch", "--run-table", str(run_table_path)],
+                     cwd=str(ROOT), stdout=(out / "scene_watcher.log").open("w"), stderr=subprocess.STDOUT)
     s.note("unfold from hanging, past the near edge: back route (back_two_via)"
            + (", side-swing allowed if it does not clear" if args.allow_side_swing
               else "; if it does not clear the run stops, the side-swing needs --allow-side-swing")
@@ -500,7 +503,9 @@ def main(argv=None) -> int:
     from pipeline.perceive import StereoPerceiver, perception_from_run
     from pipeline.table_guard import workspace_zmin
 
-    scene = StaticScene.load(SCENE_YAML)
+    from pipeline.table_monitor import RunScene
+
+    scene = RunScene(rt, SCENE_YAML).get()
     box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
     perc = perception_from_run(run_dir, load_T_body_cam(None), box=box,
                                table_top_z=scene.table_top_z, scene=scene)
@@ -585,6 +590,7 @@ def main(argv=None) -> int:
                 return 6
             use_fallback[ins] = True
             rc = s.run([py, "scripts/run_instruction.py", ins, "--prompt", args.prompt, "--world", str(world_path),
+                        *run_table_args,
                         "--proposals", str(fb)], env=env, timeout=120)
             if rc != 0:
                 s.note(f"STOP: the built-in plan for {ins!r} did not validate")
@@ -592,7 +598,8 @@ def main(argv=None) -> int:
                 return 6
             s.note(f"plan for {ins!r}: built-in plan validated")
             continue
-        rc = s.run([py, "scripts/run_instruction.py", ins, "--prompt", args.prompt, "--world", str(world_path)],
+        rc = s.run([py, "scripts/run_instruction.py", ins, "--prompt", args.prompt, "--world", str(world_path),
+                    *run_table_args],
                    env=env, timeout=240)
         if args.llm == "local":
             free_gpu_from_ollama(s)
@@ -630,7 +637,7 @@ def main(argv=None) -> int:
         s.write_summary("stopped before motion")
         return 0
     for ins in instructions:
-        cmd = [py, "scripts/run_instruction.py", ins, "--execute", "--arm", "left",
+        cmd = [py, "scripts/run_instruction.py", ins, "--execute", "--arm", "left", *run_table_args,
                "--speed", str(args.speed), "--yes-to-all", "--jetson", args.jetson, "--prompt", args.prompt,
                "--world", str(world_path)]
         if use_fallback.get(ins):

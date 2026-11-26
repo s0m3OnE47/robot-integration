@@ -94,12 +94,23 @@ def main(argv=None) -> int:
     g.add_argument("--remove", action="store_true")
     g.add_argument("--report", action="store_true")
     g.add_argument("--fit-run", type=Path, default=None, help="offline: fit the table in one run dir")
-    ap.add_argument("--dynamic", action="store_true", help="with --watch: follow perception runs")
+    ap.add_argument("--dynamic", action="store_true", help="with --watch: follow perception runs (NOT with "
+                    "--run-table; the +/-3 cm fit can take a box lid for the table)")
+    ap.add_argument("--run-table", type=Path, default=None,
+                    help="publish this run's measured table (table_monitor.init_run record) instead of the "
+                         "config's top; the config is not written")
     ap.add_argument("--runs", type=Path, default=RUNS)
     ap.add_argument("--period", type=float, default=2.0)
     args = ap.parse_args(argv)
 
     scene = StaticScene.load(args.scene)
+    if args.run_table is not None:
+        if args.dynamic:
+            ap.error("--run-table and --dynamic exclude each other: the run's table is fixed for the run")
+        from pipeline.table_monitor import load_run_table, scene_for_run
+
+        scene = scene_for_run(scene, load_run_table(args.run_table))
+        print(f"run table from {args.run_table}: top {scene.table_top_z:.4f} m (config not written)")
     print(f"static scene from {args.scene}:")
     for b in scene.boxes:
         print(f"  {b.id}: centre {tuple(round(v, 3) for v in b.center)} size {tuple(round(v, 3) for v in b.size)}")
