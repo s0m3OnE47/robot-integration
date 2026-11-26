@@ -257,41 +257,44 @@ class RejectionTest(unittest.TestCase):
 
 
 class ReplanTest(unittest.TestCase):
-    def test_failed_grasp_produces_a_different_plan(self):
+    def test_failed_grasp_gets_one_rescan_retry_then_a_different_plan(self):
         bad = [{"skill": "scan", "args": {}},
                {"skill": "grasp", "args": {"object": "red_box"}},
                {"skill": "place", "args": {"target": "left_pad"}}]
-        # Same object again -- rejected even with a fresh scan -- then a different
-        # object, which is the only legitimate plan-level recovery here.
+        # The same grasp behind a fresh scan is the one re-perceived retry the
+        # registry allows (grasp.rescan_retries = 1). It fails again; red_box is
+        # then exhausted and only a different object is accepted.
         retry = [{"skill": "scan", "args": {}},
                  {"skill": "grasp", "args": {"object": "red_box"}},
                  {"skill": "place", "args": {"target": "right_pad"}}]
+        again = [{"skill": "scan", "args": {}},
+                 {"skill": "grasp", "args": {"object": "red_box"}},
+                 {"skill": "place", "args": {"target": "left_pad"}}]
         third = [{"skill": "scan", "args": {}},
                  {"skill": "grasp", "args": {"object": "blue_box"}},
                  {"skill": "place", "args": {"target": "left_pad"}}]
-        pl = planner_for({"tidy": [bad, retry, third]})
+        pl = planner_for({"tidy": [bad, retry, again, third]})
         backend = S.FakeBackend(
-            script={"grasp": [(False, "grasp_not_verified", "no shortfall")]},
+            script={"grasp": [(False, "grasp_not_verified", "no shortfall")] * 2},
             scan_objects=WORLD["objects"],
         )
         report = P.PlanRunner(pl, backend, world(), log=lambda *_a: None).run("tidy")
 
         self.assertTrue(report, report.reason)
-        self.assertEqual(len(report.plans), 2)
-        self.assertNotEqual(report.plans[0].key(), report.plans[1].key())
-        self.assertNotIn("red_box",
-                         [c.args.get("object") for c in report.plans[1].calls])
+        self.assertEqual(len(report.plans), 3)
+        self.assertEqual(report.plans[1].calls[0].skill, "scan")
+        self.assertEqual(report.plans[1].calls[1].args["object"], "red_box")
         self.assertEqual(
-            [c.args["object"] for c in report.plans[1].calls if "object" in c.args],
+            [c.args["object"] for c in report.plans[2].calls if "object" in c.args],
             ["blue_box"])
-        self.assertEqual(report.status, "succeeded")
+        executed = [r["call"]["skill"] for r in report.records]
+        self.assertEqual(executed.count("grasp"), 3)
 
-    def test_repeating_the_failed_call_is_rejected(self):
+    def test_repeating_the_failed_call_without_a_scan_is_rejected(self):
         failing = [{"skill": "scan", "args": {}},
                    {"skill": "grasp", "args": {"object": "red_box"}},
                    {"skill": "place", "args": {"target": "left_pad"}}]
-        repeat = [{"skill": "scan", "args": {}},
-                  {"skill": "grasp", "args": {"object": "red_box"}},
+        repeat = [{"skill": "grasp", "args": {"object": "red_box"}},
                   {"skill": "place", "args": {"target": "left_pad"}}]
         pl = planner_for({"tidy": [failing, repeat]}, max_replans=1)
         backend = S.FakeBackend(
@@ -303,6 +306,17 @@ class ReplanTest(unittest.TestCase):
         # The repeat never reached the backend: exactly one grasp was executed.
         executed = [r["call"]["skill"] for r in report.records]
         self.assertEqual(executed.count("grasp"), 1)
+
+    def test_failure_code_without_rescan_retry_stays_blocked(self):
+        failing = [{"skill": "scan", "args": {}},
+                   {"skill": "grasp", "args": {"object": "red_box"}},
+                   {"skill": "place", "args": {"target": "left_pad"}}]
+        pl = planner_for({"tidy": [failing]}, max_replans=1)
+        backend = S.FakeBackend(script={"grasp": [(False, "hand_not_empty", "x")]},
+                                scan_objects=WORLD["objects"])
+        report = P.PlanRunner(pl, backend, world(), log=lambda *_a: None).run("tidy")
+        self.assertEqual(report.status, "aborted")
+        self.assertEqual([r["call"]["skill"] for r in report.records].count("grasp"), 1)
 
     def test_object_attempt_cap_forces_a_different_object(self):
         a = [{"skill": "scan", "args": {}},

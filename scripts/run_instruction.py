@@ -85,9 +85,12 @@ def validate_regions(world: S.WorldState, scene: StaticScene) -> list:
 
 
 def make_proposer(args) -> P.Proposer:
+    """Task templates first (e.g. "put the remote in the box"), then recorded proposals or the LLM."""
     if args.proposals:
-        return P.ScriptedProposer(json.loads(Path(args.proposals).read_text()))
-    return P.LLMProposer()
+        fallback: P.Proposer = P.ScriptedProposer(json.loads(Path(args.proposals).read_text()))
+    else:
+        fallback = P.LLMProposer()
+    return P.TemplateProposer(fallback)
 
 
 def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
@@ -276,7 +279,7 @@ def main(argv=None) -> int:
             log(f"  - {p_}")
         return 2
 
-    if args.dry_run_plan and not args.proposals:
+    if args.dry_run_plan and not args.proposals and not P.match_place_in(args.instruction):
         # no LLM needed for the dry run: the built-in plans auto_session falls back to
         sys.path.insert(0, str(ROOT / "scripts"))
         from auto_session import fallback_plans
@@ -317,7 +320,11 @@ def main(argv=None) -> int:
     if args.simulate:
         backend: S.SkillBackend = S.FakeBackend(scan_objects={
             "package_1": {"label": "package", "xyz": [0.30, 0.12, 0.237], "width_m": 0.05,
-                          "label_yaw_rad": 1.1, "label_up_possible": True}})
+                          "label_yaw_rad": 1.1, "label_up_possible": True},
+            # simulated remote + open box for the place_in task (example scene, not measured)
+            "remote_control_2": {"label": "remote control", "xyz": [0.32, 0.18, 0.225], "width_m": 0.045},
+            "box_3": {"label": "box", "xyz": [0.26, 0.26, 0.24], "top_z": 0.29, "graspable": False,
+                      "container": True}})
         if args.stop_at:
             backend = S.StopAtPregrasp(backend, log=log)
         try:

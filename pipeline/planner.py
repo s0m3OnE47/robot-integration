@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -52,6 +53,7 @@ MAX_PLAN_STEPS = 12
 MAX_REPLANS = 3
 MAX_PROPOSALS_PER_TURN = 2
 MAX_OBJECT_ATTEMPTS = 2
+MAX_CONTINUATIONS = 1      # a plan may end in scan() and ask to be finished once
 
 
 class PlanningError(RuntimeError):
@@ -87,6 +89,10 @@ class Plan:
     reason: str = ""
     attempt: int = 0
     replan_of: Optional[str] = None
+    # True when the plan ends with scan() because the objects it needs can
+    # only be bound to ids after perception; the planner is then asked once,
+    # on the fresh world, for the rest.
+    continues: bool = False
 
     def __len__(self) -> int:
         return len(self.calls)
@@ -100,6 +106,7 @@ class Plan:
             "reason": self.reason,
             "attempt": self.attempt,
             "replan_of": self.replan_of,
+            "continues": self.continues,
             "steps": len(self.calls),
             "plan": [c.to_dict() for c in self.calls],
         }
@@ -119,11 +126,12 @@ class Plan:
 # --- validation -------------------------------------------------------------
 
 
-def _raw_calls(raw: Any) -> Tuple[List[Mapping[str, Any]], str]:
-    """Accept ``{"plan": [...], "reason": str}`` or a bare list."""
+def _raw_calls(raw: Any) -> Tuple[List[Mapping[str, Any]], str, bool]:
+    """Accept ``{"plan": [...], "reason": str, "continue": bool}`` or a bare list."""
     reason = ""
+    cont = False
     if isinstance(raw, Mapping):
-        unknown = set(raw) - {"plan", "reason", "notes"}
+        unknown = set(raw) - {"plan", "reason", "notes", "continue"}
         if unknown:
             raise PlanRejected([f"response has unknown top-level keys {sorted(unknown)}"],
                                raw)
@@ -131,6 +139,9 @@ def _raw_calls(raw: Any) -> Tuple[List[Mapping[str, Any]], str]:
             raise PlanRejected(["response has no 'plan' key"], raw)
         plan = raw["plan"]
         reason = str(raw.get("reason") or "")
+        cont = raw.get("continue", False)
+        if not isinstance(cont, bool):
+            raise PlanRejected(["'continue' must be true/false"], raw)
     elif isinstance(raw, list):
         plan = raw
     else:
@@ -138,7 +149,7 @@ def _raw_calls(raw: Any) -> Tuple[List[Mapping[str, Any]], str]:
                            raw)
     if not isinstance(plan, list):
         raise PlanRejected([f"'plan' must be a list, got {type(plan).__name__}"], raw)
-    return plan, reason
+    return plan, reason, cont
 
 
 def build_plan(
@@ -153,6 +164,8 @@ def build_plan(
     object_attempts: Optional[Mapping[str, int]] = None,
     attempt: int = 0,
     replan_of: Optional[str] = None,
+    rescan_ok_calls: Optional[Mapping[str, int]] = None,
+    allow_continue: bool = True,
 ) -> Plan:
     """Turn a proposal into a :class:`Plan`, or raise :class:`PlanRejected`.
 
@@ -160,11 +173,11 @@ def build_plan(
     fresh, ``grasp`` fills the hand, ``place`` empties it. A plan that only
     works if two things are held at once is rejected here, before execution.
     """
-    entries, reason = _raw_calls(raw)
+    entries, reason, cont = _raw_calls(raw)
     v: List[str] = []
 
     if not entries:
-        raise PlanRejected(["plan is empty"], raw)
+        raise PlanRejected([f"plan is empty: {reason}" if reason else "plan is empty"], raw)
     if len(entries) > int(max_steps):
         raise PlanRejected(
             [f"plan has {len(entries)} steps; the limit is {int(max_steps)}. "
@@ -176,6 +189,8 @@ def build_plan(
     calls: List[S.SkillCall] = []
     blocked = set(blocked_calls)
     attempts = dict(object_attempts or {})
+    rescan_ok = dict(rescan_ok_calls or {})
+    used_rescan = False
 
     for i, entry in enumerate(entries):
         if not isinstance(entry, Mapping):
@@ -206,6 +221,19 @@ def build_plan(
             continue
 
         if call.key() in blocked:
+            decl = S.SKILLS[call.skill]
+            if (call.key() in rescan_ok and ctx.scanned
+                    and rescan_ok[call.key()] <= decl.rescan_retries):
+                # The one re-perceived retry this skill declares: allowed only
+                # behind a scan() in this plan, and the per-object cap still holds.
+                used_rescan = True
+                pre = S.check_call(call, ctx, ttl_s)
+                if pre:
+                    v.extend(f"step {i + 1}: {msg}" for msg in pre)
+                    continue
+                S.apply_effect(call, S.SkillResult(True, call.skill), ctx, ttl_s)
+                calls.append(call)
+                continue
             v.append(
                 f"step {i + 1}: {call.render()} is the call that just failed. "
                 "Re-planning must change it: use another object, another target, "
@@ -225,15 +253,17 @@ def build_plan(
                 v.append("abort() must be the last call in a plan")
             break
 
+    if cont and (not allow_continue or not calls or calls[-1].skill != "scan"):
+        v.append("'continue' is only allowed once, on a plan that ends with scan()")
     if v:
         raise PlanRejected(v, raw)
     if not calls:
         raise PlanRejected(["plan contains no executable call"], raw)
 
     plan = Plan(tuple(calls), instruction=instruction, reason=reason,
-                attempt=attempt, replan_of=replan_of)
+                attempt=attempt, replan_of=replan_of, continues=bool(cont))
     for prev in previous_plans:
-        if prev.key() == plan.key():
+        if prev.key() == plan.key() and not used_rescan:
             raise PlanRejected(
                 [f"plan is identical to attempt {prev.attempt}, which was already "
                  "run; re-planning must change something"], raw)
@@ -253,10 +283,13 @@ class PlanningRequest:
     history: Tuple[Mapping[str, Any], ...] = ()
     max_steps: int = MAX_PLAN_STEPS
     attempt: int = 0
+    continuation: bool = False
 
     def to_prompt(self) -> str:
         payload = {
             "instruction": self.instruction,
+            "phase": ("continuation: the scan() that ended the previous plan has run; "
+                      "plan the rest on this world, without 'continue'") if self.continuation else "plan",
             "world_state": self.world,
             "max_steps": self.max_steps,
             "previous_attempts": list(self.history),
@@ -313,6 +346,10 @@ Hard rules:
 6. Maximum {max_steps} steps. Prefer the shortest plan that achieves the goal.
 7. If the instruction cannot be done with these skills, return an empty plan
    and say why in "reason".
+8. If the objects you need are not in the world state at all, return
+   {{"plan": [{{"skill": "scan", "args": {{}}}}], "continue": true}} and you will be
+   asked again on the scanned world.
+9. Putting an object INTO a box: grasp, verify_hold, place_in, verify_placed, home.
 
 Skill registry:
 {contract}
@@ -466,6 +503,179 @@ def _parse_json_content(content: str) -> Any:
     raise ProposalError("LLM returned no JSON object")
 
 
+# --- deterministic task templates ------------------------------------------
+#
+# A task the cell must do reliably is not left to the model's taste. A template
+# recognises the instruction, binds the words to perceived object ids, and
+# emits the fixed skill order; its plans go through the same build_plan()
+# validator as the model's. Anything it does not recognise goes to the fallback
+# proposer (the LLM) unchanged.
+
+CONTAINER_WORDS = frozenset({"box", "bin", "container", "tray", "basket", "crate", "carton",
+                             "tub", "bowl"})
+_STOP_WORDS = frozenset({"the", "a", "an", "of", "my", "that", "this", "it"})
+_CLAUSE_WORDS = frozenset({"and", "then", "after", "before", "but", "not", "dont", "don",
+                           "without", "except", "or", "unless", "if", "while"})
+_PUT = r"(?:put|place|drop|move|set|keep|insert|stow|pack)"
+_IN = r"(?:inside\s+of|inside|into|in)"
+_PHRASE = r"[a-z][a-z0-9 \-]*?"
+PLACE_IN_RE = re.compile(
+    rf"^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:"
+    rf"(?:pick\s+up|pick|grab|take|grasp)\s+(?:the\s+|a\s+)?(?P<o1>{_PHRASE})"
+    rf"(?:\s*,\s*|\s+)(?:and\s+)?(?:then\s+)?{_PUT}\s+it"
+    rf"|{_PUT}\s+(?:the\s+|a\s+)?(?P<o2>{_PHRASE})"
+    rf")\s+{_IN}\s+(?:the\s+|a\s+)?(?P<c>{_PHRASE})\s*(?:,?\s*please)?\s*[.!]?\s*$",
+    re.I,
+)
+PLACE_IN_SEQUENCE = ("scan", "grasp", "verify_hold", "place_in", "verify_placed", "home")
+PICK_SKILLS = ("grasp", "verify_hold")
+
+
+def _words(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP_WORDS}
+
+
+def match_place_in(instruction: str) -> Optional[Tuple[str, str]]:
+    """(object phrase, container phrase) for a put-X-in-the-box instruction, else None.
+
+    Compound or negated instructions ("... then go home", "don't ...") do not
+    match: they are not this task, and the template must not half-do them.
+    """
+    m = PLACE_IN_RE.match(instruction or "")
+    if not m:
+        return None
+    obj = (m.group("o1") or m.group("o2") or "").strip()
+    cont = (m.group("c") or "").strip()
+    for phrase in (obj, cont):
+        toks = re.findall(r"[a-z0-9]+", phrase.lower())
+        if not toks or len(toks) > 4 or _CLAUSE_WORDS & set(toks):
+            return None
+    return obj, cont
+
+
+def _object_words(oid: str, raw: Mapping[str, Any]) -> set:
+    return _words(re.sub(r"_\d+$", "", oid).replace("_", " ")) | _words(str(raw.get("label") or ""))
+
+
+def _is_container(oid: str, raw: Mapping[str, Any]) -> bool:
+    if raw.get("container") is not None:
+        return bool(raw["container"])
+    return bool(_object_words(oid, raw) & CONTAINER_WORDS)
+
+
+def _bind(phrase: str, objects: Mapping[str, Mapping[str, Any]], *,
+          container: bool) -> Tuple[Optional[str], str]:
+    """Object id for a phrase among containers or non-containers: (id, "") or (None, why)."""
+    want = _words(phrase)
+    scored: List[Tuple[int, str]] = []
+    for oid, raw in objects.items():
+        if raw.get("visible") is False or _is_container(oid, raw) != container:
+            continue
+        if not container and raw.get("graspable") is False:
+            continue
+        score = len(want & _object_words(oid, raw))
+        if score:
+            scored.append((score, oid))
+    if not scored:
+        return None, f"no {'container' if container else 'graspable object'} matching {phrase!r} is in view"
+    scored.sort(reverse=True)
+    best = [oid for sc, oid in scored if sc == scored[0][0]]
+    if len(best) > 1:
+        return None, f"{phrase!r} is ambiguous: {sorted(best)}; not guessing"
+    return best[0], ""
+
+
+def place_in_plan(obj: str, container: str, *, scan_first: bool = True) -> List[Dict[str, Any]]:
+    calls = [
+        {"skill": "grasp", "args": {"object": obj}},
+        {"skill": "verify_hold", "args": {"object": obj}},
+        {"skill": "place_in", "args": {"container": container}},
+        {"skill": "verify_placed", "args": {"object": obj, "container": container}},
+        {"skill": "home", "args": {}},
+    ]
+    return ([{"skill": "scan", "args": {}}] if scan_first else []) + calls
+
+
+class TemplateProposer(Proposer):
+    """Fixed plans for the pick-and-place-into-a-box task; everything else -> fallback.
+
+    Plan: scan -> grasp(obj) -> verify_hold(obj) -> place_in(box) -> verify_placed -> home.
+    Ids are bound from the world state; if they are not there yet the plan is
+    [scan] + continue, and binding happens once on the scanned world.
+
+    Recovery (from the failure history, not from the model):
+      * grasp failed, or verify_hold said not_held, with the hand empty: re-perceive
+        and run the whole pick again, once (``grasp.rescan_retries``);
+      * any second pick failure, verify_placed failing, or an empty hand otherwise:
+        home, abort -- the object is not placed twice;
+      * place_in failing, or any failure while holding: abort only, reporting
+        that the object is still held. Never a second place_in, never a lower one.
+    """
+
+    def __init__(self, fallback: Optional[Proposer] = None) -> None:
+        self.fallback = fallback
+        self.seen: List[PlanningRequest] = []
+
+    def propose(self, request: PlanningRequest) -> Any:
+        self.seen.append(request)
+        parsed = match_place_in(request.instruction)
+        if parsed is None:
+            if self.fallback is None:
+                raise ProposalError(f"no template matches {request.instruction!r} and no fallback proposer")
+            return self.fallback.propose(request)
+        return self._place_in(request, *parsed)
+
+    @staticmethod
+    def _refuse(reason: str) -> Dict[str, Any]:
+        return {"plan": [], "reason": reason}
+
+    def _place_in(self, request: PlanningRequest, obj_phrase: str, cont_phrase: str) -> Dict[str, Any]:
+        if _words(obj_phrase) <= CONTAINER_WORDS:
+            return self._refuse(f"{obj_phrase!r} is a container, not something to put in {cont_phrase!r}")
+        if _words(obj_phrase) == _words(cont_phrase):
+            return self._refuse(f"cannot put {obj_phrase!r} inside itself")
+        world = request.world
+        objects: Mapping[str, Mapping[str, Any]] = world.get("objects") or {}
+        held = world.get("held")
+        failures = [h["failure"] for h in request.history if h.get("failure")]
+
+        if failures:
+            last = failures[-1]
+            skill, code = last.get("skill"), last.get("code")
+            pick_failures = sum(1 for f in failures if f.get("skill") in PICK_SKILLS)
+            decl = S.SKILLS.get(str(skill))
+            if (held is None and skill in PICK_SKILLS and pick_failures <= 1
+                    and decl is not None and code in decl.rescan_retry_codes):
+                oid, why = _bind(obj_phrase, objects, container=False)
+                cid, why_c = _bind(cont_phrase, objects, container=True)
+                if oid and cid:
+                    return {"plan": place_in_plan(oid, cid),
+                            "reason": f"{skill} failed ({code}): re-perceive and retry the pick once"}
+                return {"plan": [{"skill": "home", "args": {}}, {"skill": "abort", "args": {}}],
+                        "reason": f"{skill} failed ({code}) and the retry cannot bind: {why or why_c}"}
+            if held:
+                return {"plan": [{"skill": "abort", "args": {}}],
+                        "reason": f"{skill} failed ({code}) while holding {held!r}: stop, no "
+                                  "second place and no auto-release"}
+            if skill == "scan":
+                return {"plan": [{"skill": "abort", "args": {}}],
+                        "reason": f"scan failed ({code}); nothing moved"}
+            return {"plan": [{"skill": "home", "args": {}}, {"skill": "abort", "args": {}}],
+                    "reason": f"{skill} failed ({code}); retry budget for this task is spent"}
+
+        if held:
+            return self._refuse(f"the hand already holds {held!r}; this task starts empty-handed")
+        oid, why = _bind(obj_phrase, objects, container=False)
+        cid, why_c = _bind(cont_phrase, objects, container=True)
+        if oid and cid:
+            return {"plan": place_in_plan(oid, cid, scan_first=not request.continuation),
+                    "reason": f"template: {oid} into {cid}"}
+        if not request.continuation:
+            return {"plan": [{"skill": "scan", "args": {}}], "continue": True,
+                    "reason": f"bind after perception ({why or why_c})"}
+        return self._refuse(f"after scanning: {why or why_c}")
+
+
 # --- the planner ------------------------------------------------------------
 
 
@@ -494,6 +704,9 @@ class Planner:
         self.replans_used = 0
         self._blocked: List[str] = []
         self._attempts: Dict[str, int] = {}
+        self._rescan_ok: Dict[str, int] = {}
+        self._plan_failures: Dict[int, S.SkillFailure] = {}
+        self.continuations_used = 0
 
     # -- public ------------------------------------------------------------
 
@@ -502,6 +715,8 @@ class Planner:
         self.plans, self.failures = [], []
         self.replans_used = 0
         self._blocked, self._attempts = [], {}
+        self._rescan_ok, self._plan_failures = {}, {}
+        self.continuations_used = 0
         request = self._request(world, attempt=1)
         plan = self._propose_and_build(request, world, attempt=1, replan_of=None,
                                        initial=True)
@@ -526,6 +741,11 @@ class Planner:
             self._attempts[oid] = self._attempts.get(oid, 0) + 1
         if failed_call is not None:
             self._blocked.append(failed_call.key())
+            decl = S.SKILLS.get(failed_call.skill)
+            if decl is not None and decl.rescan_retries and failure.code in decl.rescan_retry_codes:
+                self._rescan_ok[failed_call.key()] = self._rescan_ok.get(failed_call.key(), 0) + 1
+        if self.plans:
+            self._plan_failures[self.plans[-1].attempt] = failure
 
         attempt = len(self.plans) + 1
         previous = "; ".join(
@@ -534,10 +754,13 @@ class Planner:
         feedback = (
             f"Attempt {attempt - 1} failed. {failure.skill} returned "
             f"code={failure.code!r}: {failure.detail}. "
-            f"The call {failed_call.render() if failed_call else failure.skill} is "
-            "now forbidden; do not re-issue it. Change the object, the target, "
-            "the order, or stop with abort(). "
-            f"Plans already tried: {previous}",
+            + (f"The call {failed_call.render()} may be re-issued once, only after a "
+               "new scan() in the same plan. "
+               if failed_call is not None and failed_call.key() in self._rescan_ok else
+               f"The call {failed_call.render() if failed_call else failure.skill} is "
+               "now forbidden; do not re-issue it. Change the object, the target, "
+               "the order, or stop with abort(). ")
+            + f"Plans already tried: {previous}",
         )
         request = self._request(world, attempt=attempt, feedback=feedback)
         plan = self._propose_and_build(request, world, attempt=attempt,
@@ -545,6 +768,23 @@ class Planner:
         self.plans.append(plan)
         self.log(f"planner: re-plan {self.replans_used}/{self.max_replans} "
                  f"after {failure.skill}:{failure.code}\n{plan.render()}")
+        return plan
+
+    def continue_plan(self, world: S.WorldState) -> Plan:
+        """Finish a plan that ended in scan() with ``continue``, on the scanned world.
+
+        Bounded by ``MAX_CONTINUATIONS``; the continuation itself may not ask to
+        continue again, so perceive -> bind -> act cannot become a scan loop.
+        """
+        if self.continuations_used >= MAX_CONTINUATIONS:
+            raise ReplanExhausted(f"continuation budget of {MAX_CONTINUATIONS} is spent")
+        self.continuations_used += 1
+        attempt = len(self.plans) + 1
+        request = self._request(world, attempt=attempt, continuation=True)
+        plan = self._propose_and_build(request, world, attempt=attempt, replan_of=None,
+                                       initial=True, allow_continue=False)
+        self.plans.append(plan)
+        self.log(f"planner: continuation on the scanned world\n{plan.render()}")
         return plan
 
     # -- internals ---------------------------------------------------------
@@ -556,15 +796,15 @@ class Planner:
                 "attempt": plan.attempt,
                 "plan": [c.to_dict() for c in plan.calls],
             }
-            if len(self.failures) >= plan.attempt:
-                f = self.failures[plan.attempt - 1]
+            f = self._plan_failures.get(plan.attempt)
+            if f is not None:
                 entry["failure"] = {"skill": f.skill, "code": f.code,
                                     "detail": f.detail, "evidence": f.evidence}
             out.append(entry)
         return tuple(out)
 
     def _request(self, world: S.WorldState, *, attempt: int,
-                 feedback: Sequence[str] = ()) -> PlanningRequest:
+                 feedback: Sequence[str] = (), continuation: bool = False) -> PlanningRequest:
         return PlanningRequest(
             instruction=self.instruction,
             world=world.to_dict(self.ttl_s),
@@ -572,11 +812,12 @@ class Planner:
             history=self._history(),
             max_steps=self.max_plan_steps,
             attempt=attempt,
+            continuation=continuation,
         )
 
     def _propose_and_build(self, request: PlanningRequest, world: S.WorldState, *,
                            attempt: int, replan_of: Optional[str],
-                           initial: bool) -> Plan:
+                           initial: bool, allow_continue: bool = True) -> Plan:
         feedback = list(request.feedback)
         last: Optional[Exception] = None
         for _ in range(max(1, self.proposals_per_turn)):
@@ -584,6 +825,7 @@ class Planner:
                 instruction=request.instruction, world=request.world,
                 feedback=tuple(feedback), history=request.history,
                 max_steps=request.max_steps, attempt=request.attempt,
+                continuation=request.continuation,
             )
             try:
                 raw = self.proposer.propose(req)
@@ -597,7 +839,8 @@ class Planner:
                     max_steps=self.max_plan_steps, ttl_s=self.ttl_s,
                     previous_plans=self.plans, blocked_calls=self._blocked,
                     object_attempts=self._attempts, attempt=attempt,
-                    replan_of=replan_of,
+                    replan_of=replan_of, rescan_ok_calls=self._rescan_ok,
+                    allow_continue=allow_continue and self.continuations_used < MAX_CONTINUATIONS,
                 )
             except PlanRejected as exc:
                 last = exc
@@ -661,7 +904,7 @@ class PlanRunner:
             report.reason = f"no proposal: {exc}"
             return report
 
-        budget = self.planner.max_plan_steps * (self.planner.max_replans + 1)
+        budget = self.planner.max_plan_steps * (self.planner.max_replans + 1 + MAX_CONTINUATIONS)
         executed = 0
 
         while True:
@@ -684,7 +927,11 @@ class PlanRunner:
                 })
                 if call.skill == "abort":
                     report.status = "aborted"
-                    report.reason = "abort() executed"
+                    report.reason = "abort() executed" + (f": {plan.reason}" if plan.reason else "")
+                    if self.world.held:
+                        report.reason += (f"; robot is still holding {self.world.held!r} "
+                                          "(no safe auto-release)")
+                    report.replans = self.planner.replans_used
                     return report
                 if result.ok:
                     S.apply_effect(call, result, ctx, self.ttl_s)
@@ -694,6 +941,8 @@ class PlanRunner:
                     self.log(f"  ok   {call.render()}")
                     continue
 
+                S.apply_failure(call, result, ctx)
+                S.apply_effect_world(call, result, self.world, self.ttl_s)
                 failure = S.SkillFailure(
                     call.skill, result.code, result.detail,
                     retryable=S.SKILLS[call.skill].retryable if call.skill in S.SKILLS else False,
@@ -706,6 +955,15 @@ class PlanRunner:
                 break
 
             if failure is None:
+                if plan.continues:
+                    try:
+                        plan = self.planner.continue_plan(self.world)
+                    except (PlanRejected, ReplanExhausted, ProposalError) as exc:
+                        # Only scan() has run: nothing moved, so nothing is sent now.
+                        report.status = "rejected"
+                        report.reason = f"no plan after perception: {exc}"
+                        return report
+                    continue
                 report.status = "succeeded"
                 report.reason = f"{len(plan)} step(s) completed"
                 return report

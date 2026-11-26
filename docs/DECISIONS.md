@@ -350,3 +350,37 @@ the camera frustum, not the table, and the near edge is never visible);
 re-anchoring the band on the last fit (lets the table ratchet onto a box lid,
 which the same run contains at 0.267 m). Tests: `tests/test_table_guard.py`
 (dynamic section).
+
+## D13. Fixed plan for "put the remote in the box" (place_in) (2026-11-26)
+
+**Decision.** Put-X-in-the-box instructions ("pick up the remote and put it in
+the box", "place the remote inside the box", "drop the remote into the box")
+no longer go to the LLM. `planner.TemplateProposer` recognises them
+(`PLACE_IN_RE`), binds the words to perceived ids, and emits
+`scan → grasp(obj) → verify_hold(obj) → place_in(box) → verify_placed(obj, box) → home`.
+If the ids are not yet in the world it emits `[scan]` with `continue: true` and
+binds once on the scanned world (`MAX_CONTINUATIONS = 1`). Its plans go through
+the same `build_plan` validator as the LLM's. Compound, negated or ambiguous
+instructions (two remotes) are not guessed at: they go to the LLM or are
+refused before anything moves.
+
+**Contract** (`pipeline/skills.py`, agreed with motion): `place_in(container)`
+has no clearance, height or drop argument, and it is not retryable at any level.
+`verify_hold(object)` and `verify_placed(object, container)` are non-motion
+reads. `place_in` requires a verified hold. On the real backend all three fail
+closed until their hooks exist (`place_in` body, `hold_check`,
+`placed_check`, `box_geometry`).
+
+**Change to D8.** D8 said a scan never makes a failed call new. A skill can now
+declare `rescan_retries` and `rescan_retry_codes`. The failed call may then come
+back that many times, only behind a `scan()` in the same plan. Only
+`grasp` (1) and `verify_hold` (1, on `not_held`) declare it, and the
+per-object cap (2) still holds, so the pick is retried once in total.
+`place_in` declares 0.
+
+**Recovery.** A pick failure with an empty hand leads to one rescan and re-pick.
+A second pick failure, or a `verify_placed` failure, sends the arm home and
+aborts. A failure while holding (a `place_in` failure, or `hold_uncertain`)
+aborts with "still holding", and the gripper is never auto-released.
+
+Tests: `tests/test_place_in_plan.py`.

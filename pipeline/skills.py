@@ -69,6 +69,9 @@ class ObjectState:
     label_yaw_rad: Optional[float] = None
     label_up_possible: Optional[bool] = None
     top_z: Optional[float] = None      # highest point seen by the camera (body frame, m)
+    # perception's verdict that this is an open container (a box you can put
+    # things in). None = not classified; False refuses place_in into it.
+    container: Optional[bool] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -81,6 +84,7 @@ class ObjectState:
             "graspable": self.graspable,
             "label_yaw_rad": self.label_yaw_rad,
             "label_up_possible": self.label_up_possible,
+            "container": self.container,
         }
 
     @classmethod
@@ -96,6 +100,7 @@ class ObjectState:
             label_yaw_rad=None if raw.get("label_yaw_rad") is None else float(raw["label_yaw_rad"]),
             label_up_possible=raw.get("label_up_possible"),
             top_z=None if raw.get("top_z") is None else float(raw["top_z"]),
+            container=None if raw.get("container") is None else bool(raw["container"]),
         )
 
 
@@ -128,6 +133,8 @@ class WorldState:
     regions: Dict[str, RegionState] = field(default_factory=dict)
     held: Optional[str] = None
     scan_age_s: float = float("inf")
+    hold_verified: bool = False                  # verify_hold() passed since the last grasp
+    placed: Optional[Tuple[str, str]] = None     # (object, container) of the last place_in
 
     def is_fresh(self, ttl_s: float = SCAN_TTL_S) -> bool:
         return float(self.scan_age_s) <= float(ttl_s)
@@ -139,6 +146,8 @@ class WorldState:
             regions=dict(self.regions),
             scanned=False,
             fresh=self.is_fresh(ttl_s),
+            hold_verified=self.hold_verified,
+            placed=self.placed,
         )
 
     def to_dict(self, ttl_s: float = SCAN_TTL_S) -> Dict[str, Any]:
@@ -147,6 +156,8 @@ class WorldState:
             "scan_age_s": None if math.isinf(self.scan_age_s) else round(float(self.scan_age_s), 3),
             "fresh": self.is_fresh(ttl_s),
             "held": self.held,
+            "hold_verified": self.hold_verified,
+            "placed": None if self.placed is None else list(self.placed),
             "objects": {k: v.to_dict() for k, v in self.objects.items()},
             "regions": {k: v.to_dict() for k, v in self.regions.items()},
         }
@@ -160,6 +171,8 @@ class WorldState:
             regions={k: RegionState.from_dict(k, v) for k, v in (raw.get("regions") or {}).items()},
             held=raw.get("held"),
             scan_age_s=float("inf") if age is None else float(age),
+            hold_verified=bool(raw.get("hold_verified", False)),
+            placed=None if not raw.get("placed") else (str(raw["placed"][0]), str(raw["placed"][1])),
         )
 
 
@@ -178,6 +191,8 @@ class PlanContext:
     regions: Dict[str, RegionState] = field(default_factory=dict)
     scanned: bool = False
     fresh: bool = False
+    hold_verified: bool = False
+    placed: Optional[Tuple[str, str]] = None
 
     def copy(self) -> "PlanContext":
         return replace(self, objects=dict(self.objects), regions=dict(self.regions))
@@ -226,6 +241,11 @@ class Skill:
     failure_modes: Tuple[str, ...]
     retryable: bool
     effect: str
+    # Plan-level retry after new evidence: a call of this skill that failed with
+    # one of ``rescan_retry_codes`` may be issued again ``rescan_retries`` times,
+    # and only behind a scan() earlier in the same plan. 0 = never.
+    rescan_retries: int = 0
+    rescan_retry_codes: Tuple[str, ...] = ()
 
     def arg(self, name: str) -> Optional[ArgSpec]:
         for spec in self.args:
@@ -275,7 +295,22 @@ SKILLS: Dict[str, Skill] = {
                        "grasp_not_verified", "lift_not_verified", "hand_not_empty"),
         retryable=False,   # the autonomy loop already retries poses; a plan-level
                            # repeat must come with a new observation instead
-        effect="hand holds the object (held=object)",
+        effect="hand holds the object (held=object); the hold is not yet verified",
+        rescan_retries=1,  # re-perceive and retry the pick once, never blind
+        rescan_retry_codes=("object_not_in_view", "no_reachable_grasp", "close_failed",
+                            "grasp_not_verified", "lift_not_verified"),
+    ),
+    "verify_hold": Skill(
+        name="verify_hold",
+        summary="Check, without moving, that the gripper really holds the object "
+                "(jaw width / effort). Required before place_in.",
+        args=(_a("object", "object", "Object id the hand should hold."),),
+        preconditions=("hand is holding this object",),
+        failure_modes=("not_held", "hold_uncertain"),
+        retryable=True,    # a pure read; re-reading cannot move anything
+        effect="hold is verified; not_held empties the hand in the world model",
+        rescan_retries=1,  # not_held: the hand is provably empty, re-perceive and re-pick once
+        rescan_retry_codes=("not_held",),
     ),
     "lift": Skill(
         name="lift",
@@ -309,6 +344,34 @@ SKILLS: Dict[str, Skill] = {
                        "unreachable", "release_failed"),
         retryable=True,
         effect="hand is empty; the held object rests on the support",
+    ),
+    "place_in": Skill(
+        name="place_in",
+        summary="Put the held object down INSIDE a perceived open container (e.g. the "
+                "remote into the box): approach above the opening, lower, release, "
+                "retreat up. Clearances are the backend's, not the plan's.",
+        # Deliberately no clearance / height / drop argument: a failed place must
+        # never come back as the same place with less clearance.
+        args=(_a("container", "object", "Object id of the container (box) to place into."),),
+        preconditions=("hand is holding an object", "the hold was verified by verify_hold",
+                       "world observation is fresh",
+                       "container is a different, visible object, not classified as non-container",
+                       "container rim/opening is measured (backend)"),
+        failure_modes=("nothing_held", "hold_not_verified", "unknown_object", "same_object",
+                       "not_a_container", "no_container_geometry", "opening_too_small",
+                       "unreachable", "release_failed", "not_implemented"),
+        retryable=False,   # never retried, neither in the backend nor after a rescan
+        effect="hand is empty; the held object rests inside the container",
+    ),
+    "verify_placed": Skill(
+        name="verify_placed",
+        summary="Re-perceive without moving and check the object is inside the container.",
+        args=(_a("object", "object", "Object id that was placed."),
+              _a("container", "object", "Container it should be in.")),
+        preconditions=("hand is empty", "place_in(container) of this object was the last place"),
+        failure_modes=("not_in_container", "not_observed", "no_verifier"),
+        retryable=True,    # a pure read
+        effect="none (observation only)",
     ),
     "orient": Skill(
         name="orient",
@@ -508,7 +571,7 @@ def check_call(call: SkillCall, ctx: PlanContext,
         return v
 
     # Motion needs a trusted observation, unless the skill does not move.
-    if call.skill in ("move_to", "grasp", "lift", "place", "place_on", "orient"):
+    if call.skill in ("move_to", "grasp", "lift", "place", "place_on", "place_in", "orient"):
         if not ctx.fresh:
             v.append(
                 f"{call.skill}: world observation is stale or empty; a scan() must "
@@ -545,6 +608,32 @@ def check_call(call: SkillCall, ctx: PlanContext,
         obj = ctx.objects.get(sup)
         if obj is not None and not obj.visible:
             v.append(f"place_on: support {sup!r} is not visible")
+    elif call.skill == "verify_hold":
+        oid = call.args["object"]
+        if ctx.held != oid:
+            v.append(f"verify_hold: {oid!r} is not the held object (held={ctx.held!r})")
+    elif call.skill == "place_in":
+        cont = call.args["container"]
+        if ctx.held is None:
+            v.append("place_in: nothing is held")
+        elif cont == ctx.held:
+            v.append(f"place_in: cannot place {cont!r} inside itself")
+        elif not ctx.hold_verified:
+            v.append(f"place_in: the hold on {ctx.held!r} is not verified; verify_hold "
+                     "must come between grasp and place_in")
+        obj = ctx.objects.get(cont)
+        if obj is not None:
+            if not obj.visible:
+                v.append(f"place_in: container {cont!r} is not visible")
+            if obj.container is False:
+                v.append(f"place_in: {cont!r} is not a container")
+    elif call.skill == "verify_placed":
+        oid, cont = call.args["object"], call.args["container"]
+        if ctx.held is not None:
+            v.append(f"verify_placed: still holding {ctx.held!r}; nothing was placed")
+        elif ctx.placed != (oid, cont):
+            v.append(f"verify_placed: the last place_in was {ctx.placed!r}, not "
+                     f"{oid!r} into {cont!r}")
     elif call.skill == "orient":
         oid = call.args["object"]
         if ctx.held != oid:
@@ -576,8 +665,32 @@ def apply_effect(call: SkillCall, result: SkillResult, ctx: PlanContext,
             ctx.objects[oid] = raw if isinstance(raw, ObjectState) else ObjectState.from_dict(oid, raw)
     elif call.skill == "grasp":
         ctx.held = str(call.args["object"])
+        ctx.hold_verified = False
+        ctx.placed = None
+    elif call.skill == "verify_hold":
+        ctx.hold_verified = True
     elif call.skill in ("place", "place_on"):
         ctx.held = None
+        ctx.hold_verified = False
+        ctx.placed = None
+    elif call.skill == "place_in":
+        ctx.placed = (str(ctx.held), str(call.args["container"]))
+        ctx.held = None
+        ctx.hold_verified = False
+
+
+def apply_failure(call: SkillCall, result: SkillResult, ctx: PlanContext) -> None:
+    """What a *failed* call proves about the world.
+
+    Only one failure changes the model: ``verify_hold`` -> ``not_held`` means the
+    jaws closed on nothing, so the hand is empty. Every other failure leaves the
+    belief as it was (a failed place_in still counts as holding: no auto-release).
+    """
+    if result.ok:
+        return
+    if call.skill == "verify_hold" and result.code == "not_held":
+        ctx.held = None
+        ctx.hold_verified = False
 
 
 def apply_effect_world(call: SkillCall, result: SkillResult, world: WorldState,
@@ -585,8 +698,12 @@ def apply_effect_world(call: SkillCall, result: SkillResult, world: WorldState,
     """Advance the real world model after a successful call (used by the runner)."""
     ctx = world.context(ttl_s)
     apply_effect(call, result, ctx, ttl_s)
+    if not result.ok:
+        apply_failure(call, result, ctx)
     world.objects = ctx.objects
     world.held = ctx.held
+    world.hold_verified = ctx.hold_verified
+    world.placed = ctx.placed
     if call.skill == "scan" and result.ok:
         world.scan_age_s = 0.0
 
@@ -616,6 +733,9 @@ def contract_text() -> str:
         lines.append(f"    preconditions: {'; '.join(s.preconditions)}")
         lines.append(f"    failure modes: {', '.join(s.failure_modes)}")
         lines.append(f"    retryable: {'yes' if s.retryable else 'no -- needs a new observation or a different plan'}")
+        if s.rescan_retries:
+            lines.append(f"    after a scan() it may be re-issued {s.rescan_retries}x, only after "
+                         f"failure codes: {', '.join(s.rescan_retry_codes)}")
     return "\n".join(lines)
 
 
@@ -628,6 +748,8 @@ def contract_json() -> Dict[str, Any]:
             "preconditions": list(s.preconditions),
             "failure_modes": list(s.failure_modes),
             "retryable": s.retryable,
+            "rescan_retries": s.rescan_retries,
+            "rescan_retry_codes": list(s.rescan_retry_codes),
         }
         for name, s in SKILLS.items()
     }
@@ -674,6 +796,15 @@ class SkillBackend:
         raise NotImplementedError
 
     def place_on(self, support: str) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def place_in(self, container: str) -> SkillResult:  # pragma: no cover
+        raise NotImplementedError
+
+    def verify_hold(self, object: str) -> SkillResult:  # noqa: A002  # pragma: no cover
+        raise NotImplementedError
+
+    def verify_placed(self, object: str, container: str) -> SkillResult:  # noqa: A002  # pragma: no cover
         raise NotImplementedError
 
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002  # pragma: no cover
@@ -782,6 +913,26 @@ class FakeBackend(SkillBackend):
             return SkillResult(False, "place_on", scripted[1], scripted[2], {"support": support})
         return self._ok("place_on", f"released on {support}", support=support)
 
+    def place_in(self, container: str) -> SkillResult:
+        scripted = self._record("place_in")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "place_in", scripted[1], scripted[2], {"container": container})
+        return self._ok("place_in", f"released inside {container}", container=container)
+
+    def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
+        scripted = self._record("verify_hold")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "verify_hold", scripted[1], scripted[2], {"object": object})
+        return self._ok("verify_hold", f"holding {object}", object=object)
+
+    def verify_placed(self, object: str, container: str) -> SkillResult:  # noqa: A002
+        scripted = self._record("verify_placed")
+        if scripted and not scripted[0]:
+            return SkillResult(False, "verify_placed", scripted[1], scripted[2],
+                               {"object": object, "container": container})
+        return self._ok("verify_placed", f"{object} inside {container}", object=object,
+                        container=container)
+
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
         scripted = self._record("orient")
         if scripted and not scripted[0]:
@@ -853,8 +1004,18 @@ class RealBackend(SkillBackend):
         T_place: Optional[Any] = None,
         support_z: Optional[Any] = None,
         plan_only: bool = False,
+        hold_check: Optional[Any] = None,
+        placed_check: Optional[Any] = None,
+        box_geometry: Optional[Any] = None,
     ) -> None:
         self.executor = executor
+        # () -> {"held": bool, ...}: gripper width/effort read (motion stack)
+        self.hold_check = hold_check
+        # (object, container) -> {"inside": bool, ...}: perception after release
+        self.placed_check = placed_check
+        # container_id -> {"centre_xyz", "yaw_rad", "inner_l_m", "inner_w_m", "wall_m",
+        # "floor_z", "rim_z"} from box perception; None/missing -> no_container_geometry
+        self.box_geometry = box_geometry
         # dry run: grasp() chooses and plans the pick (cuRobo + guards with a CuroboPickExecutor),
         # records it and stops the plan there; nothing is sent to the arm
         self.plan_only = bool(plan_only)
@@ -1093,6 +1254,42 @@ class RealBackend(SkillBackend):
                            {"support": support, "release_z": round(float(T[2, 3]), 4),
                             "support_top_z": round(float(sup.top_z), 4),
                             "grip_height_m": round(self._held_offset, 4), "verified": False})
+
+    def place_in(self, container: str) -> SkillResult:
+        """Release the held object inside ``container``. Implemented by the motion stack.
+
+        Until then it fails closed. The clearances (approach height above the rim,
+        release height above the floor) belong here, never to the plan.
+        """
+        raise SkillFailure("place_in", "not_implemented",
+                           "RealBackend.place_in has no implementation yet; nothing was sent",
+                           object_id=container)
+
+    def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
+        if self.hold_check is None:
+            raise SkillFailure("verify_hold", "hold_uncertain",
+                               "no hold_check is configured; cannot prove the hold", object_id=object)
+        reading = dict(self.hold_check() or {})
+        held = reading.get("held")
+        if held is True:
+            return SkillResult(True, "verify_hold", "ok", f"holding {object}", reading)
+        if held is False and reading.get("empty_certain", True):
+            raise SkillFailure("verify_hold", "not_held", f"the jaws closed on nothing: {reading}",
+                               evidence=reading, object_id=object)
+        raise SkillFailure("verify_hold", "hold_uncertain", f"hold not proven: {reading}",
+                           evidence=reading, object_id=object)
+
+    def verify_placed(self, object: str, container: str) -> SkillResult:  # noqa: A002
+        if self.placed_check is None:
+            raise SkillFailure("verify_placed", "no_verifier",
+                               "no placed_check is configured; the place is unverified",
+                               object_id=object)
+        reading = dict(self.placed_check(object, container) or {})
+        if reading.get("inside") is True:
+            return SkillResult(True, "verify_placed", "ok", f"{object} inside {container}", reading)
+        code = "not_observed" if reading.get("inside") is None else "not_in_container"
+        raise SkillFailure("verify_placed", code, f"{object} not confirmed inside {container}: {reading}",
+                           evidence=reading, object_id=object)
 
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
         import numpy as np
