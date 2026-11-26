@@ -1323,3 +1323,22 @@ Data: `docs/pickplace_scene_1126.json`, `docs/grasp_pose_geometry_boxremote1126.
    the other side.
 3. Optional: a box ≥ 125 mm wide inside, for a low release.
 4. Print and tape the tags (§13.4).
+
+### 13.7 Desk raised back: rerun (2026-11-26, 18:09)
+
+Captures `20261126_180912`, `_180938`, `_181003`, `_181028` (box + remote, same objects re-placed by the user; dry runs
+only, no arm motion). `docs/pickplace_scene_1126b.json`.
+
+* **Table init: OK.** 0.2386 / 0.2384 / 0.2388 / 0.2381 m → **0.2385 m** (Δ −0.0 mm vs config), spread **0.7 mm**, tilt
+  1.18–1.62° (median 1.34°), camera→plane 518–519 mm at 34.0–34.2° (expected 520 mm, 33.8°).
+* **Box:** centre (0.364–0.367, −0.221 to −0.225), yaw 85.4–86.5°, outer 312–321 × 112–116 mm, opening 302–311 × 102–106
+  mm, rim 96–101 mm above the table, floor +0.5–1.8 mm. Release mode `above_rim` (open fingers 2.9–4.7 mm a side in
+  the opening; the remote alone has 94–98 / 34–36 mm a side). Release TCP z 0.353–0.358 m.
+* **Reach** (cuRobo, left arm, normal branch, table world):
+  * **The box is unreachable:** 0 of 12 jaw yaws at its centre, also at x 0.33 of its opening. At the release height
+    (z 0.356) the arm reaches only near y −0.06, x 0.20–0.28; nothing at y −0.10 or −0.22.
+  * **The remote** (centroid 0.392, 0.070, along x): its centre is unreachable, but its near end (x 0.335) is
+    reachable in 7 of 12 yaws, which is what the reach-aware sampler targets.
+* **Needed from the user:** move the box so that its opening centre is within x 0.20–0.28, y −0.06 … +0.19 (visible to
+  the camera), e.g. long axis along body y, centre about (0.25, +0.10), with the remote kept clear of it. A 32 cm box
+  there extends to y +0.26, beyond the camera's view (≈ +0.19), so a shorter box (≤ 25 cm) is better.

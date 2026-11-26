@@ -1,0 +1,635 @@
+{
+ "run_table": {
+  "ok": true,
+  "reason": "table 0.2385 m (config 0.2385, -0.0 mm), spread 0.7 mm over 4 captures, tilt 1.34 deg",
+  "top_z": 0.23849984488910592,
+  "tilt_deg": 1.3388464202448715,
+  "spread_mm": 0.6912216902826285,
+  "config_top_z": 0.2385,
+  "delta_mm": -0.00015511089407338474,
+  "fits": [
+   {
+    "top_z": 0.23861541665643635,
+    "tilt_deg": 1.2306874891735822,
+    "rms_mm": 1.2218795318538405,
+    "n_points": 15185,
+    "cam_dist_mm": 518.1216092212629,
+    "cam_angle_deg": 34.046891171908186,
+    "source": "outputs/grasp_runs/20261126_180912",
+    "plane": [
+     -0.0034526098427414384,
+     0.021203595111700058,
+     0.2396511996092588
+    ]
+   },
+   {
+    "top_z": 0.23838427312177551,
+    "tilt_deg": 1.618302611856098,
+    "rms_mm": 1.145449865696031,
+    "n_points": 15172,
+    "cam_dist_mm": 517.7009125211501,
+    "cam_angle_deg": 34.15731601170614,
+    "source": "outputs/grasp_runs/20261126_180938",
+    "plane": [
+     -0.005143838294341089,
+     0.027780010495891794,
+     0.23992742461007782
+    ]
+   },
+   {
+    "top_z": 0.23882090319057492,
+    "tilt_deg": 1.447005351316161,
+    "rms_mm": 1.4068213966593253,
+    "n_points": 15086,
+    "cam_dist_mm": 517.8678440841998,
+    "cam_angle_deg": 34.005087050389506,
+    "source": "outputs/grasp_runs/20261126_181003",
+    "plane": [
+     -0.002587675854510445,
+     0.025127487937103538,
+     0.23959720594692802
+    ]
+   },
+   {
+    "top_z": 0.2381296815002923,
+    "tilt_deg": 1.177842765214088,
+    "rms_mm": 0.9978420966791571,
+    "n_points": 15198,
+    "cam_dist_mm": 518.6696667929978,
+    "cam_angle_deg": 34.040279144204725,
+    "source": "outputs/grasp_runs/20261126_181028",
+    "plane": [
+     -0.003365404727032585,
+     0.020282825814595812,
+     0.23913930291840207
+    ]
+   }
+  ],
+  "expected_cam_dist_mm": 519.8,
+  "expected_cam_angle_deg": 33.83,
+  "stamp": 1795696832.776365,
+  "plane": [
+   -0.003409007284887012,
+   0.023165541524401798,
+   0.2396242027780934
+  ]
+ },
+ "captures": {
+  "20261126_180912": {
+   "table_z_used": 0.23849984488910592,
+   "table_source": "run init",
+   "box": {
+    "ok": true,
+    "reason": "open box 321 x 112 mm outer, rim 96 mm above the table, yaw 86.0 deg",
+    "center_xy": [
+     0.36422902332600404,
+     -0.2248659229181123
+    ],
+    "yaw_rad": 1.5004931017850351,
+    "outer_lw_m": [
+     0.3205852976308816,
+     0.11242920725391914
+    ],
+    "opening_lw_m": [
+     0.3105852976308816,
+     0.10242920725391914
+    ],
+    "opening_corners_xy": [
+     [
+      0.324,
+      -0.0664
+     ],
+     [
+      0.3022,
+      -0.3762
+     ],
+     [
+      0.4044,
+      -0.3834
+     ],
+     [
+      0.4262,
+      -0.0736
+     ]
+    ],
+    "rim_z": 0.3348941621335506,
+    "floor_z": 0.239492879644415,
+    "table_z": 0.23849984488910592,
+    "wall_thickness_m": 0.005,
+    "wall_apparent_mm": 10.850279093309455,
+    "floor_visible_share": 0.432258064516129,
+    "n_wall_cells": 82,
+    "height_mm": 96.4,
+    "inside_depth_mm": 95.4,
+    "yaw_deg": 86.0,
+    "n_flap_points": 11585
+   },
+   "box_contract": {
+    "centre_xyz": [
+     0.36422902332600404,
+     -0.2248659229181123,
+     0.3348941621335506
+    ],
+    "yaw_rad": 1.5004931017850351,
+    "inner_l_m": 0.3105852976308816,
+    "inner_w_m": 0.10242920725391914,
+    "wall_m": 0.005,
+    "floor_z": 0.239492879644415,
+    "rim_z": 0.3348941621335506
+   },
+   "collision_cuboids": 217,
+   "place": {
+    "ok": false,
+    "reason": "out of reach: release outside workspace openarm_body_link0: x=0.364 in [0.16,0.33], y=-0.225 in [-0.06,0.36], z=0.353 in [0.15,0.45]; pre-place outside workspace openarm_body_link0: x=0.364 in [0.16,0.33], y=-0.225 in [-0.06,0.36], z=0.435 in [0.15,0.45]; above_rim: release at (0.364, -0.225, 0.353) m, object 101 mm above the floor (open fingers need 97 mm across, opening 102 mm: released with the fingertips above the rim)",
+    "T_tcp": [
+     [
+      -0.07024532652932483,
+      -0.9975297459729151,
+      0.0,
+      0.36422902332600404
+     ],
+     [
+      -0.9975297459729151,
+      0.07024532652932483,
+      0.0,
+      -0.2248659229181123
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.3533941621335506
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "T_pre": [
+     [
+      -0.07024532652932483,
+      -0.9975297459729151,
+      0.0,
+      0.36422902332600404
+     ],
+     [
+      -0.9975297459729151,
+      0.07024532652932483,
+      0.0,
+      -0.2248659229181123
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.43489416213355064
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "release_z": 0.3533941621335506,
+    "drop_mm": 101.4012824891356,
+    "fits": true,
+    "reachable": false,
+    "clearance_mm": {
+     "object_along_mm": 98.3,
+     "object_across_mm": 34.2,
+     "fingers_along_mm": 98.3,
+     "fingers_across_mm": 2.9
+    },
+    "mode": "above_rim"
+   },
+   "object": {
+    "centroid_xyz": [
+     0.3915,
+     0.0704,
+     0.2472
+    ],
+    "in_workspace": false
+   }
+  },
+  "20261126_180938": {
+   "table_z_used": 0.23849984488910592,
+   "table_source": "run init",
+   "box": {
+    "ok": true,
+    "reason": "open box 312 x 114 mm outer, rim 99 mm above the table, yaw 86.5 deg",
+    "center_xy": [
+     0.36445906522712773,
+     -0.22093867671866402
+    ],
+    "yaw_rad": 1.50901703987416,
+    "outer_lw_m": [
+     0.3124988904478845,
+     0.1140769863030684
+    ],
+    "opening_lw_m": [
+     0.30249889044788447,
+     0.1040769863030684
+    ],
+    "opening_corners_xy": [
+     [
+      0.3219,
+      -0.0668
+     ],
+     [
+      0.3032,
+      -0.3687
+     ],
+     [
+      0.4071,
+      -0.3751
+     ],
+     [
+      0.4257,
+      -0.0732
+     ]
+    ],
+    "rim_z": 0.3376820857147996,
+    "floor_z": 0.2390345976300497,
+    "table_z": 0.23849984488910592,
+    "wall_thickness_m": 0.005,
+    "wall_apparent_mm": 11.45964380453783,
+    "floor_visible_share": 0.4066666666666667,
+    "n_wall_cells": 78,
+    "height_mm": 99.2,
+    "inside_depth_mm": 98.6,
+    "yaw_deg": 86.5,
+    "n_flap_points": 11638
+   },
+   "box_contract": {
+    "centre_xyz": [
+     0.36445906522712773,
+     -0.22093867671866402,
+     0.3376820857147996
+    ],
+    "yaw_rad": 1.50901703987416,
+    "inner_l_m": 0.30249889044788447,
+    "inner_w_m": 0.1040769863030684,
+    "wall_m": 0.005,
+    "floor_z": 0.2390345976300497,
+    "rim_z": 0.3376820857147996
+   },
+   "collision_cuboids": 232,
+   "place": {
+    "ok": false,
+    "reason": "out of reach: release outside workspace openarm_body_link0: x=0.364 in [0.16,0.33], y=-0.221 in [-0.06,0.36], z=0.356 in [0.15,0.45]; pre-place outside workspace openarm_body_link0: x=0.364 in [0.16,0.33], y=-0.221 in [-0.06,0.36], z=0.438 in [0.15,0.45]; above_rim: release at (0.364, -0.221, 0.356) m, object 105 mm above the floor (open fingers need 97 mm across, opening 104 mm: released with the fingertips above the rim)",
+    "T_tcp": [
+     [
+      -0.0617399957884255,
+      -0.9980922667369211,
+      0.0,
+      0.36445906522712773
+     ],
+     [
+      -0.9980922667369211,
+      0.0617399957884255,
+      0.0,
+      -0.22093867671866402
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.3561820857147996
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "T_pre": [
+     [
+      -0.0617399957884255,
+      -0.9980922667369211,
+      0.0,
+      0.36445906522712773
+     ],
+     [
+      -0.9980922667369211,
+      0.0617399957884255,
+      0.0,
+      -0.22093867671866402
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.4376820857147996
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "release_z": 0.3561820857147996,
+    "drop_mm": 104.64748808474988,
+    "fits": true,
+    "reachable": false,
+    "clearance_mm": {
+     "object_along_mm": 94.2,
+     "object_across_mm": 35.0,
+     "fingers_along_mm": 94.2,
+     "fingers_across_mm": 3.7
+    },
+    "mode": "above_rim"
+   },
+   "object": {
+    "centroid_xyz": [
+     0.3916,
+     0.0704,
+     0.2471
+    ],
+    "in_workspace": false
+   }
+  },
+  "20261126_181003": {
+   "table_z_used": 0.23849984488910592,
+   "table_source": "run init",
+   "box": {
+    "ok": true,
+    "reason": "open box 319 x 113 mm outer, rim 101 mm above the table, yaw 85.9 deg",
+    "center_xy": [
+     0.36669292259284914,
+     -0.2238563068342135
+    ],
+    "yaw_rad": 1.4989855944828605,
+    "outer_lw_m": [
+     0.31864293915930225,
+     0.11294553123009893
+    ],
+    "opening_lw_m": [
+     0.30864293915930224,
+     0.10294553123009893
+    ],
+    "opening_corners_xy": [
+     [
+      0.3264,
+      -0.0662
+     ],
+     [
+      0.3043,
+      -0.3741
+     ],
+     [
+      0.407,
+      -0.3815
+     ],
+     [
+      0.4291,
+      -0.0736
+     ]
+    ],
+    "rim_z": 0.3392432350027394,
+    "floor_z": 0.24028988018525732,
+    "table_z": 0.23849984488910592,
+    "wall_thickness_m": 0.005,
+    "wall_apparent_mm": 10.403924634240253,
+    "floor_visible_share": 0.46,
+    "n_wall_cells": 85,
+    "height_mm": 100.7,
+    "inside_depth_mm": 99.0,
+    "yaw_deg": 85.9,
+    "n_flap_points": 11228
+   },
+   "box_contract": {
+    "centre_xyz": [
+     0.36669292259284914,
+     -0.2238563068342135,
+     0.3392432350027394
+    ],
+    "yaw_rad": 1.4989855944828605,
+    "inner_l_m": 0.30864293915930224,
+    "inner_w_m": 0.10294553123009893,
+    "wall_m": 0.005,
+    "floor_z": 0.24028988018525732,
+    "rim_z": 0.3392432350027394
+   },
+   "collision_cuboids": 213,
+   "place": {
+    "ok": false,
+    "reason": "out of reach: release outside workspace openarm_body_link0: x=0.367 in [0.16,0.33], y=-0.224 in [-0.06,0.36], z=0.358 in [0.15,0.45]; pre-place outside workspace openarm_body_link0: x=0.367 in [0.16,0.33], y=-0.224 in [-0.06,0.36], z=0.439 in [0.15,0.45]; above_rim: release at (0.367, -0.224, 0.358) m, object 105 mm above the floor (open fingers need 97 mm across, opening 103 mm: released with the fingertips above the rim)",
+    "T_tcp": [
+     [
+      -0.07174902951695185,
+      -0.9974227171883422,
+      0.0,
+      0.36669292259284914
+     ],
+     [
+      -0.9974227171883422,
+      0.07174902951695185,
+      0.0,
+      -0.2238563068342135
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.3577432350027394
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "T_pre": [
+     [
+      -0.07174902951695185,
+      -0.9974227171883422,
+      0.0,
+      0.36669292259284914
+     ],
+     [
+      -0.9974227171883422,
+      0.07174902951695185,
+      0.0,
+      -0.2238563068342135
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.43924323500273943
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "release_z": 0.3577432350027394,
+    "drop_mm": 104.95335481748208,
+    "fits": true,
+    "reachable": false,
+    "clearance_mm": {
+     "object_along_mm": 97.3,
+     "object_across_mm": 34.5,
+     "fingers_along_mm": 97.3,
+     "fingers_across_mm": 3.2
+    },
+    "mode": "above_rim"
+   },
+   "object": {
+    "centroid_xyz": [
+     0.3914,
+     0.0704,
+     0.2469
+    ],
+    "in_workspace": false
+   }
+  },
+  "20261126_181028": {
+   "table_z_used": 0.23849984488910592,
+   "table_source": "run init",
+   "box": {
+    "ok": true,
+    "reason": "open box 314 x 116 mm outer, rim 99 mm above the table, yaw 85.4 deg",
+    "center_xy": [
+     0.3655339061672313,
+     -0.2222104986452211
+    ],
+    "yaw_rad": 1.4910218856185478,
+    "outer_lw_m": [
+     0.31404669275897457,
+     0.1160568733816365
+    ],
+    "opening_lw_m": [
+     0.30404669275897456,
+     0.10605687338163651
+    ],
+    "opening_corners_xy": [
+     [
+      0.3248,
+      -0.0664
+     ],
+     [
+      0.3006,
+      -0.3695
+     ],
+     [
+      0.4063,
+      -0.378
+     ],
+     [
+      0.4305,
+      -0.0749
+     ]
+    ],
+    "rim_z": 0.33721285764010434,
+    "floor_z": 0.24028988105136317,
+    "table_z": 0.23849984488910592,
+    "wall_thickness_m": 0.005,
+    "wall_apparent_mm": 10.505743493290916,
+    "floor_visible_share": 0.46,
+    "n_wall_cells": 84,
+    "height_mm": 98.7,
+    "inside_depth_mm": 96.9,
+    "yaw_deg": 85.4,
+    "n_flap_points": 10956
+   },
+   "box_contract": {
+    "centre_xyz": [
+     0.3655339061672313,
+     -0.2222104986452211,
+     0.33721285764010434
+    ],
+    "yaw_rad": 1.4910218856185478,
+    "inner_l_m": 0.30404669275897456,
+    "inner_w_m": 0.10605687338163651,
+    "wall_m": 0.005,
+    "floor_z": 0.24028988105136317,
+    "rim_z": 0.33721285764010434
+   },
+   "collision_cuboids": 206,
+   "place": {
+    "ok": false,
+    "reason": "out of reach: release outside workspace openarm_body_link0: x=0.366 in [0.16,0.33], y=-0.222 in [-0.06,0.36], z=0.356 in [0.15,0.45]; pre-place outside workspace openarm_body_link0: x=0.366 in [0.16,0.33], y=-0.222 in [-0.06,0.36], z=0.437 in [0.15,0.45]; above_rim: release at (0.366, -0.222, 0.356) m, object 103 mm above the floor (open fingers need 97 mm across, opening 106 mm: released with the fingertips above the rim)",
+    "T_tcp": [
+     [
+      -0.07968985451789086,
+      -0.9968197064097988,
+      0.0,
+      0.3655339061672313
+     ],
+     [
+      -0.9968197064097988,
+      0.07968985451789086,
+      0.0,
+      -0.2222104986452211
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.35571285764010435
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "T_pre": [
+     [
+      -0.07968985451789086,
+      -0.9968197064097988,
+      0.0,
+      0.3655339061672313
+     ],
+     [
+      -0.9968197064097988,
+      0.07968985451789086,
+      0.0,
+      -0.2222104986452211
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0,
+      0.43721285764010437
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    "release_z": 0.35571285764010435,
+    "drop_mm": 102.92297658874116,
+    "fits": true,
+    "reachable": false,
+    "clearance_mm": {
+     "object_along_mm": 95.0,
+     "object_across_mm": 36.0,
+     "fingers_along_mm": 95.0,
+     "fingers_across_mm": 4.7
+    },
+    "mode": "above_rim"
+   },
+   "object": {
+    "centroid_xyz": [
+     0.3915,
+     0.0704,
+     0.247
+    ],
+    "in_workspace": false
+   }
+  }
+ }
+}
