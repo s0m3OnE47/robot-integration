@@ -1218,3 +1218,105 @@ Selected grasps on all four captures, all planned and guard-passed:
 **Not verified / not done:** nothing was executed; the hand-off to `MoveItExecutor._run_planned` (ROS) is code-reviewed
 and covered only by the dry-run and fake-executor tests, not run on hardware. The right arm is not wired (the pipeline
 runs the left).
+
+## 13. Pick-and-place perception: per-run table, table watch, box, place target, camera check (2026-11-26)
+
+Goal (user via Bunty): pick up the TV remote and place it in a box on the table; perception and calibration side.
+Four fresh passive captures with the box and the remote: `20261126_174509`, `_174554`, `_174619`, `_174644`
+(SAM 3.1 TRT + FFS TRT, prompt `box. remote control.`, box 0.984, remote 0.90–0.92). The Jetson streamer was down;
+restarted over ssh (`setsid nohup python3 scripts/stream_to_pc.py --host 192.168.50.188`). No motion.
+
+### 13.1 Per-run table init and watch (`pipeline/table_monitor.py`)
+
+`init_run(>= 3 captures)` fits the table in the arm zone (x 0.25–0.35, objects masked out; tilt over x 0.22–0.50),
+takes the median, and refuses on spread > 3 mm or |Δ| vs config > 15 mm, with a camera-frame diagnosis.
+`scene_for_run` gives the guards a scene with the measured top; config/static_scene.yaml is read, never written.
+`TableWatch.check_run(capture, stage)` re-measures on the capture taken anyway before a descent; it aborts on
+|Δz| > 3 mm, Δtilt > 0.5°, or no table plane.
+
+| capture | top_z (m) | tilt (°) | rms (mm) | camera→plane (mm) | plane vs optical axis (°) |
+|---|---|---|---|---|---|
+| `174509` | 0.1106 | 2.03 | 1.1 | 645 | 33.4 |
+| `174554` | 0.1119 | 1.80 | 1.4 | 642 | 34.2 |
+| `174619` | 0.1123 | 1.49 | 1.2 | 643 | 33.9 |
+| `174644` | 0.1125 | 1.76 | 1.4 | 642 | 34.0 |
+| **run** | **0.1121** (spread 1.9 mm) | 1.78 | | expected at 0.2385: **520** | expected: **33.8** |
+
+**The run is REFUSED: the table is 126 mm below the configured 0.2385 m.** The angle matches the CAD pitch (33.9 vs
+33.8°), so the camera has not rotated; the plane is 122 mm farther from it. The table and the robot moved relative to
+each other (the sit/stand desk is back near its 11-09 height, 0.108–0.112 m, §10), or the robot was raised. Same code
+on the 11-12 captures: accepted, 0.2400 m (+1.5 mm), spread 1.6 mm, tilt 0.60°; watch on each capture: 0.3–1.1 mm,
+0.08–0.13°.
+* **Tilt noise at the low desk:** 1.49–2.03° capture to capture (0.54° spread), close to the 0.5° watch limit; at the
+  0.24 m desk it was 0.49–0.73°.
+* **Hazard found:** `table_guard.fit_table` / `estimate_table_from_run` (±3 cm band around the config) returns
+  **0.2247–0.2256 m** on these captures: the box's top, not the table. `auto_session` A3 writes that value into
+  config/static_scene.yaml. Use `table_monitor.init_run` there instead (Arjun / harness).
+
+**Reach at this desk height** (cuRobo, left arm, normal branch, droop-compensated, table world):
+* straight-down grasps on the table (z 0.125) are feasible only at **x 0.10–0.20** (the table starts at 0.16);
+* the release height (z 0.164) only to x ≤ 0.26;
+* the remote (0.392, 0.073) and the box (0.406, −0.265) are unreachable in every jaw yaw.
+At the 0.24 m desk (§12.12) the floor reach was x ≤ 0.33.
+
+### 13.2 Box (`pipeline/box_perception.py`)
+
+Wall cells (10 mm grid, points both < 30 mm and > 60 mm above the table) → rim height; yaw from the lower half of the
+walls (flaps never reach it); extents from all wall points up to the rim (the head camera sees only the upper part of
+the far long wall). Floor = points inside the opening within 25 mm of the table. Collision for cuRobo: four wall cuboids
+plus 20 mm flap voxels, interior free.
+
+| capture | centre (x, y) m | yaw ° | outer L × W mm | opening mm | rim above table mm | floor above table mm | floor seen |
+|---|---|---|---|---|---|---|---|
+| `174509` | 0.405, −0.266 | 77.3 | 318 × 115 | 308 × 105 | 104 | 4.9 | 43 % |
+| `174554` | 0.407, −0.265 | 77.4 | 314 × 114 | 304 × 104 | 99 | 2.4 | 42 % |
+| `174619` | 0.407, −0.264 | 76.5 | 313 × 116 | 303 × 106 | 97 | 2.8 | 51 % |
+| `174644` | 0.406, −0.266 | 77.0 | 317 × 116 | 307 × 106 | 103 | 3.0 | 43 % |
+
+Spread over 4 captures: centre ≤ 2 mm, L 5 mm, W 2 mm, yaw 0.9°, rim 7 mm. Wall thickness is not resolved by the stereo
+(apparent 7–11 mm); 5 mm cardboard is assumed. Not calipered: one tape measure of the inner width settles the margin.
+
+### 13.3 Place target
+
+Jaws (TCP +Y) across the box's short axis so the remote lies along the box; straight down over the opening centre.
+* **The remote fits** (114 × 34 mm in a ~305 × 105 mm opening, 95–97 mm and 35–36 mm a side).
+* **The open fingers do not:** release opening 34 + 6 mm plus 2 × 28.3 mm finger bodies (finger.stl) = 97 mm across,
+  against 104–106 mm, only 3.7–4.8 mm a side (limit 8 mm).
+* **So the mode is `above_rim`:** fingertips 10 mm above the rim, release TCP z 0.228–0.234 m, remote bottom 0.216 m,
+  i.e. a **101–106 mm drop** to the floor. (The 168 mm palm can never enter a 105 mm opening.)
+* **Out of reach:** x 0.405 > 0.33 and y −0.265 < −0.06; the pre-place at z 0.31 also lies outside the box.
+* **Box size:** a box ≥ 125 mm wide inside would allow the low `inside` release (~30 mm drop, palm above the rim).
+
+### 13.4 Camera-to-arm check (`pipeline/tag_check.py`, `scripts/table_tag_check.py`)
+
+T_body_cam is still CAD; only the pitch agrees (above, 0.1°). No fiducial is on the table. Static check (no motion):
+1. Print `docs/img/tags/aruco_4x4_50_id{1,2,3}_80mm.png` at 100 % (300 dpi, no fit-to-page); the **black square must
+   measure 80 mm**. Measure it and pass the real size as `--size`.
+2. Tape them flat on the white table (not the black mat), printed TOP edge facing away from the robot (+x), after the
+   desk is back at its working height: **id 1 at (0.30, +0.15), id 2 at (0.30, −0.05), id 3 at (0.45, +0.05)** m.
+   x = forward from the vertical through the shoulder-joint axes; y = left (+) of the mid-plane between the shoulders.
+3. Measure each centre with a tape (±2 mm) and run
+   `python3 scripts/table_tag_check.py --capture <run> --size 0.080 --tag 1:x,y,-90 --tag 2:x,y,-90 --tag 3:x,y,-90`.
+   It reports per-tag x/y/yaw error, z vs the table, and the rigid correction (dx, dy, dyaw) with its residual. Pass
+   is ≤ 5 mm, ≤ 1°.
+
+The tape bounds this at ~2 mm / ~0.5°. The arm-observed calibration (`scripts/fiducial_calib.py`, 40 mm id-0 tag on
+the back of the left hand) is better and needs arm motion (Arjun, after the user confirms).
+
+### 13.5 API for the harness and the planner (`pipeline/pickplace_perception.py`)
+
+`table_init([runs]) -> dict` · `table_watch(run, phase, run_table) -> dict` ·
+`box_geometry(run, container_id, table_z=, held_offset_m=) -> D13 dict + release_z, release_mode, collision_cuboids` ·
+`placed_check(run_after, object, container) -> {inside, margin_mm, ...}` (`inside=None`: not seen).
+Tests: `tests/test_table_box_tags.py` (10; synthetic plane, box, rendered tags, and the recorded box capture).
+Data: `docs/pickplace_scene_1126.json`, `docs/grasp_pose_geometry_boxremote1126.json`.
+
+### 13.6 Blocking the dry-run loop (needs the user)
+
+1. Bring the desk back to ~0.24 m (the configured 0.2385), or tape the new height and approve a config change: the
+   arm cannot reach this table beyond x 0.20.
+2. Put the box and the remote inside the left arm's box (x 0.16–0.33, y −0.06–0.36). The box is ~32 cm long, so lay it
+   with its long axis along body y, centre near (0.27, +0.15); the remote beside it, near (0.27, −0.02 to +0.03) or on
+   the other side.
+3. Optional: a box ≥ 125 mm wide inside, for a low release.
+4. Print and tape the tags (§13.4).
