@@ -51,8 +51,15 @@ def _seg_for(labels: Sequence[str], seg: np.ndarray, name: str) -> Optional[int]
     return None
 
 
+def table_height_at(run_table: Dict[str, Any], x: float, y: float) -> float:
+    """Table height under body (x, y) from a ``table_init`` result (tilted plane)."""
+    a, b, c = run_table.get("plane") or (0.0, 0.0, run_table["top_z"])
+    return float(a * x + b * y + c)
+
+
 def table_init(run_dirs: Union[PathLike, Sequence[PathLike]], **kw: Any) -> Dict[str, Any]:
-    """Per-run table from >= 3 fresh captures. Keys: ok, reason, top_z, tilt_deg, spread_mm, delta_mm,
+    """Per-run table from >= 3 fresh captures. Keys: ok, reason, top_z (at REF_XY 0.30, 0.00), plane [a, b, c]
+    (z = a x + b y + c; use ``table_height_at``), tilt_deg, spread_mm (frame-to-frame top_z max - min), delta_mm,
     config_top_z, n_points (min over captures), fits[]. Refuses (ok False) on spread > 3 mm or |delta| > 15 mm."""
     dirs = [run_dirs] if isinstance(run_dirs, (str, Path)) else list(run_dirs)
     rt = TM.init_run(dirs, **kw)

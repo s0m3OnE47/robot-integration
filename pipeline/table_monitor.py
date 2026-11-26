@@ -17,9 +17,11 @@ geometry changed by more than a re-measured table explains.
     if not v.ok:
         abort the descent: v.reason
 
-Measurement (:func:`measure_table`): body-frame points of the FFS depth in the arm zone
-(x 0.25-0.35 m), every detected object (dilated SAM masks) removed; RANSAC plane, least-squares refit;
-``top_z`` = the plane's height at the arm-zone centre, ``tilt_deg`` = angle of its normal to body z.
+Measurement (:func:`measure_table`): a tilted plane (RANSAC + least squares) through the table points of
+x 0.22-0.50 (objects masked out), shifted to the median residual of the arm-zone points (x 0.25-0.35), so
+the far table does not pull the height where the arm works. ``top_z`` = that plane's height at ``REF_XY``
+(0.30, 0.00); ``RunTable.height_at(x, y)`` gives it anywhere (use it under a grasp). ``spread`` =
+max - min of the per-capture ``top_z`` over the N captures (frame to frame, same point).
 The tilt uses a wider band of the same table (x 0.22-0.50) because a 10 cm strip is too short to
 resolve it (0.6 deg capture-to-capture spread, measured 2026-11-26), and the height comes from the
 arm-zone band only.
@@ -51,6 +53,7 @@ MAX_DELTA_MM = 15.0
 WATCH_DZ_MM = 3.0
 WATCH_DTILT_DEG = 0.5
 MIN_CAPTURES = 3
+REF_XY = (0.30, 0.00)   # top_z is the plane's height here: arm zone, inside the camera's view of the table (y <~ 0.19)
 
 
 @dataclass
@@ -62,6 +65,7 @@ class TableFit:
     cam_dist_mm: float           # camera centre to the plane
     cam_angle_deg: float         # plane normal vs the optical axis
     source: str = ""
+    plane: List[float] = field(default_factory=list)   # z = a x + b y + c (arm-zone offset included), body frame
 
 
 @dataclass
@@ -77,6 +81,14 @@ class RunTable:
     expected_cam_dist_mm: Optional[float] = None
     expected_cam_angle_deg: Optional[float] = None
     stamp: float = field(default_factory=time.time)
+    plane: List[float] = field(default_factory=list)   # median over captures: z = a x + b y + c
+
+    def height_at(self, x: float, y: float) -> float:
+        """Table height under a body-frame (x, y): the tilted plane, not one global number."""
+        if not self.plane:
+            return float(self.top_z)
+        a, b, c = self.plane
+        return float(a * x + b * y + c)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -155,7 +167,7 @@ def measure_table(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray, *,
     if on.sum() < 100:
         return None
     off = float(np.median(r_arm[on]))
-    xc, yc = 0.5 * sum(arm_zone_x), float(np.median(P[arm][on, 1]))
+    xc, yc = REF_XY
     top = float(coef[0] * xc + coef[1] * yc + coef[2] + off)
     rms = float(np.sqrt(np.mean((r_arm[on] - off) ** 2)))
     n_b = np.array([-coef[0], -coef[1], 1.0])
@@ -166,7 +178,8 @@ def measure_table(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray, *,
     p0_c = T[:3, :3].T @ (np.array([xc, yc, top]) - T[:3, 3])
     dist = abs(float(n_c @ p0_c))
     ang = math.degrees(math.acos(min(1.0, abs(float(n_c[2])))))
-    return TableFit(top, tilt, rms * 1e3, int(on.sum()), dist * 1e3, ang, source)
+    return TableFit(top, tilt, rms * 1e3, int(on.sum()), dist * 1e3, ang, source,
+                    [float(coef[0]), float(coef[1]), float(coef[2] + off)])
 
 
 def expected_camera_view(T_body_cam: np.ndarray, top_z: float):
@@ -226,7 +239,8 @@ def init_run(sources: Sequence[Any], *, config_top: Optional[float] = None, min_
         tops = np.array([f.top_z for f in fits])
         out.top_z = float(np.median(tops))
         out.tilt_deg = float(np.median([f.tilt_deg for f in fits]))
-        out.spread_mm = float((tops.max() - tops.min()) * 1e3)
+        out.spread_mm = float((tops.max() - tops.min()) * 1e3)   # frame to frame, all at REF_XY
+        out.plane = [float(v) for v in np.median(np.array([f.plane for f in fits]), axis=0)]
         out.delta_mm = float((out.top_z - cfg) * 1e3)
         dist = float(np.median([f.cam_dist_mm for f in fits]))
         ang = float(np.median([f.cam_angle_deg for f in fits]))

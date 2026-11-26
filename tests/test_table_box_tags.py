@@ -55,6 +55,10 @@ def test_measure_table_recovers_height_tilt_and_camera_view():
     assert f.cam_dist_mm == pytest.approx(d, abs=3) and f.cam_angle_deg == pytest.approx(a, abs=0.5)
     g = TM.measure_table(_plane_depth(T, 0.2385, tilt_deg=1.0), K, T)
     assert g.tilt_deg == pytest.approx(1.0, abs=0.2)
+    # tilted plane z = top + tan(1 deg)(x - 0.30): height under the arm is right at both ends of the zone
+    rt = TM.init_run([g, g, g], config_top=0.2385, T_body_cam=T, log=lambda *_: None)
+    for x in (0.22, 0.30, 0.34):
+        assert rt.height_at(x, 0.10) == pytest.approx(0.2385 + math.tan(math.radians(1.0)) * (x - 0.30), abs=0.001)
 
 
 def _fit(top, tilt=0.5, dist=520.0, ang=33.8):

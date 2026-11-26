@@ -1228,25 +1228,28 @@ restarted over ssh (`setsid nohup python3 scripts/stream_to_pc.py --host 192.168
 
 ### 13.1 Per-run table init and watch (`pipeline/table_monitor.py`)
 
-`init_run(>= 3 captures)` fits the table in the arm zone (x 0.25–0.35, objects masked out; tilt over x 0.22–0.50),
-takes the median, and refuses on spread > 3 mm or |Δ| vs config > 15 mm, with a camera-frame diagnosis.
+`init_run(>= 3 captures)` fits a tilted plane to the table (x 0.22–0.50, objects masked out), shifts it to the arm-zone
+points (x 0.25–0.35) and reports its height at **(0.30, 0.00)**; `height_at(x, y)` gives it under a grasp. Spread =
+max − min of that height over the captures (frame to frame). It takes the median, and refuses on spread > 3 mm or |Δ| vs config > 15 mm, with a camera-frame diagnosis.
 `scene_for_run` gives the guards a scene with the measured top; config/static_scene.yaml is read, never written.
 `TableWatch.check_run(capture, stage)` re-measures on the capture taken anyway before a descent; it aborts on
 |Δz| > 3 mm, Δtilt > 0.5°, or no table plane.
 
 | capture | top_z (m) | tilt (°) | rms (mm) | camera→plane (mm) | plane vs optical axis (°) |
 |---|---|---|---|---|---|
-| `174509` | 0.1106 | 2.03 | 1.1 | 645 | 33.4 |
-| `174554` | 0.1119 | 1.80 | 1.4 | 642 | 34.2 |
-| `174619` | 0.1123 | 1.49 | 1.2 | 643 | 33.9 |
-| `174644` | 0.1125 | 1.76 | 1.4 | 642 | 34.0 |
-| **run** | **0.1121** (spread 1.9 mm) | 1.78 | | expected at 0.2385: **520** | expected: **33.8** |
+| `174509` | 0.1133 | 2.03 | 1.1 | 645 | 33.4 |
+| `174554` | 0.1143 | 1.80 | 1.4 | 642 | 34.2 |
+| `174619` | 0.1144 | 1.49 | 1.2 | 643 | 33.9 |
+| `174644` | 0.1148 | 1.76 | 1.4 | 642 | 34.0 |
+| **run** | **0.1143** (spread 1.6 mm) | 1.78 | | expected at 0.2385: **520** | expected: **33.8** |
 
-**The run is REFUSED: the table is 126 mm below the configured 0.2385 m.** The angle matches the CAD pitch (33.9 vs
+**The run is REFUSED: the table is 124 mm below the configured 0.2385 m.** The angle matches the CAD pitch (33.9 vs
 33.8°), so the camera has not rotated; the plane is 122 mm farther from it. The table and the robot moved relative to
 each other (the sit/stand desk is back near its 11-09 height, 0.108–0.112 m, §10), or the robot was raised. Same code
-on the 11-12 captures: accepted, 0.2400 m (+1.5 mm), spread 1.6 mm, tilt 0.60°; watch on each capture: 0.3–1.1 mm,
-0.08–0.13°.
+on the 11-12 captures: accepted, 0.2381 m (−0.4 mm), spread 2.6 mm, tilt 0.60°; watch on each capture: 0.7–1.6 mm,
+0.08–0.13°. **The 3 mm spread limit is close to single-frame FFS noise:** each frame carries a ~1–2.5 mm offset of its
+own (Arjun's patch data agrees: ±2–3 mm). Taking 5 captures does not change the limit, but makes a lone outlier
+visible.
 * **Tilt noise at the low desk:** 1.49–2.03° capture to capture (0.54° spread), close to the 0.5° watch limit; at the
   0.24 m desk it was 0.49–0.73°.
 * **Hazard found:** `table_guard.fit_table` / `estimate_table_from_run` (±3 cm band around the config) returns
