@@ -1146,6 +1146,18 @@ class RealBackend(SkillBackend):
             if cand is not None:
                 evidence["grasp_tcp_xyz"] = [round(float(v), 4) for v in plan.grasp[:3, 3]]
                 evidence["width_mm"] = None if cand.width_m is None else round(float(cand.width_m) * 1e3, 1)
+            if getattr(self, "dry_full", False):
+                # whole-task dry run (scripts/pick_place_trials.py): the grasp is planned, not executed,
+                # and the plan carries on so place_in and home are planned too
+                if cand is None:
+                    raise SkillFailure("grasp", "no_plan", f"dry run: no plannable grasp for {object}: "
+                                       f"{how.get('reason')}", evidence=evidence, object_id=object)
+                self._grasp_plan, self._grasp_cand, self._grasp_object = plan, cand, object
+                self._last_pose = plan.named()["lift"]
+                if self.support_z is not None:
+                    self._held_offset = float(plan.grasp[2, 3]) - float(self.support_z())
+                return SkillResult(True, "grasp", "ok", f"dry run: grasp of {object} planned, not executed",
+                                   evidence)
             raise StagedStop(cand is not None,
                              (f"dry run: grasp of {object} planned, nothing executed" if cand is not None
                               else f"dry run: no plannable grasp for {object}: {how.get('reason')}"), evidence)
@@ -1170,6 +1182,7 @@ class RealBackend(SkillBackend):
         # that is the only pose this layer can trust without its own FK.
         try:
             plan = result.attempts[-1].plan
+            self._grasp_plan, self._grasp_cand, self._grasp_object = plan, result.attempts[-1].candidate, object
             self._last_pose = plan.named()["lift"]
             if self.support_z is not None:
                 self._held_offset = float(plan.grasp[2, 3]) - float(self.support_z())
@@ -1256,14 +1269,68 @@ class RealBackend(SkillBackend):
                             "grip_height_m": round(self._held_offset, 4), "verified": False})
 
     def place_in(self, container: str) -> SkillResult:
-        """Release the held object inside ``container``. Implemented by the motion stack.
+        """Release the held object inside ``container`` (``pipeline/place_box.py``, cuRobo planner).
 
-        Until then it fails closed. The clearances (approach height above the rim,
-        release height above the floor) belong here, never to the plan.
-        """
-        raise SkillFailure("place_in", "not_implemented",
-                           "RealBackend.place_in has no implementation yet; nothing was sent",
-                           object_id=container)
+        carry -> pre-place over the opening -> descend -> open -> retreat over the opening. Every
+        phase is planned before anything moves, with the object attached in cuRobo and the box in
+        the world, and every phase passes the trajectory guard with the box walls added and the
+        held object's own clearance. The clearances are fixed here; nothing in the plan can lower
+        them. A refusal happens before motion, with the object still held."""
+        import math
+
+        from .place_box import BoxGeometry, HeldObject
+
+        plan = getattr(self, "_grasp_plan", None)
+        if plan is None:
+            raise SkillFailure("place_in", "nothing_held", "no grasp was made by this backend", object_id=container)
+        if self.box_geometry is None:
+            raise SkillFailure("place_in", "no_container_geometry", "no box_geometry hook is configured",
+                               object_id=container)
+        geo = self.box_geometry(container)
+        if not geo:
+            raise SkillFailure("place_in", "no_container_geometry", f"no geometry for {container!r}",
+                               object_id=container)
+        try:
+            box = BoxGeometry.from_dict(container, dict(geo))
+        except ValueError as exc:
+            raise SkillFailure("place_in", "no_container_geometry", str(exc), object_id=container) from exc
+        planner = getattr(self.executor, "plan_place", None)
+        if not callable(planner):
+            raise SkillFailure("place_in", "unreachable", "place_in needs the cuRobo planner (--planner curobo)",
+                               object_id=container)
+        cand = getattr(self, "_grasp_cand", None)
+        label = self._prompt_for(getattr(self, "_grasp_object", "") or "")
+        top = float(self.support_z()) if self.support_z is not None else float(plan.grasp[2, 3])
+        try:
+            held = HeldObject.from_grasp(label, plan.grasp, top, width_m=None if cand is None else cand.width_m)
+        except ValueError as exc:
+            raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
+        from .gripper_check import q_from_gap
+
+        widths = [w for w in (held.width, None if cand is None else cand.width_m) if w]
+        pp = planner(box, held, run_dir=getattr(self.perceive, "last_run", None),
+                     finger_q=q_from_gap(min(widths)) if widths else None)
+        evidence = {"box": box.to_dict(), "held": held.to_dict(), "place_plan": pp.to_dict()}
+        if not pp.ok:
+            raise SkillFailure("place_in", pp.code or "unreachable", pp.reason, evidence=evidence,
+                               object_id=container)
+        tgt = pp.target
+        evidence.update(release_z=round(float(tgt.T_release[2, 3]), 4),
+                        release_object_bottom_z=round(tgt.release_bottom_z, 4),
+                        clearance_m=round(tgt.opening_margin_m, 4), box_id=box.box_id,
+                        yaw_deg=round(math.degrees(tgt.yaw), 1), plan_ms=round(pp.plan_ms, 1))
+        self.executor.move("carry", tgt.T_pre)
+        self.executor.move("place_descend", tgt.T_release)
+        opened = self.executor.open_gripper()
+        if not opened:
+            raise SkillFailure("place_in", "release_failed", f"gripper did not confirm the release: {opened!r}",
+                               evidence=evidence, object_id=container)
+        self.executor.move("place_retreat", tgt.T_pre)
+        self.executor.move("place_exit", tgt.T_pre)
+        self._last_pose = tgt.T_pre
+        self._grasp_plan = None
+        self._placed = {"box": box, "held": held, "target": tgt, "plan": pp}
+        return SkillResult(True, "place_in", "ok", f"released in {container}", evidence)
 
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
         if self.hold_check is None:

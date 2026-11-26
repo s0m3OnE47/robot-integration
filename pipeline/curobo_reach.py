@@ -244,8 +244,10 @@ class CuroboReach:
     # -- commands --------------------------------------------------------------
     def set_world(self, *, table_top_z: float, points_body: Optional[np.ndarray] = None,
                   exclude_points: Optional[np.ndarray] = None, exclude_radius: float = 0.02,
-                  table: Optional[Dict[str, float]] = None, head: bool = True, voxel: float = 0.02) -> Dict[str, int]:
-        """Table cuboid (top at ``table_top_z``), camera head boxes, scene voxels minus the target."""
+                  table: Optional[Dict[str, float]] = None, head: bool = True, voxel: float = 0.02,
+                  extra_cuboids: Optional[List[Dict[str, Any]]] = None) -> Dict[str, int]:
+        """Table cuboid (top at ``table_top_z``), camera head boxes, scene voxels minus the target,
+        and ``extra_cuboids`` (exact solids such as a box's walls; ``{"name", "dims", "pose"}``)."""
         t = dict(x_near=0.161, x_far=1.00, y_min=-0.70, y_max=0.70, thickness=0.15)
         t.update(table or {})
         cub = [{"name": "table", "dims": [t["x_far"] - t["x_near"], t["y_max"] - t["y_min"], t["thickness"]],
@@ -267,9 +269,11 @@ class CuroboReach:
             vc = voxel_cuboids(P, table_top_z=table_top_z, voxel=voxel)
             cub += vc
             n_vox = len(vc)
+        extra = list(extra_cuboids or [])
+        cub += extra
         self._call({"cmd": "world", "cuboids": cub, "meshes": []})
         self.world_info = {"table": 1, "head_boxes": n_head, "scene_voxels": n_vox, "voxel_m": voxel,
-                           "table_top_z": table_top_z}
+                           "table_top_z": table_top_z, "extra_cuboids": len(extra)}
         return self.world_info
 
     def ik(self, T: np.ndarray, *, world: bool = True, seeds: Optional[np.ndarray] = None):
@@ -322,6 +326,37 @@ class CuroboReach:
         if h.get("goalset_index") is not None:
             h["goalset_index"] = min(int(h["goalset_index"]), n - 1)
         return h
+
+    # -- place planning (attached object) ---------------------------------------
+    def attach(self, q: Sequence[float], dims: Sequence[float], T_obj_tcp: np.ndarray, spheres: int = 48,
+               finger_q: Optional[float] = None) -> Dict[str, Any]:
+        """Carry a cuboid ``dims`` held at ``T_obj_tcp`` (object pose in the TCP frame), fixed to the TCP.
+
+        ``finger_q``: each finger's position when closed on it (metres, 0..0.044); the place planner's
+        fingers are moved there from the open weld. None keeps them open (conservative)."""
+        q0 = np.asarray(q, dtype=np.float32).reshape(self.dof)
+        T = np.asarray(T_obj_tcp, dtype=np.float32).reshape(4, 4)
+        with self._lock:
+            return self._call({"cmd": "attach", "dims": [float(v) for v in dims], "spheres": int(spheres),
+                               **({} if finger_q is None else {"finger_q": float(finger_q)})},
+                              q0.tobytes() + T.tobytes())
+
+    def detach(self) -> Dict[str, Any]:
+        with self._lock:
+            return self._call({"cmd": "detach"})
+
+    def plan_pose(self, q_start: Sequence[float], T_goal: np.ndarray, attempts: int = 10) -> Dict[str, Any]:
+        """Collision-free plan to one TCP pose, with whatever is attached. Planning only."""
+        q0 = np.asarray(q_start, dtype=np.float32).reshape(self.dof)
+        G = np.asarray(T_goal, dtype=np.float32).reshape(4, 4)
+        with self._lock:
+            return self._call({"cmd": "plan_pose", "attempts": int(attempts)}, q0.tobytes() + G.tobytes())
+
+    def plan_cspace(self, q_start: Sequence[float], q_goal: Sequence[float], attempts: int = 10) -> Dict[str, Any]:
+        q0 = np.asarray(q_start, dtype=np.float32).reshape(self.dof)
+        qg = np.asarray(q_goal, dtype=np.float32).reshape(self.dof)
+        with self._lock:
+            return self._call({"cmd": "plan_cspace", "attempts": int(attempts)}, q0.tobytes() + qg.tobytes())
 
     # -- reach with droop ------------------------------------------------------
     def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, max_iters: int = 6, tol_m: float = 5e-4,
@@ -505,6 +540,19 @@ class BranchFirstReach:
 
     def plan_grasp(self, q_start: Sequence[float], G: np.ndarray, *, solver: str = "branch", **kw: Any) -> Dict[str, Any]:
         return self.solver_for(solver).plan_grasp(q_start, G, **kw)
+
+    # place planning runs on the normal-branch solver: the droop model is characterised there
+    def attach(self, *a: Any, **kw: Any) -> Dict[str, Any]:
+        return self.normal.attach(*a, **kw)
+
+    def detach(self) -> Dict[str, Any]:
+        return self.normal.detach()
+
+    def plan_pose(self, *a: Any, **kw: Any) -> Dict[str, Any]:
+        return self.normal.plan_pose(*a, **kw)
+
+    def plan_cspace(self, *a: Any, **kw: Any) -> Dict[str, Any]:
+        return self.normal.plan_cspace(*a, **kw)
 
     @property
     def peak_mib(self) -> float:

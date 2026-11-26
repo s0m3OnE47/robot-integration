@@ -35,10 +35,38 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+# Joint limits MoveIt applies (openarm_bimanual_moveit_config/config/joint_limits.yaml): the base
+# the --speed scale multiplies. cuRobo plans at the URDF velocities and 10 rad/s^2, so a cuRobo leg is
+# never sent with its own timing: it is stretched until it is inside scale x these limits.
+MOVEIT_VEL_LIMITS = (16.754666, 16.754666, 5.445426, 5.445426, 20.943946, 20.943946, 20.943946)
+MOVEIT_ACC_LIMITS = (5.0,) * 7
+
+
+def time_scale(q: np.ndarray, dt: float, velocity_scale: float, acceleration_scale: float,
+               vel_limits: Sequence[float] = MOVEIT_VEL_LIMITS, acc_limits: Sequence[float] = MOVEIT_ACC_LIMITS) -> float:
+    """Factor k >= 1 to stretch a joint path's timing so it stays inside the scaled limits.
+
+    Uniform stretch: velocity falls by 1/k and acceleration by 1/k^2, so the path is unchanged
+    and the worst sample decides. Finite differences on the planner's own samples."""
+    q = np.asarray(q, dtype=np.float64).reshape(len(q), -1)
+    if len(q) < 2 or dt <= 0:
+        return 1.0
+    v = np.diff(q, axis=0) / dt
+    vl = np.asarray(vel_limits, dtype=np.float64)[: q.shape[1]] * float(velocity_scale)
+    k = float(np.max(np.abs(v) / vl)) if len(v) else 0.0
+    if len(q) >= 3:
+        a = np.diff(q, n=2, axis=0) / dt ** 2
+        al = np.asarray(acc_limits, dtype=np.float64)[: q.shape[1]] * float(acceleration_scale)
+        k = max(k, float(np.sqrt(np.max(np.abs(a) / al))))
+    return max(1.0, k)
+
+
 PLANNERS = ("curobo", "moveit")
 DEFAULT_PLANNER = "curobo"
 MAX_PLAN_TRIES = 8          # candidates planned (MotionGen + guards) before giving up
-LEG_OF_PHASE = {"pregrasp": "approach", "grasp": "grasp", "lift_short": "lift", "lift": "lift"}
+LEG_OF_PHASE = {"pregrasp": "approach", "grasp": "grasp", "lift_short": "lift", "lift": "lift",
+                "carry": "carry", "place_descend": "descend", "place_retreat": "retreat", "place_exit": "exit",
+                "place_home": "home_back"}
 
 
 def resolve_planner(name: Optional[str] = None) -> str:
@@ -74,16 +102,22 @@ class Leg:
         return SimpleNamespace(joint_names=list(self.joint_names),
                                points=[SimpleNamespace(positions=[float(v) for v in q]) for q in self.q])
 
-    def to_ros(self) -> Any:  # pragma: no cover - needs ROS
+    def duration_s(self, velocity_scale: float = 1.0, acceleration_scale: float = 1.0) -> float:
+        """Execution time once retimed to the scaled MoveIt limits (what :meth:`to_ros` sends)."""
+        k = time_scale(self.q, self.dt, velocity_scale, acceleration_scale)
+        return float(len(self.q) * self.dt * k)
+
+    def to_ros(self, velocity_scale: float, acceleration_scale: float) -> Any:  # pragma: no cover - needs ROS
         from builtin_interfaces.msg import Duration
         from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
+        k = time_scale(self.q, self.dt, velocity_scale, acceleration_scale)
         jt = JointTrajectory()
         jt.joint_names = list(self.joint_names)
-        for k, q in enumerate(self.q):
+        for k_i, q in enumerate(self.q):
             pt = JointTrajectoryPoint()
             pt.positions = [float(v) for v in q]
-            t = (k + 1) * float(self.dt)
+            t = (k_i + 1) * float(self.dt) * k
             pt.time_from_start = Duration(sec=int(t), nanosec=int((t - int(t)) * 1e9))
             jt.points.append(pt)
         return jt
@@ -97,7 +131,13 @@ class CuroboPickExecutor:
     def __init__(self, inner: Any, scene: Any, *, arm: str = "left", guard: Any = None,
                  dry_run: bool = False, log: Callable[[str], None] = print,
                  reach_factory: Optional[Callable[[], Any]] = None, q_home: Optional[Sequence[float]] = None,
-                 home_xyz: Optional[Sequence[float]] = None) -> None:
+                 home_xyz: Optional[Sequence[float]] = None, velocity_scale: float = 0.05,
+                 acceleration_scale: float = 0.05) -> None:
+        from .autonomy import check_scales
+
+        check_scales(velocity_scale, acceleration_scale)   # refuses anything over the 0.25 ceiling
+        self.velocity_scale = float(velocity_scale)
+        self.acceleration_scale = float(acceleration_scale)
         from .droop import BIMANUAL_URDF, ChainModel, GravityModel
 
         self.inner = inner
@@ -112,6 +152,7 @@ class CuroboPickExecutor:
         self._q_home = None if q_home is None else np.asarray(q_home, dtype=np.float64)
         self._home_xyz = home_xyz
         self.legs: Dict[str, Leg] = {}
+        self.place_plan: Any = None
         self.history: List[Dict[str, Any]] = []
         self.vram_log: List[Dict[str, Any]] = []
         self.last_selection: Dict[str, Any] = {}
@@ -325,10 +366,167 @@ class CuroboPickExecutor:
         self.history.append({"select": info})
         return None, None, info
 
+    # -- place -----------------------------------------------------------------------
+    def plan_place(self, box: Any, held: Any, *, q_from: Optional[Sequence[float]] = None,
+                   run_dir: Optional[Path] = None, target_mask: Optional[np.ndarray] = None,
+                   finger_q: Optional[float] = None) -> Any:
+        """Plan ``place_in``: carry, descend, (release), retreat, home; guard every phase.
+
+        ``q_from``: where the carry starts (default: the end of the planned lift). Tries each
+        :func:`place_box.place_targets` orientation in turn; the first whose four phases all plan and
+        pass the guards wins. Nothing is relaxed: a refused phase refuses that orientation."""
+        from . import place_box as pb
+        from .table_guard import TrajectoryGuard
+
+        t0 = time.perf_counter()
+        plan = pb.PlacePlan(ok=False)
+        self.place_plan = plan
+        try:
+            targets = pb.place_targets(box, held)
+        except pb.PlaceRefused as exc:
+            plan.code, plan.reason = exc.code, exc.detail
+            plan.tried.append({"refused": exc.detail, **exc.evidence})
+            return plan
+        if q_from is None:
+            lift = self.legs.get("lift")
+            if lift is None:
+                plan.code, plan.reason = "unreachable", "no planned lift to carry from"
+                return plan
+            q_from = lift.q[-1]
+        q0 = np.asarray(q_from, dtype=np.float64).reshape(-1)[:7]
+        q_home = self._q_home if self._q_home is not None else self.q_start()
+        if self.guard is None:
+            plan.code, plan.reason = "unreachable", "no trajectory guard configured: refusing to plan a place"
+            return plan
+        top = float(self._scene().table_top_z)
+        # world: table + head + camera voxels outside the box (and off the object just picked) + exact box
+        pts = None
+        if run_dir is not None and (Path(run_dir) / "depth.npy").exists():
+            from . import calib as calib_mod
+            from . import obstacles as ob
+            from .grasp_sampler import mask_points
+            from .obstacles import load_T_body_cam
+
+            depth = np.load(Path(run_dir) / "depth.npy").astype(np.float64)
+            K = calib_mod.get_rectified_K(json.loads((Path(run_dir) / "params.json").read_text()))
+            T = load_T_body_cam(None)
+            pts = ob.backproject_body(depth, K, T)
+            pts = pts[~box.outer_contains_xy(pts, pad=0.03)]
+            if target_mask is not None:
+                import cv2
+                from scipy.spatial import cKDTree
+
+                excl = mask_points(depth, cv2.dilate(target_mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0]
+                if len(excl):
+                    d, _ = cKDTree(excl).query(pts, distance_upper_bound=0.02)
+                    pts = pts[~np.isfinite(d)]
+        r = self.reach()
+        w = r.set_world(table_top_z=top, points_body=pts, extra_cuboids=box.curobo_cuboids())
+        plan.attach["world"] = dict(w)
+        scene_b = pb.scene_with_box(self.scene, box)
+        guard_b = TrajectoryGuard(scene_b, self.arm, droop=True, log=lambda *_: None)
+        names = list(getattr(r, "joint_names", [])) or [f"openarm_{self.arm}_joint{k}" for k in range(1, 8)]
+        for tgt in targets:
+            rec: Dict[str, Any] = {"target": tgt.to_dict(), "phases": {}}
+            plan.tried.append(rec)
+            att = r.attach(q0, (held.length, held.width, held.height), held.T_obj_tcp, finger_q=finger_q)
+            plan.attach.update({"spheres": att.get("spheres"), "sphere_bbox_tcp": att.get("sphere_bbox_tcp"),
+                                "finger_q": finger_q})
+            legs: Dict[str, Leg] = {}
+            q = q0
+            ok = True
+            # Droop-compensated joint goals, as for the pick: the arm settles tau_g/kp below its command,
+            # so the command is the configuration whose SETTLED pose is the target. Planned as joint goals,
+            # which also hold the normal branch. Pre-place is solved near the carry start, release near
+            # the pre-place (``continuity``), so the descent is a short joint move.
+            q_pre, i_pre = self.gm.compensate(tgt.T_pre, q0=q0, orient=True, continuity=True)
+            q_rel = i_rel = None
+            if q_pre is not None:
+                q_rel, i_rel = self.gm.compensate(tgt.T_release, q0=q_pre, orient=True, continuity=True)
+            rec["compensation"] = {"pre": None if q_pre is None else {k: i_pre.get(k) for k in
+                                                                      ("residual_mm", "margin_rad", "sag_at_solution_mm")},
+                                   "release": None if q_rel is None else {k: i_rel.get(k) for k in
+                                                                          ("residual_mm", "margin_rad", "sag_at_solution_mm")}}
+            if q_pre is None or q_rel is None:
+                why = (i_pre if q_pre is None else i_rel).get("reason", "no compensated IK")
+                rec["phases"]["compensate"] = {"refused": f"droop compensation: {why}"}
+                plan.reason, plan.code = f"droop compensation: {why}", "unreachable"
+                r.detach()
+                continue
+            rec["q_pre"] = [round(float(v), 4) for v in q_pre]
+            rec["q_release"] = [round(float(v), 4) for v in q_rel]
+            # Leave the box sideways at pre-place height before heading home: home can sit lower than the
+            # pre-place, and a straight joint move would bring the hand down across the far wall.
+            q_exit = T_exit = None
+            i_exit: Dict[str, Any] = {}
+            for T_try in pb.exit_poses(box, tgt.T_pre, self.gm.model.tcp_pose(q_home)[:3, 3]):
+                q_exit, i_exit = self.gm.compensate(T_try, q0=q_pre, orient=True, continuity=True)
+                if q_exit is not None:
+                    T_exit = T_try
+                    break
+            if q_exit is None:
+                rec["phases"]["compensate"] = {"refused": f"droop compensation (exit): {i_exit.get('reason')}"}
+                plan.reason, plan.code = f"droop compensation (exit): {i_exit.get('reason')}", "unreachable"
+                r.detach()
+                continue
+            rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
+            steps = (("carry", "cspace", q_pre, True), ("descend", "cspace", q_rel, True),
+                     ("retreat", "cspace", q_pre, False), ("exit", "cspace", q_exit, False),
+                     ("home_back", "cspace", q_home, False))
+            for name, kind, goal, holding in steps:
+                if not holding and "detached" not in rec:
+                    r.detach()
+                    rec["detached"] = True
+                res = r.plan_pose(q, goal) if kind == "pose" else r.plan_cspace(q, goal)
+                ph = {"plan_ms": round(float(res.get("ms", 0.0)), 1), "success": bool(res.get("success"))}
+                rec["phases"][name] = ph
+                if not res.get("success") or not res.get("traj"):
+                    ph["refused"] = f"cuRobo: no plan ({res.get('status')})"
+                    ok = False
+                    break
+                leg = Leg(name, names, np.asarray(res["traj"]["q"], dtype=np.float64), float(res["traj"]["dt"]))
+                try:
+                    rep = guard_b(f"place_{name}", leg.as_trajectory())
+                    leg.guard = {"ok": True, "min_clearance_mm": round(float(rep.min_clearance_m) * 1e3, 1),
+                                 "worst": f"{rep.worst_point} vs {rep.worst_box}"}
+                except Exception as exc:  # noqa: BLE001 - any refusal refuses the orientation
+                    leg.guard = {"ok": False, "reason": str(exc)}
+                if leg.guard["ok"] and holding:
+                    ho = pb.check_held_object(scene_b, self.gm.model, self.gm, held, leg.q, name=f"place_{name}")
+                    leg.guard["held_object"] = ho
+                    if not ho["ok"]:
+                        leg.guard.update(ok=False, reason=ho["reason"])
+                ph["guard"] = leg.guard
+                ph["duration_s"] = round(leg.duration_s(self.velocity_scale, self.acceleration_scale), 2)
+                if not leg.guard["ok"]:
+                    ph["refused"] = f"guard: {leg.guard.get('reason')}"
+                    ok = False
+                    break
+                legs[name] = leg
+                q = leg.q[-1]
+            if "detached" not in rec:
+                r.detach()
+            if ok:
+                plan.ok, plan.target, plan.legs = True, tgt, legs
+                plan.reason = f"placed at yaw {math.degrees(tgt.yaw):.0f} deg, all phases guarded"
+                break
+            first = next((v["refused"] for v in rec["phases"].values() if v.get("refused")), "refused")
+            plan.reason, plan.code = first, "unreachable"
+        plan.plan_ms = (time.perf_counter() - t0) * 1e3
+        self.history.append({"place_plan": plan.to_dict()})
+        self.log(f"  place plan: {'OK' if plan.ok else 'REFUSED'} ({plan.reason}) in {plan.plan_ms:.0f} ms")
+        return plan
+
     # -- motion --------------------------------------------------------------------
     def move(self, name: str, T_base: np.ndarray) -> None:
         phase = LEG_OF_PHASE.get(name)
-        leg = self.legs.get(phase) if phase else None
+        if name == "home" and self.place_plan is not None and self.place_plan.ok \
+                and "home_back" in self.place_plan.legs and not self.place_plan.legs["home_back"].guard.get("sent"):
+            phase = "home_back"          # after a place: the planned, guarded way home from over the box
+        legs = self.legs
+        if phase in ("carry", "descend", "retreat", "exit", "home_back"):
+            legs = self.place_plan.legs if self.place_plan is not None and self.place_plan.ok else {}
+        leg = legs.get(phase) if phase else None
         if leg is None:
             if self.dry_run:
                 self.history.append({"move": name, "dry_run": True, "planned_by": "none (not part of the cuRobo pick)"})
@@ -340,7 +538,11 @@ class CuroboPickExecutor:
             from .autonomy import ExecutionError
 
             raise ExecutionError(f"{name}: cuRobo leg was refused by the guard: {leg.guard}")
-        entry = {"move": name, "leg": phase, "points": int(len(leg.q)), "guard": leg.guard, "dry_run": self.dry_run}
+        if phase == "home_back":
+            leg.guard["sent"] = True
+        entry = {"move": name, "leg": phase, "points": int(len(leg.q)), "guard": leg.guard, "dry_run": self.dry_run,
+                 "duration_s": round(leg.duration_s(self.velocity_scale, self.acceleration_scale), 2),
+                 "velocity_scale": self.velocity_scale}
         self.history.append(entry)
         if self.dry_run:
             self.log(f"  dry run: {name} = cuRobo {phase} leg ({len(leg.q)} points), guarded, NOT executed")
@@ -350,7 +552,8 @@ class CuroboPickExecutor:
             from .autonomy import ExecutionError
 
             raise ExecutionError(f"{name}: no executor can run a joint trajectory")
-        runner(name, T_base, True, leg.to_ros(), "curobo")  # validator runs again inside, then executes
+        # retimed to the executor's speed scale; the validator runs again inside, then executes
+        runner(name, T_base, True, leg.to_ros(self.velocity_scale, self.acceleration_scale), "curobo")
         if name == "lift":
             self.legs = {}
 

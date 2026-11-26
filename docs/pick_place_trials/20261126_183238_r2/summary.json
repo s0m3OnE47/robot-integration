@@ -1,0 +1,107 @@
+{
+ "n": 4,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": 50491.5,
+ "median_place_plan_ms": 15446.3,
+ "median_trial_ms": 77185.5,
+ "median_exec_s_at_speed": 11.1,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "place_in": 4
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261112_130235",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation (exit): cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 50785.2,
+   "grasp_motiongen_ms": 289.8,
+   "place_plan_ms": 15131.3,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.1,
+    0.1,
+    0.2
+   ],
+   "exec_s_at_speed": 11.3,
+   "trial_ms": 77061.4,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261112_130259",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation (exit): cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 50197.8,
+   "grasp_motiongen_ms": 296.4,
+   "place_plan_ms": 15952.5,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    1.8,
+    0.1,
+    -1.4
+   ],
+   "exec_s_at_speed": 10.9,
+   "trial_ms": 77309.7,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T03",
+   "capture": "20261112_130324",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation (exit): cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 51494.9,
+   "grasp_motiongen_ms": 298.6,
+   "place_plan_ms": 15761.4,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    1.1,
+    -0.1,
+    0.8
+   ],
+   "exec_s_at_speed": 10.8,
+   "trial_ms": 78557.9,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T04",
+   "capture": "20261112_130348",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation (exit): cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.5514648495214565,
+   "grasp_select_ms": 49714.9,
+   "grasp_motiongen_ms": 276.1,
+   "place_plan_ms": 15042.2,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.1,
+    -0.0,
+    0.2
+   ],
+   "exec_s_at_speed": 11.3,
+   "trial_ms": 75886.3,
+   "motion_sent": 0
+  }
+ ]
+}

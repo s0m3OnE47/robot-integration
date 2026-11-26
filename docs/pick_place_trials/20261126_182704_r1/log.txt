@@ -1,0 +1,116 @@
+=== pick/place trials 20261126_182704_r1: 4 trial(s), DRY RUN, api tara ===
+
+--- T01 capture 20261112_130235
+  table init: top 0.2374 m (spread 2.266401957873865 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    seg 2 (remote control): 1718 px -> 33 candidates
+    19 candidate(s) kept, 36 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130235
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 33 candidates
+    12 candidate(s) kept, 21 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130235
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1415 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 15.4 s
+  vram: cuRobo loaded: 2584 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 369 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 11 reachable grasp(s) (straight, elongation 3.44)
+  cuRobo reach seg 2: 22/22 feasible on the normal branch (1069 ms)
+  table guard curobo_approach: min clearance +55.1 mm (need 37) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.1 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.1 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#4 [perception] TCP [0.2845, 0.1235, 0.2504] width 39.6 mm: MotionGen ok in 296.9 ms; guards: approach ok (55.1 mm), grasp ok (5.1 mm), lift ok (5.1 mm)
+  ok   grasp(object='remote_control_2')
+  ok   verify_hold(object='remote_control_2')
+  place plan: REFUSED (guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)) in 14621 ms
+  FAIL place_in(container='box_900') -> unreachable: guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+--- T01: FAIL at place_in guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+
+--- T02 capture 20261112_130259
+  table init: top 0.2374 m (spread 2.266401957873865 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (brush): 2404 px -> 26 candidates
+    seg 2 (remote control): 1724 px -> 30 candidates
+    25 candidate(s) kept, 31 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130259
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1724 px -> 30 candidates
+    12 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130259
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1410 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 14.1 s
+  vram: cuRobo loaded: 2594 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 387 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.42)
+  cuRobo reach seg 2: 22/22 feasible on the normal branch (1103 ms)
+  table guard curobo_approach: min clearance +57.7 mm (need 33) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.3 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#5 [perception] TCP [0.302, 0.1415, 0.2504] width 38.9 mm: MotionGen ok in 289.5 ms; guards: approach ok (57.7 mm), grasp ok (4.3 mm), lift ok (4.3 mm)
+  ok   grasp(object='remote_control_2')
+  ok   verify_hold(object='remote_control_2')
+  place plan: REFUSED (guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)) in 14656 ms
+  FAIL place_in(container='box_900') -> unreachable: guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+--- T02: FAIL at place_in guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+
+--- T03 capture 20261112_130324
+  table init: top 0.2374 m (spread 2.266401957873865 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (brush): 2372 px -> 23 candidates
+    seg 2 (remote control): 1718 px -> 35 candidates
+    28 candidate(s) kept, 30 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130324
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 35 candidates
+    15 candidate(s) kept, 20 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130324
+  cuRobo grasp selection: 15 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1407 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 15.3 s
+  vram: cuRobo loaded: 2593 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 399 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.43)
+  cuRobo reach seg 2: 25/25 feasible on the normal branch (1160 ms)
+  table guard curobo_approach: min clearance +57.9 mm (need 33) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.5 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.5 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#5 [perception] TCP [0.301, 0.1417, 0.2504] width 39.2 mm: MotionGen ok in 294.4 ms; guards: approach ok (57.9 mm), grasp ok (5.5 mm), lift ok (5.5 mm)
+  ok   grasp(object='remote_control_2')
+  ok   verify_hold(object='remote_control_2')
+  place plan: REFUSED (guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)) in 14407 ms
+  FAIL place_in(container='box_900') -> unreachable: guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+--- T03: FAIL at place_in guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+
+--- T04 capture 20261112_130348
+  table init: top 0.2374 m (spread 2.5514648495214565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (brush): 2374 px -> 24 candidates
+    seg 2 (remote control): 1718 px -> 30 candidates
+    21 candidate(s) kept, 33 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130348
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 30 candidates
+    14 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130348
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1407 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 14.8 s
+  vram: cuRobo loaded: 2594 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 311 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 12 reachable grasp(s) (straight, elongation 3.44)
+  cuRobo reach seg 2: 23/25 feasible on the normal branch (1007 ms)
+  table guard curobo_approach: min clearance +55.2 mm (need 37) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.1 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.1 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#3 [perception] TCP [0.2844, 0.1237, 0.2504] width 39.9 mm: MotionGen ok in 270.0 ms; guards: approach ok (55.2 mm), grasp ok (5.1 mm), lift ok (5.1 mm)
+  ok   grasp(object='remote_control_2')
+  ok   verify_hold(object='remote_control_2')
+  place plan: REFUSED (guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)) in 14024 ms
+  FAIL place_in(container='box_900') -> unreachable: guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+--- T04: FAIL at place_in guard: place_home_back: hand_tcp(0.0, 0.04, 0.005) comes +32.3 mm from static_box_900_wall_l+ near waypoint 8 (need >= 40 mm, droop included)
+
+=== 0/4 passed; failures by stage {'place_in': 4}; median select 49650.2 ms, place plan 14513.7 ms, trial 75511.0 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261126_182704_r1

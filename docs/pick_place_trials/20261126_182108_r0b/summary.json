@@ -1,0 +1,107 @@
+{
+ "n": 4,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": 51141.2,
+ "median_place_plan_ms": 13748.9,
+ "median_trial_ms": 76271.9,
+ "median_exec_s_at_speed": 11.1,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "place_in": 4
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261112_130235",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_descend: hand_tcp(0.0, -0.04, 0.005) comes -2.3 mm from static_box_900_wall_w- near waypoint 7 (need >= 13 mm, droop included)",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 52388.6,
+   "grasp_motiongen_ms": 285.8,
+   "place_plan_ms": 13463.9,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.1,
+    0.1,
+    0.2
+   ],
+   "exec_s_at_speed": 11.3,
+   "trial_ms": 76863.8,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261112_130259",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_descend: hand_tcp(0.0, -0.04, 0.005) comes -2.3 mm from static_box_900_wall_w- near waypoint 7 (need >= 13 mm, droop included)",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 49842.0,
+   "grasp_motiongen_ms": 292.4,
+   "place_plan_ms": 13663.1,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    1.8,
+    0.1,
+    -1.4
+   ],
+   "exec_s_at_speed": 10.9,
+   "trial_ms": 74167.8,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T03",
+   "capture": "20261112_130324",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_descend: hand_tcp(0.0, -0.04, 0.005) comes -2.4 mm from static_box_900_wall_w- near waypoint 7 (need >= 13 mm, droop included)",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.266401957873865,
+   "grasp_select_ms": 51083.9,
+   "grasp_motiongen_ms": 297.7,
+   "place_plan_ms": 14160.1,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    1.1,
+    -0.1,
+    0.8
+   ],
+   "exec_s_at_speed": 10.8,
+   "trial_ms": 76068.9,
+   "motion_sent": 0
+  },
+  {
+   "trial": "T04",
+   "capture": "20261112_130348",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_descend: hand_tcp(0.0, -0.04, 0.005) comes -2.3 mm from static_box_900_wall_w- near waypoint 7 (need >= 13 mm, droop included)",
+   "table_top_z": 0.23739567441276305,
+   "table_spread_mm": 2.5514648495214565,
+   "grasp_select_ms": 51198.4,
+   "grasp_motiongen_ms": 269.5,
+   "place_plan_ms": 13834.7,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.1,
+    -0.0,
+    0.2
+   ],
+   "exec_s_at_speed": 11.3,
+   "trial_ms": 76474.8,
+   "motion_sent": 0
+  }
+ ]
+}

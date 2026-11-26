@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""Pick-and-place trial harness: "pick up the remote and put it in the box", N trials, logged.
+
+DRY RUN ONLY (this version refuses ``--live``): every stage runs except motion. Each trial:
+
+    1. table init      per-run table top from the capture (perception API, else the local fit), and a
+                       check: spread <= 3 mm, |top - config| <= 15 mm. The trial's scene uses that top.
+    2. the instruction through the real planner + backend (``run_instruction.build_dry_backend``,
+       ``planner.TemplateProposer``): scan -> grasp (cuRobo select + plan + guards) -> verify_hold
+       -> place_in (cuRobo place plan + guards) -> verify_placed -> home. Nothing is sent: the
+       executor records every leg it would run.
+    3. table watch     before each descent (grasp, place): re-measured; must agree with the init.
+
+Simulated in a dry run, and labelled so in the log: ``verify_hold`` (the encoder/torque verdict on the
+predicted finger stop at the object's width) and ``verify_placed`` (the remote's footprint at the
+predicted *settled* release pose against the box opening).
+
+Logged per trial (``<out>/<trial>/trial.json``, plus ``<out>/summary.json`` and ``summary.csv``):
+success or the failing stage + reason, plan time per phase, guard clearances, table top at init and
+at each descent, place clearance to the inner walls, predicted execution time per phase at the speed
+scale, grasp error (settled TCP vs target), and the place error (settled release vs box centre).
+
+    # recorded captures (a synthetic box, since no capture has one yet)
+    python3 scripts/pick_place_trials.py --captures 20261112_130235,20261112_130259 \\
+        --box-spec 0.24,0.27,0,0.18,0.12,0.06,0.005
+    # fresh passive captures, one per trial (camera only, no motion)
+    python3 scripts/pick_place_trials.py --fresh 10 --perception-api pipeline.tara_api
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import importlib
+import json
+import math
+import statistics
+import sys
+import time
+import traceback
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Callable, Dict, List, Optional
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT, ROOT / "scripts"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+DEFAULT_INSTRUCTION = "pick up the remote and put it in the box"
+DEFAULT_PROMPT = "remote control. box."
+CONFIG_TOP_Z = 0.2385
+TABLE_SPREAD_MAX_MM = 3.0
+TABLE_DELTA_MAX_MM = 15.0
+WATCH_DELTA_MAX_MM = 3.0
+PLACE_MARGIN_MIN_MM = 10.0
+OUT_ROOT = ROOT / "docs" / "pick_place_trials"
+
+
+# --------------------------------------------------------------------------- perception API
+class LocalPerception:
+    """Stand-in for the perception API until it lands: table from the capture, box from a spec.
+
+    Labelled ``source: local`` / ``synthetic`` in every log line it produces."""
+
+    name = "local"
+
+    def __init__(self, box_spec: Optional[str]) -> None:
+        self.box_spec = box_spec
+
+    def table_init(self, run_dir: Path) -> Dict[str, Any]:
+        from pipeline import obstacles as ob
+        from pipeline.table_guard import fit_table
+
+        run = ob.load_run(Path(run_dir))
+        pts = ob.backproject_body(run.depth, run.K, run.T_body_cam)
+        pts = pts[ob.workspace_mask(pts, ob.WORKSPACE)]
+        centres, _ = ob.voxel_downsample(pts, ob.VOXEL_M)
+        fit = fit_table(centres, CONFIG_TOP_Z, source=str(run_dir))
+        if fit is None:
+            return {"ok": False, "top_z": None, "reason": "no table plane within 30 mm of the config", "source": "local"}
+        # table points only: every segmented object (dilated 7 px) is cut out first
+        seg_p = Path(run_dir) / "sam2" / "segmap.npy"
+        tbl = pts
+        if seg_p.exists():
+            import cv2
+
+            seg = np.load(seg_p)
+            objm = cv2.dilate((seg > 0).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+            d = run.depth.astype(np.float64).copy()
+            d[objm] = 0.0                       # backproject_body drops depth <= 0
+            tbl = ob.backproject_body(d, run.K, run.T_body_cam)
+            tbl = tbl[ob.workspace_mask(tbl, ob.WORKSPACE)]
+        inl = tbl[np.abs(tbl[:, 2] - fit.top_z) < 0.008]
+        # spread (single frame, so not frame-to-frame repeatability): the plane's local height over the
+        # left arm's work area, 3x3 patches of 30 mm radius. A tilt or warp the flat guard table would
+        # miss shows here. Patches covered by objects have too few table points and are skipped.
+        patches = {}
+        for x in (0.22, 0.28, 0.34):
+            for y in (0.0, 0.15, 0.30):
+                m = np.hypot(inl[:, 0] - x, inl[:, 1] - y) < 0.03
+                if int(m.sum()) >= 200:
+                    patches[f"{x:.2f},{y:.2f}"] = float(np.median(inl[m, 2]))
+        if len(patches) < 4:
+            return {"ok": False, "top_z": round(float(fit.top_z), 4), "source": "local",
+                    "reason": f"only {len(patches)} work-area patches see the table"}
+        spread = (max(patches.values()) - min(patches.values())) * 1e3
+        delta = (fit.top_z - CONFIG_TOP_Z) * 1e3
+        ok = spread <= TABLE_SPREAD_MAX_MM and abs(delta) <= TABLE_DELTA_MAX_MM
+        return {"ok": bool(ok), "top_z": round(float(fit.top_z), 4), "spread_mm": round(float(spread), 2),
+                "spread_kind": "work-area patches, single frame",
+                "patch_dz_mm": {k: round((v - fit.top_z) * 1e3, 2) for k, v in patches.items()},
+                "delta_vs_config_mm": round(float(delta), 1), "n_points": int(fit.n_points),
+                "rms_mm": round(float(fit.rms_mm), 2), "tilt_deg": round(float(fit.tilt_deg), 2), "source": "local",
+                "reason": "" if ok else f"spread {spread:.1f} mm (max {TABLE_SPREAD_MAX_MM}) / delta {delta:.1f} mm "
+                                        f"(max {TABLE_DELTA_MAX_MM})"}
+
+    def table_watch(self, run_dir: Path, phase: str) -> Dict[str, Any]:
+        r = self.table_init(run_dir)
+        r["note"] = "dry run: re-measured on the same capture (no new frame without motion)"
+        return r
+
+    def box_geometry(self, run_dir: Path, container_id: str, table_top_z: float) -> Optional[Dict[str, Any]]:
+        if not self.box_spec:
+            return None
+        from pipeline.place_box import BoxGeometry
+
+        b = BoxGeometry.from_spec(self.box_spec, table_top_z=table_top_z, box_id=container_id).to_dict()
+        b["source"] = "synthetic (--box-spec), not perceived"
+        return b
+
+
+class TaraPerception:
+    """``pipeline.pickplace_perception`` (Tara, §13): per-run table from >= 3 captures, watch, box geometry.
+
+    With ``--box-spec`` the box is the synthetic one (recorded captures that have no box); the table is
+    still Tara's init on the captures."""
+
+    name = "tara"
+    min_captures = 3
+
+    def __init__(self, box_spec: Optional[str]) -> None:
+        from pipeline import pickplace_perception as PP
+
+        self.PP = PP
+        self.box_spec = box_spec
+        self.rt: Optional[Dict[str, Any]] = None
+
+    def table_init(self, run_dirs: Any) -> Dict[str, Any]:
+        dirs = [run_dirs] if isinstance(run_dirs, (str, Path)) else list(run_dirs)
+        rt = self.PP.table_init([str(d) for d in dirs], log=lambda *_a: None)
+        self.rt = rt
+        rt = dict(rt)
+        rt.pop("fits", None)
+        rt["captures"] = [Path(d).name for d in dirs]
+        rt["source"] = "pickplace_perception.table_init"
+        return rt
+
+    def table_watch(self, run_dir: Path, phase: str) -> Dict[str, Any]:
+        w = self.PP.table_watch(str(run_dir), phase, self.rt)
+        w["note"] = "dry run: re-measured on the trial's capture (no new frame without motion)"
+        return w
+
+    def height_at(self, x: float, y: float) -> float:
+        return float(self.PP.table_height_at(self.rt, x, y))
+
+    def box_geometry(self, run_dir: Path, container_id: str, table_top_z: float) -> Optional[Dict[str, Any]]:
+        if self.box_spec:
+            return LocalPerception(self.box_spec).box_geometry(run_dir, container_id, table_top_z)
+        g = self.PP.box_geometry(str(run_dir), container_id if "box" in container_id else "box",
+                                 table_z=table_top_z, held_offset_m=0.0125)
+        if not g.get("ok"):
+            return None
+        g["source"] = "pickplace_perception.box_geometry"
+        return g
+
+
+def load_api(spec: Optional[str], box_spec: Optional[str]) -> Any:
+    if not spec:
+        return LocalPerception(box_spec)
+    if spec == "tara":
+        return TaraPerception(box_spec)
+    mod, _, attr = spec.partition(":")
+    obj = importlib.import_module(mod)
+    return getattr(obj, attr)() if attr else obj
+
+
+# --------------------------------------------------------------------------- one trial
+class _StaticLive:
+    """``LiveScene`` stand-in that serves one in-memory scene (the config file is not touched)."""
+
+    def __init__(self, scene: Any) -> None:
+        self.scene = scene
+
+    def get(self) -> Any:
+        return self.scene
+
+
+def scene_with_top(top_z: float) -> Any:
+    from pipeline.table_guard import Box, LiveScene
+
+    sc = LiveScene().get()
+    t = sc.table
+    dz = float(top_z) - t.top_z
+    return replace(sc, table=Box(t.id, (t.center[0], t.center[1], t.center[2] + dz), t.size))
+
+
+def run_trial(trial_id: str, run_dir: Path, api: Any, args: Any, out: Path, log: Callable[[str], None],
+              init_dirs: Optional[List[Path]] = None) -> Dict[str, Any]:
+    import run_instruction as RI
+    from pipeline import planner as P
+    from pipeline import skills as S
+    from pipeline.gripper_check import close_command, hold_verdict, q_from_gap
+    from pipeline.place_box import known_dims
+
+    rec: Dict[str, Any] = {"trial": trial_id, "capture": run_dir.name, "dry_run": True, "ok": False,
+                           "stage": None, "reason": "", "phases": {}, "table": {}, "timing_ms": {}}
+    t_trial = time.perf_counter()
+
+    # 1. table init
+    t = time.perf_counter()
+    ti = api.table_init(init_dirs if (init_dirs and getattr(api, "min_captures", 1) > 1) else run_dir)
+    rec["timing_ms"]["table_init"] = round((time.perf_counter() - t) * 1e3, 1)
+    rec["table"]["init"] = ti
+    if not ti.get("ok"):
+        rec.update(stage="table_init", reason=ti.get("reason", "table init failed"))
+        if not getattr(args, "table_advisory", False) or ti.get("top_z") is None:
+            return rec
+        rec["table_init_failed_but_continued"] = True      # development only: the trial still fails
+    top = float(ti["top_z"])
+    live = _StaticLive(scene_with_top(top))
+    log(f"  table init: top {top:.4f} m (spread {ti.get('spread_mm')} mm, delta {ti.get('delta_vs_config_mm')} mm)")
+
+    # 2. backend, exactly the run_instruction dry stack, plus the hooks
+    world = RI.world_from_capture(run_dir, live.get())
+    bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt)
+    real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log)
+    real.dry_full = True
+    box_holder: Dict[str, Any] = {}
+
+    orig_scan = real.scan
+
+    def scan() -> Any:
+        res = orig_scan()
+        if not res.ok:
+            return res
+        objs = dict(res.outputs.get("objects", {}))
+        # the box: from the perception API's geometry (synthetic in the local stand-in)
+        cid = next((k for k, v in objs.items() if "box" in str(v.get("label", k)).lower()), "box_900")
+        geo = api.box_geometry(run_dir, cid, top)
+        if geo is None:
+            return res
+        box_holder[cid] = geo
+        objs[cid] = {**objs.get(cid, {}), "label": objs.get(cid, {}).get("label", cid), "xyz": geo["centre_xyz"],
+                     "top_z": geo["rim_z"], "container": True, "graspable": False, "visible": True}
+        return replace(res, outputs={**res.outputs, "objects": objs})
+
+    real.scan = scan
+    real.box_geometry = lambda cid: box_holder.get(cid)
+
+    def hold_check() -> Dict[str, Any]:
+        cand = getattr(real, "_grasp_cand", None)
+        dims = known_dims("remote")
+        cmd = close_command(known_width_m=dims[1] if dims else None,
+                            measured_width_m=None if cand is None else cand.width_m)
+        # dry run: the fingers are predicted to stop at the object's width
+        q_stop = q_from_gap(cmd["object_width_m"])
+        v = hold_verdict([q_stop] * 15, q_cmd=cmd["q_cmd"], object_width_m=cmd["object_width_m"])
+        v.update(source="simulated (dry run): predicted finger stop at the object's width", close_command=cmd)
+        rec["phases"]["verify_hold"] = v
+        return v
+
+    def placed_check(obj: str, container: str) -> Dict[str, Any]:
+        r = predicted_placement(executor, real)
+        rec["phases"]["verify_placed"] = r
+        return r
+
+    real.hold_check = hold_check
+    real.placed_check = placed_check
+
+    # table watch before each descent: wrap the two descents
+    orig_move = executor.move
+
+    def move(name: str, T: Any) -> None:
+        if name in ("grasp", "place_descend"):
+            w = api.table_watch(run_dir, name)
+            ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
+            w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
+            w["ok"] = ok
+            rec["table"][f"watch_before_{name}"] = w
+            if not ok:
+                from pipeline.autonomy import ExecutionError
+
+                raise ExecutionError(f"table watch before {name}: {w}")
+        return orig_move(name, T)
+
+    executor.move = move
+
+    # the grasp descent: in a dry run the grasp is planned, not moved, so the watch runs when it is planned
+    orig_grasp = real.grasp
+
+    def grasp(object: str) -> Any:  # noqa: A002
+        w = api.table_watch(run_dir, "grasp")
+        ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
+        w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
+        w["ok"] = ok
+        rec["table"]["watch_before_grasp"] = w
+        if not ok:
+            from pipeline.skills import SkillFailure
+
+            raise SkillFailure("grasp", "table_changed", f"table watch before the grasp descent: {w}", object_id=object)
+        return orig_grasp(object)
+
+    real.grasp = grasp
+
+    planner = P.Planner(P.TemplateProposer(None), log=lambda *_a: None)
+    runner = P.PlanRunner(planner, real, world, log=log)
+    t = time.perf_counter()
+    try:
+        report = runner.run(args.instruction)
+    except S.StagedStop as stop:          # not expected with dry_full; record it
+        rec.update(stage="staged_stop", reason=stop.reason)
+        report = None
+    except Exception as exc:  # noqa: BLE001 - a crash is a failed trial, not a crashed batch
+        rec.update(stage="exception", reason=f"{type(exc).__name__}: {exc}", traceback=traceback.format_exc())
+        report = None
+    rec["timing_ms"]["plan_runner"] = round((time.perf_counter() - t) * 1e3, 1)
+    if report is not None:
+        rec["report"] = report.to_dict()
+        rec["skills"] = [{"skill": r["call"]["skill"], "ok": r["result"]["ok"], "code": r["result"]["code"],
+                          "detail": r["result"]["detail"][:300], "ms": round(float(r["result"].get("duration_s", 0)) * 1e3, 1)}
+                         for r in report.records]
+        failed = [s for s in rec["skills"] if not s["ok"]]
+        skills_done = [s["skill"] for s in rec["skills"] if s["ok"]]
+        need = ["scan", "grasp", "verify_hold", "place_in", "verify_placed", "home"]
+        if report and all(n in skills_done for n in need) and not failed:
+            rec["ok"] = True
+            rec["stage"] = "done"
+        else:
+            rec["stage"] = failed[0]["skill"] if failed else (rec.get("stage") or "plan")
+            rec["reason"] = failed[0]["detail"] if failed else f"{report.status}: {report.reason}"
+    if rec.get("table_init_failed_but_continued"):
+        rec["downstream_ok"] = rec["ok"]
+        rec.update(ok=False, stage="table_init", reason=rec["table"]["init"].get("reason", ""))
+    collect_metrics(rec, executor, real, args)
+    # criterion checks the planner itself does not make
+    pl = rec.get("place") or {}
+    if rec["ok"] and (pl.get("settled_margin_mm") is None or pl["settled_margin_mm"] < PLACE_MARGIN_MIN_MM):
+        rec.update(ok=False, stage="place_margin",
+                   reason=f"settled footprint margin {pl.get('settled_margin_mm')} mm < {PLACE_MARGIN_MIN_MM} mm")
+    watched = [k for k in ("watch_before_grasp", "watch_before_place_descend") if k in rec["table"]]
+    if rec["ok"] and len(watched) < 2:
+        rec.update(ok=False, stage="table_watch", reason=f"table watched only before {watched}")
+    if rec["ok"] and rec.get("branches") and any(b != "normal" for b in rec["branches"]):
+        rec.update(ok=False, stage="branch", reason=f"non-normal branch used: {rec['branches']}")
+    rec["timing_ms"]["trial"] = round((time.perf_counter() - t_trial) * 1e3, 1)
+    close = getattr(executor, "close", None)
+    if callable(close):
+        close()
+    return rec
+
+
+def predicted_placement(executor: Any, real: Any) -> Dict[str, Any]:
+    """Where the remote would come to rest at release: settled TCP (droop) against the box."""
+    pp = getattr(executor, "place_plan", None)
+    placed = getattr(real, "_placed", None)
+    if pp is None or not pp.ok or placed is None:
+        return {"inside": None, "reason": "no place plan", "source": "simulated (dry run)"}
+    box, held, tgt = placed["box"], placed["held"], placed["target"]
+    q = pp.legs["descend"].q[-1]
+    gm = executor.gm
+    Ts = gm.model.tcp_pose(q - gm.predict(q).dq)
+    T_obj = Ts @ held.T_obj_tcp
+    yaw = math.atan2(T_obj[1, 0], T_obj[0, 0])
+    margin = box.opening_margin(T_obj[:3, 3], yaw, held.length, held.width)
+    bottom = float(T_obj[2, 3] - held.height / 2.0)
+    ok = margin >= 0.0 and bottom > box.floor_z
+    return {"inside": bool(ok), "settled_margin_mm": round(margin * 1e3, 1),
+            "planned_margin_mm": round(tgt.opening_margin_m * 1e3, 1),
+            "settled_object_centre": [round(float(v), 4) for v in T_obj[:3, 3]],
+            "box_centre_xy": [round(v, 4) for v in box.centre_xyz[:2]],
+            "place_error_xy_mm": [round((float(T_obj[i, 3]) - box.centre_xyz[i]) * 1e3, 1) for i in (0, 1)],
+            "object_bottom_z": round(bottom, 4), "floor_z": round(box.floor_z, 4), "rim_z": round(box.rim_z, 4),
+            "drop_mm": round((bottom - box.floor_z) * 1e3, 1),
+            "object_bottom_above_rim_mm": round((bottom - box.rim_z) * 1e3, 1),
+            "source": "simulated (dry run): settled release pose vs box opening"}
+
+
+def collect_metrics(rec: Dict[str, Any], executor: Any, real: Any, args: Any) -> None:
+    sel = getattr(executor, "last_selection", {}) or {}
+    ch = sel.get("chosen") or {}
+    if ch:
+        rec["grasp"] = {"tcp_xyz": ch.get("tcp_xyz"), "width_mm": ch.get("width_mm"), "source": ch.get("source"),
+                        "branch": ch.get("branch"), "plan_ms": ch.get("plan_ms"), "select_ms": sel.get("select_ms"),
+                        "candidates_tried": len(sel.get("tried", []))}
+        q = sel.get("q_cmd")
+        if q is not None:
+            gm = executor.gm
+            qa = np.asarray(q) - gm.predict(np.asarray(q)).dq
+            Ts = gm.model.tcp_pose(qa)
+            rec["grasp"]["settled_error_mm"] = [round((float(Ts[i, 3]) - ch["tcp_xyz"][i]) * 1e3, 1) for i in range(3)]
+    rec["branches"] = [ch.get("branch")] if ch else []
+    legs = {}
+    for name, leg in (getattr(executor, "legs", {}) or {}).items():
+        legs[name] = {"guard": leg.guard, "points": len(leg.q),
+                      "exec_s": round(leg.duration_s(args.speed, args.speed), 2)}
+    pp = getattr(executor, "place_plan", None)
+    if pp is not None:
+        for name, leg in pp.legs.items():
+            legs[f"place_{name}"] = {"guard": {k: v for k, v in leg.guard.items() if k != "held_object"},
+                                     "held_object": leg.guard.get("held_object"), "points": len(leg.q),
+                                     "exec_s": round(leg.duration_s(args.speed, args.speed), 2)}
+        rec["place"] = {"ok": pp.ok, "reason": pp.reason, "plan_ms": round(pp.plan_ms, 1),
+                        "target": None if pp.target is None else pp.target.to_dict(),
+                        "phase_plan_ms": {k: v.get("plan_ms") for t in pp.tried[-1:] for k, v in t.get("phases", {}).items()},
+                        "orientations_tried": len(pp.tried), "attach": pp.attach}
+        if pp.ok:
+            rec["place"].update({k: v for k, v in predicted_placement(executor, real).items()
+                                 if k not in ("inside", "source")})
+    rec["legs"] = legs
+    rec["exec_s_total_at_speed"] = round(sum(v["exec_s"] for v in legs.values()), 1)
+    rec["speed_scale"] = args.speed
+    sent = [h for h in getattr(executor, "history", []) if "move" in h and not h.get("dry_run", True)]
+    rec["motion_sent"] = len(sent)       # must be 0 in a dry run
+
+
+# --------------------------------------------------------------------------- batch
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--captures", help="comma-separated run dirs (names under outputs/grasp_runs or paths)")
+    src.add_argument("--fresh", type=int, help="take this many fresh passive captures, one per trial")
+    ap.add_argument("--instruction", default=DEFAULT_INSTRUCTION)
+    ap.add_argument("--prompt", default=DEFAULT_PROMPT)
+    ap.add_argument("--perception-api", default=None, help="module[:factory] with table_init/table_watch/box_geometry")
+    ap.add_argument("--box-spec", default=None, help="synthetic box for the local stand-in: x,y,yaw_deg,L,W,H,wall")
+    ap.add_argument("--speed", type=float, default=0.05)
+    ap.add_argument("--jetson", default="192.168.50.168")
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--repeat", type=int, default=1, help="recorded captures: run each this many times (planning variance)")
+    ap.add_argument("--table-advisory", action="store_true",
+                    help="development: a failed table init still fails the trial, but the later stages run")
+    ap.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
+    args = ap.parse_args(argv)
+    if args.live:
+        print("REFUSING: live trials are not enabled in this harness (dry run only until the live gate is given).")
+        return 2
+
+    api = load_api(args.perception_api, args.box_spec)
+    batch = datetime.now().strftime("%Y%m%d_%H%M%S") + (f"_{args.tag}" if args.tag else "")
+    out = OUT_ROOT / batch
+    out.mkdir(parents=True, exist_ok=True)
+    logf = (out / "log.txt").open("w")
+
+    def log(msg: str) -> None:
+        print(msg, flush=True)
+        logf.write(msg + "\n")
+        logf.flush()
+
+    if args.captures:
+        runs = [Path(c) if Path(c).is_absolute() else ROOT / "outputs" / "grasp_runs" / c for c in args.captures.split(",")]
+    else:
+        runs = []
+    n = len(runs) if runs else int(args.fresh)
+    if args.repeat > 1 and runs:
+        runs = [r for r in runs for _ in range(args.repeat)]
+        n = len(runs)
+    log(f"=== pick/place trials {batch}: {n} trial(s), DRY RUN, api {getattr(api, 'name', args.perception_api)} ===")
+    results: List[Dict[str, Any]] = []
+    for i in range(n):
+        tid = f"T{i + 1:02d}"
+        init_dirs: List[Path] = []
+        if args.fresh:
+            from pipeline.perceive import capture, detector_prompt
+
+            t = time.perf_counter()
+            k = max(1, getattr(api, "min_captures", 1))
+            for _ in range(k):                         # table init needs >= 3 fresh captures; the last is scanned
+                init_dirs.append(Path(capture(detector_prompt(args.prompt), jetson=args.jetson)))
+            run_dir = init_dirs[-1]
+            cap_ms = round((time.perf_counter() - t) * 1e3, 1)
+        else:
+            run_dir, cap_ms = runs[i], None
+            uniq = list(dict.fromkeys(runs))
+            init_dirs = [run_dir] + [r for r in uniq if r != run_dir][: max(0, getattr(api, "min_captures", 1) - 1)]
+        log(f"\n--- {tid} capture {run_dir.name}")
+        try:
+            rec = run_trial(tid, run_dir, api, args, out, log, init_dirs=init_dirs)
+        except Exception as exc:  # noqa: BLE001
+            rec = {"trial": tid, "capture": run_dir.name, "ok": False, "stage": "harness",
+                   "reason": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
+        rec.setdefault("timing_ms", {})["capture"] = cap_ms
+        (out / f"{tid}.json").write_text(json.dumps(rec, indent=1, default=str))
+        results.append(rec)
+        log(f"--- {tid}: {'PASS' if rec['ok'] else 'FAIL at ' + str(rec['stage'])} {rec.get('reason', '')[:200]}")
+    summarise(results, out, log)
+    return 0 if results and all(r["ok"] for r in results) else 1
+
+
+def summarise(results: List[Dict[str, Any]], out: Path, log: Callable[[str], None]) -> None:
+    def med(vals: List[float]) -> Optional[float]:
+        v = [x for x in vals if x is not None]
+        return round(statistics.median(v), 1) if v else None
+
+    rows = []
+    for r in results:
+        pl = r.get("place") or {}
+        g = r.get("grasp") or {}
+        rows.append({"trial": r["trial"], "capture": r["capture"], "ok": r["ok"], "stage": r.get("stage"),
+                     "reason": (r.get("reason") or "")[:160],
+                     "table_top_z": (r.get("table") or {}).get("init", {}).get("top_z"),
+                     "table_spread_mm": (r.get("table") or {}).get("init", {}).get("spread_mm"),
+                     "grasp_select_ms": g.get("select_ms"), "grasp_motiongen_ms": g.get("plan_ms"),
+                     "place_plan_ms": pl.get("plan_ms"), "place_margin_mm": pl.get("settled_margin_mm"),
+                     "place_error_xy_mm": pl.get("place_error_xy_mm"), "drop_mm": pl.get("drop_mm"),
+                     "grasp_settled_err_mm": g.get("settled_error_mm"),
+                     "exec_s_at_speed": r.get("exec_s_total_at_speed"), "trial_ms": (r.get("timing_ms") or {}).get("trial"),
+                     "motion_sent": r.get("motion_sent")})
+    summary = {"n": len(results), "passed": sum(1 for r in results if r["ok"]),
+               "consecutive_pass_from_end": next((i for i, r in enumerate(reversed(results)) if not r["ok"]), len(results)),
+               "median_grasp_select_ms": med([x["grasp_select_ms"] for x in rows]),
+               "median_place_plan_ms": med([x["place_plan_ms"] for x in rows]),
+               "median_trial_ms": med([x["trial_ms"] for x in rows]),
+               "median_exec_s_at_speed": med([x["exec_s_at_speed"] for x in rows]),
+               "min_place_margin_mm": min([x["place_margin_mm"] for x in rows if x["place_margin_mm"] is not None], default=None),
+               "failures_by_stage": {}, "rows": rows}
+    for r in results:
+        if not r["ok"]:
+            summary["failures_by_stage"][str(r.get("stage"))] = summary["failures_by_stage"].get(str(r.get("stage")), 0) + 1
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
+    with (out / "summary.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()) if rows else ["trial"])
+        w.writeheader()
+        for x in rows:
+            w.writerow(x)
+    log(f"\n=== {summary['passed']}/{summary['n']} passed; failures by stage {summary['failures_by_stage']}; "
+        f"median select {summary['median_grasp_select_ms']} ms, place plan {summary['median_place_plan_ms']} ms, "
+        f"trial {summary['median_trial_ms']} ms; min settled place margin {summary['min_place_margin_mm']} mm")
+    log(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

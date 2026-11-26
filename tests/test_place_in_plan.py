@@ -251,8 +251,10 @@ class RealBackendFailsClosedTest(unittest.TestCase):
         return backend.execute(call, S.PlanContext(**base))
 
     def test_place_in_without_an_implementation_sends_nothing(self):
+        # implemented now (pipeline/place_box.py): with no grasp made by this backend it still fails
+        # closed before any motion
         r = self.run_call(self.backend(), S.SkillCall("place_in", {"container": "box_3"}))
-        self.assertEqual(r.code, "not_implemented")
+        self.assertEqual(r.code, "nothing_held")
 
     def test_verify_hold_needs_a_hook(self):
         call = S.SkillCall("verify_hold", {"object": "remote_control_2"})

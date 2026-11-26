@@ -93,6 +93,18 @@ def make_proposer(args) -> P.Proposer:
     return P.TemplateProposer(fallback)
 
 
+def run_scene(args):
+    """The per-run table (``--run-table``) as a get()-able scene, or None to use the config + live file."""
+    if getattr(args, "run_table", None) is None:
+        return None
+    from pipeline.table_monitor import RunScene, load_run_table
+
+    rt = load_run_table(args.run_table)
+    if not rt.ok:
+        raise SystemExit(f"REFUSING: the run table {args.run_table} was refused: {rt.reason}")
+    return RunScene(rt, args.scene)
+
+
 def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
     """Compose the hardware stack. Imports ROS lazily."""
     from pipeline.autonomy import MoveItExecutor, WorkspaceBox
@@ -112,7 +124,9 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
     planner = resolve_planner(args.planner)
     log(f"pick planner: {planner}")
     if planner == "curobo":
-        executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, log=log)
+        # the speed scale reaches the cuRobo legs too: they are retimed before they are sent
+        executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, log=log,
+                                      velocity_scale=args.speed, acceleration_scale=args.speed)
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, jetson=args.jetson, log=log,
                                 scene=scene, scan_prompt=args.prompt)
     real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None),
@@ -224,6 +238,9 @@ def main(argv=None) -> int:
                       help="real pick path without ROS: perceive (--capture or a fresh capture), choose and plan the "
                            "grasp (cuRobo + guards), log it; nothing is sent to the arm")
     ap.add_argument("--capture", type=Path, default=None, help="recorded run dir for --dry-run-plan")
+    ap.add_argument("--run-table", type=Path, default=None,
+                    help="this run's measured table (table_monitor.init_run record, written by auto_session A3): "
+                         "the guards use its top instead of the config's, nothing is written")
     ap.add_argument("--planner", choices=["curobo", "moveit"], default=None,
                     help="pick planner (default: env OPENARM_PICK_PLANNER, else curobo)")
     ap.add_argument("--proposals", help="recorded proposals JSON instead of the LLM")
@@ -256,7 +273,7 @@ def main(argv=None) -> int:
         logf.write(msg + "\n")
         logf.flush()
 
-    live_for_world = LiveScene(args.scene) if args.scene else LiveScene()
+    live_for_world = run_scene(args) or (LiveScene(args.scene) if args.scene else LiveScene())
     run_dir = None
     if args.dry_run_plan:
         if args.capture is not None:
@@ -270,7 +287,7 @@ def main(argv=None) -> int:
              else world_from_capture(run_dir, live_for_world.get()))
     # LiveScene: the configured table, with the height tracked from perception by
     # publish_static_scene.py --watch --dynamic (outputs/table_live.json) when valid.
-    live = LiveScene(args.scene) if args.scene else LiveScene()
+    live = run_scene(args) or (LiveScene(args.scene) if args.scene else LiveScene())
     scene = live.get()
     problems = validate_regions(world, scene)
     if problems:
