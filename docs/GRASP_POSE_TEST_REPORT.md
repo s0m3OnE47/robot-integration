@@ -1342,3 +1342,33 @@ only, no arm motion). `docs/pickplace_scene_1126b.json`.
 * **Needed from the user:** move the box so that its opening centre is within x 0.20–0.28, y −0.06 … +0.19 (visible to
   the camera), e.g. long axis along body y, centre about (0.25, +0.10), with the remote kept clear of it. A 32 cm box
   there extends to y +0.26, beyond the camera's view (≈ +0.19), so a shorter box (≤ 25 cm) is better.
+
+### 13.8 Fresh read before the box/remote move (2026-11-26, 20:55 and 21:00)
+
+Two rounds of 3 passive captures, dry runs only, no arm motion, box + remote in view. The user had said "keep the new
+height" for an earlier 0.112 m reading and was moving the box and the remote; this is what the camera saw before and
+during that move.
+
+* **Table: unchanged, and it is not 0.112 m.**
+  * Round 1 (`_205533`, `_205618`, `_205656`): 0.2353 / 0.2360 / 0.2362 m → **0.2360 m**, spread **0.9 mm**, tilt
+    0.95–1.57°, Δ **−2.5 mm** vs config, camera→plane 523–524 mm at 33.2–33.3°.
+  * Round 2 (`_210019`, `_210059`, `_210147`): 0.2362 / 0.2369 / 0.2368 m → **0.2368 m**, spread **0.7 mm**, tilt
+    1.36–1.77°, Δ **−1.7 mm**, camera→plane 520–523 mm.
+  * Both rounds pass `table_init` (spread ≤ 3 mm, |Δ| ≤ 15 mm). The desk sits ~1.7–2.5 mm below the 0.2385 m config
+    value; **no config change is needed** and none was made.
+* **Box: rotated and taller than in §13.7, still in the old place.** Centre (0.368–0.381, −0.223 to −0.229), yaw
+  **−8…+5°** (long axis along body **x**, it was 86° / along y at 18:09), outer **314–326 × 101–112 mm**, opening
+  **304–316 × 91–102 mm**, rim **117–120 mm** above the table (was 96–101), wall 5 mm, floor +1.5–2.6 mm. Release
+  mode `above_rim`, TCP z 0.372–0.375 m. The mask is identical across all 6 captures (x 0.187–0.560, y −0.299 to
+  −0.124), so the box is standing still; the ±8° yaw and ±10 mm centre spread is estimate wobble on a rotated box,
+  not motion.
+* **Remote: unmoved.** Median (0.389, 0.070, 0.248), points x 0.333–0.459, y 0.048–0.093.
+* **In the agreed area (x 0.16–0.33, y −0.06 … +0.19)?** Box **no** (x 0.19–0.56, y −0.30 to −0.12). Remote **no**
+  (x 0.333–0.459; y is inside). Both are fully in the camera's view.
+* **Reach at the measured height:** the box centre is still 45–50 mm beyond the workspace x limit (0.33) and ~160 mm
+  to the right of the y limit, i.e. the §13.7 finding stands — the release there has no left-arm solution.
+* The 0.112 m question is moot on this measurement: the arm-zone numbers in §13.7 for a 0.112 m desk (reachable ∩
+  visible ≈ 17 × 25 cm; a 12.5 cm-opening box does not fit there with the remote clear) only apply if the desk is
+  actually that low, and it is not.
+
+Captures: `outputs/grasp_runs/20261126_205533`, `_205618`, `_205656`, `_210019`, `_210059`, `_210147`.
