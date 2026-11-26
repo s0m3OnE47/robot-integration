@@ -1372,3 +1372,22 @@ during that move.
   actually that low, and it is not.
 
 Captures: `outputs/grasp_runs/20261126_205533`, `_205618`, `_205656`, `_210019`, `_210059`, `_210147`.
+
+### 13.9 Box moved closer but still on the right: reach window (2026-11-26, 21:34)
+
+Captures `20261126_213420`, `_213501`, `_213537` after the user moved the box "closer" (dry runs only). Table init:
+0.2361 m, spread 0.9 mm, tilt 1.43°, Δ −2.4 mm — passes.
+
+* **Box:** centre **(0.392, −0.134)** (was 0.378, −0.227: 9 cm to the robot's left, 1.4 cm further out), yaw
+  **5.1–5.4°** (long side still front-back), outer 317 × 113–121 mm, opening 307 × 103–111 mm, rim 115–116 mm
+  (z 0.351), floor +5 mm, wall 5 mm. Release mode `above_rim`, TCP z 0.370.
+* **Remote:** (0.383, 0.050), points x 0.327–0.452, y 0.028–0.072 — nudged ~2 cm.
+* **Left-arm reach at the release height (0.370 m), droop-compensated IK, yaw −90 (the only reachable release yaw):**
+  * y ≤ −0.10: **no solution at any yaw** (0°, ±90°, 180°) for x 0.27–0.392 — the box cannot stay on the robot's right.
+  * Grid x 0.23–0.30 × y +0.02…+0.12: **every cell solves** (margin ≥ 0.14 rad), so the usable window is the
+    robot's left half of the table, and the box centre must sit in it.
+  * Right arm: no solution for the same place poses, nor for the remote's near end, so the pick and the place must
+    both be left-handed.
+* **What the user needs to do:** box centre ≈ (0.25, +0.10) — 25 cm out, 10 cm to the **robot's** left (the user's
+  right when standing at the table), long side left-right. The remote stays at (0.383, 0.050), 2.5 cm clear.
+  Annotated frame: `~/OpenBot/Shared/box_target_213537.png`.
