@@ -1,0 +1,25 @@
+{
+ "what": "12:34 scene, box rendered at -y 50 mm from its known solids (rearrange simulated, dry run)",
+ "rearrange": {
+  "kind": "box_push",
+  "push_m": 0.05,
+  "scene": "rendered solids + measured flap at the pushed pose",
+  "note": "rendered geometry, dry run only; not an approved scene"
+ },
+ "prompt": "remote control. box.",
+ "init": {
+  "captures": [
+   "20261127_123456",
+   "20261127_123456_2",
+   "20261127_123456_3",
+   "20261127_123457",
+   "20261127_123457_2"
+  ]
+ },
+ "trials": [
+  {
+   "capture": "20261127_123558_boxpush50w",
+   "from": "20261127_123558"
+  }
+ ]
+}

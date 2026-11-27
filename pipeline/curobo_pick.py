@@ -629,7 +629,26 @@ class CuroboPickExecutor:
                 r.detach()
                 rec["detached"] = True
                 q = leg_d.q[-1]
-                for name, goal in (("retreat", q_pre), ("exit", q_exit), ("home_back", q_home)):
+                # the retreat is the descent retraced (same configurations, reversed): reuse it instead of
+                # planning the same path again. The guard is evaluated on the reversed leg, as for any leg.
+                if leg_d.guard.get("ok"):
+                    lg = Leg("retreat", names, np.asarray(leg_d.q, dtype=np.float64)[::-1], leg_d.dt)
+                    try:
+                        rep = guard_b("place_retreat", lg.as_trajectory())
+                        lg.guard = {"ok": True, "min_clearance_mm": round(float(rep.min_clearance_m) * 1e3, 1),
+                                    "worst": f"{rep.worst_point} vs {rep.worst_box}", "reused_descend": True}
+                    except Exception as exc:  # noqa: BLE001
+                        lg.guard = {"ok": False, "reason": str(exc)}
+                    if lg.guard["ok"]:
+                        planned["retreat"] = lg
+                        q = lg.q[-1]
+                    else:
+                        ok = False
+                else:
+                    ok = False
+                for name, goal in (("exit", q_exit), ("home_back", q_home)):
+                    if not ok:
+                        break
                     lg = plan_leg(name, q, goal, False)
                     if lg is None:
                         ok = False

@@ -1,0 +1,61 @@
+{
+ "what": "12:34 scene, box rendered at -y 35 mm from its known solids (rearrange simulated, dry run)",
+ "rearrange": {
+  "kind": "box_push",
+  "push_m": 0.035,
+  "scene": "rendered solids + measured flap at the pushed pose",
+  "note": "rendered geometry, dry run only; not an approved scene"
+ },
+ "prompt": "remote control. box.",
+ "init": {
+  "captures": [
+   "20261127_123456",
+   "20261127_123456_2",
+   "20261127_123456_3",
+   "20261127_123457",
+   "20261127_123457_2"
+  ]
+ },
+ "trials": [
+  {
+   "capture": "20261127_123558_boxpush35w",
+   "from": "20261127_123558"
+  },
+  {
+   "capture": "20261127_123601_boxpush35w",
+   "from": "20261127_123601"
+  },
+  {
+   "capture": "20261127_123603_boxpush35w",
+   "from": "20261127_123603"
+  },
+  {
+   "capture": "20261127_123606_boxpush35w",
+   "from": "20261127_123606"
+  },
+  {
+   "capture": "20261127_123608_boxpush35w",
+   "from": "20261127_123608"
+  },
+  {
+   "capture": "20261127_123611_boxpush35w",
+   "from": "20261127_123611"
+  },
+  {
+   "capture": "20261127_123614_boxpush35w",
+   "from": "20261127_123614"
+  },
+  {
+   "capture": "20261127_123616_boxpush35w",
+   "from": "20261127_123616"
+  },
+  {
+   "capture": "20261127_123619_boxpush35w",
+   "from": "20261127_123619"
+  },
+  {
+   "capture": "20261127_123622_boxpush35w",
+   "from": "20261127_123622"
+  }
+ ]
+}

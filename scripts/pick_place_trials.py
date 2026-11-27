@@ -235,6 +235,10 @@ class SessionPerception:
             return None
         g = dict(g)
         g["source"] = "pickplace_perception session box" + (" (cached)" if g.get("cached") else " (re-measured)")
+        extra = BOX_EXTRA_CUBOIDS_BY_CAPTURE.get(Path(run_dir).name)
+        if extra:
+            g["collision_cuboids"] = list(g.get("collision_cuboids") or []) + list(extra)
+            g["extra_cuboids_source"] = "rendered push: flap solids at the pushed pose (dry run)"
         return g
 
 
@@ -621,6 +625,11 @@ def zones(args: Any) -> tuple:
 
 WORKSPACE_FLAG = "outside approved workspace, dry-run extension"
 
+# Dry-run rearrange scenes: extra collision solids (e.g. a container's flap voxels at the pushed pose)
+# keyed by capture name. The rendered image carries the box's walls/floor; the flap is not rendered
+# (a 2 cm voxel flap confuses the rim fit), so it is added to the collision world here. Never used live.
+BOX_EXTRA_CUBOIDS_BY_CAPTURE: Dict[str, List[Dict[str, Any]]] = {}
+
 
 def workspace_flags(rec: Dict[str, Any]) -> Dict[str, Any]:
     """Which planned TCP targets are outside the approved WorkspaceBox (they then rely on the dry-run extension)."""
@@ -748,6 +757,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--jaw-pitch-thin", type=float, default=0.0,
                     help="thin objects: keep reach-aware grasps tilted about the jaw axis up to this (deg); 0 = off")
     ap.add_argument("--max-trials", type=int, default=0, help="run only the first N trials")
+    ap.add_argument("--retry-grasp", action="store_true",
+                    help="dry run: after a grasp no_plan, re-perceive on the next capture once (closed loop)")
     ap.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.live:
@@ -847,6 +858,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         except Exception as exc:  # noqa: BLE001
             rec = {"trial": tid, "capture": run_dir.name, "ok": False, "stage": "harness",
                    "reason": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
+        if (getattr(args, "retry_grasp", False) and not rec.get("ok") and rec.get("stage") in ("grasp", "place_in")
+                and i + 1 < len(runs)):
+            nxt = runs[i + 1]
+            log(f"  {rec.get('stage')} failed: re-perceiving on {nxt.name} (one retry, dry run)")
+            try:
+                rec2 = run_trial(tid + "R", nxt, api, args, out, log, init_dirs=[nxt], session=session)
+            except Exception as exc:  # noqa: BLE001
+                rec2 = {"trial": tid + "R", "capture": nxt.name, "ok": False, "stage": "harness",
+                        "reason": f"{type(exc).__name__}: {exc}"}
+            rec2["retried_from"] = {"trial": rec.get("trial"), "capture": rec.get("capture"),
+                                    "stage": rec.get("stage"), "reason": (rec.get("reason") or "")[:300]}
+            (out / f"{tid}R.json").write_text(json.dumps(rec2, indent=1, default=str))
+            rec = rec2
         rec.setdefault("timing_ms", {})["capture"] = cap_ms
         if cap_detail is not None:
             rec["capture_timing_ms"] = cap_detail

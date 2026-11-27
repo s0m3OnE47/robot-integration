@@ -1,0 +1,16 @@
+{
+ "what": "box-push contact waypoints, settled (droop-compensated) clearance, dry run, capture 20261127_123558",
+ "method": "cuRobo world-free IK, then GravityModel.compensate; the settled q = q - predict(q).dq; clearance = min over hand/arm sample points of (box wall/flap cuboid sdf - sample radius, table z - radius); cuRobo closed-finger collision as a cross-check (0.0 = no penetration)",
+ "box": {"source": "docs/box_geom_1234.json", "near_wall_outer_y_m": 0.0639, "rim_z": 0.3447},
+ "chosen": {"face": "+X end pad", "lean_deg": 40, "side_lean_deg": 40, "contact_gap_m": 0.020,
+            "contact_xyz": [0.30, 0.0639, 0.264], "tcp_xyz": [0.3026, 0.0946, 0.2614],
+            "settled_clearance_mm": 5.7, "curobo_penetration_mm": 0.0,
+            "worst": "table, hand_tcp(-0.012, 0.008, 0.005)"},
+ "alternatives": [
+  {"tcp_xyz": [0.3225, 0.0955, 0.2612], "settled_clearance_mm": 5.6, "curobo_penetration_mm": 0.0},
+  {"tcp_xyz": [0.3525, 0.0969, 0.2611], "settled_clearance_mm": 5.5, "curobo_penetration_mm": 0.0}
+ ],
+ "with_7mm_tip_clearance_the_pad_corner_is_0.4mm_into_the_table": true,
+ "poses_with_ge_5mm_in_the_searched_grid": 19,
+ "poses_with_ge_5mm_and_no_curobo_penetration": 4
+}
