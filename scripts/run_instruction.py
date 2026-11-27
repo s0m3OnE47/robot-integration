@@ -146,7 +146,11 @@ def _pick_box(scene, zone=None):
     return _replace(base, zmin=max(base.zmin, workspace_zmin(scene)))
 
 
-def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD, pick_zone=None) -> S.WorldState:
+CONTAINER_WORDS = ("box", "bin", "tray", "crate")
+
+
+def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD, pick_zone=None,
+                       skip_grasp_labels=()) -> S.WorldState:
     """World for the planner from one capture (what auto_session's A4 writes): the cell's regions plus
     every object seen, ``<label>_<seg>``, marked stale so the plan must start with scan()."""
     from pipeline.autonomy import WorkspaceBox
@@ -154,7 +158,8 @@ def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD, p
     from pipeline.perceive import StereoPerceiver, perception_from_run, segment_labels
 
     box = _pick_box(scene, pick_zone)
-    perc = perception_from_run(run_dir, load_T_body_cam(None), box=box, table_top_z=scene.table_top_z, scene=scene)
+    perc = perception_from_run(run_dir, load_T_body_cam(None), box=box, table_top_z=scene.table_top_z, scene=scene,
+                               skip_grasp_labels=skip_grasp_labels)
     sp = StereoPerceiver(load_T_body_cam(None), capture_fn=lambda p: run_dir)
     sp.last_labels = segment_labels(run_dir)
     graspable = {sp.labeller(c.seg_id, None) for c in perc.candidates}

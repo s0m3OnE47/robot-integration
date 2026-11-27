@@ -323,6 +323,8 @@ class StereoPerceiver:
         self.log = log
         self.last_run: Optional[Path] = None
         self.last_labels: Dict[str, str] = {}
+        # label words whose segments get no grasp candidates (containers: a place target, never grasped)
+        self.skip_grasp_labels: tuple = ()
 
     def __call__(self, prompt: str, *, attempt: int, purpose: str) -> Perception:
         dp = detector_prompt(prompt, self.scan_prompt)
@@ -338,7 +340,8 @@ class StereoPerceiver:
         # other objects (or a recorded one, whatever the prompt) yields candidates for this object only
         only = dp.rstrip(".").strip() if prompt and dp.count(".") == 1 else None
         p = perception_from_run(run_dir, self.T_base_cam, box=self.box, only_label=only,
-                                table_top_z=None if sc is None else sc.table_top_z, scene=sc)
+                                table_top_z=None if sc is None else sc.table_top_z, scene=sc,
+                                skip_grasp_labels=self.skip_grasp_labels)
         for n in p.notes:
             self.log(f"    {n}")
         self.log(f"    {len(p.candidates)} candidate(s) kept, {len(p.rejections)} rejected -> {run_dir}")

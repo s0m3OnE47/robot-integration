@@ -168,6 +168,12 @@ class CuroboPickExecutor:
         # thin objects: keep reach-aware grasps tilted about the jaw axis up to this many degrees (0 = straighten
         # them, the default); see perceive.raise_thin_grasps(max_jaw_pitch_deg=...)
         self.jaw_pitch_thin_deg = 0.0
+        # drop release pose -> {"ok": n, "fail": n} from full planning earlier in this session (ordering only)
+        self.place_prior: Dict[Any, Dict[str, int]] = {}
+        # reach-aware sampler variant (tilt_deg, jaw_offset_deg) -> {"ok": n}: tried first next trial (ordering only)
+        self.grasp_prior: Dict[Any, Dict[str, int]] = {}
+        self._ra_meta: List[Dict[str, Any]] = []
+        self._ra_variant: Dict[int, Any] = {}
 
     # -- plumbing ------------------------------------------------------------------
     def __getattr__(self, item: str) -> Any:   # open_gripper, retreat, unfold_if_needed, ...
@@ -246,7 +252,8 @@ class CuroboPickExecutor:
         return self.reach().set_world(table_top_z=top, points_body=pts, exclude_points=excl,
                                       solvers=("ik", "checker", "grasp"))
 
-    def _reach_aware(self, run_dir: Path, seg_id: str, seg_info: Dict[str, Any], box: Any) -> List[Any]:
+    def _reach_aware(self, run_dir: Path, seg_id: str, seg_info: Dict[str, Any], box: Any,
+                     use_prior: bool = True) -> List[Any]:
         """Reach-aware candidates for one long object, through the same guard chain as perception."""
         from . import calib as calib_mod
         from .grasp_guards import jaw_width_guard
@@ -265,9 +272,12 @@ class CuroboPickExecutor:
         from .table_guard import PAD_HALF_X
 
         tilts = (0.0, 15.0) + ((25.0,) if self.jaw_pitch_thin_deg >= 25.0 else ())
+        prefer = [k for k, v in self.grasp_prior.items() if v.get("ok", 0) > 0] if use_prior else []
         # the whole pad on the object: no grasp station within a pad half-length of either end
         cands, info = sample_reachable_long(depth, m, K, T, self.reach(), self.gm, table_top_z=sc.table_top_z,
-                                            floor_z=box.zmin, tilts_deg=tilts, end_margin_m=PAD_HALF_X)
+                                            floor_z=box.zmin, tilts_deg=tilts, end_margin_m=PAD_HALF_X,
+                                            prefer_variants=prefer)
+        self._ra_meta = list(info.get("meta") or [])
         self.log(f"  reach-aware sampler seg {seg_id}: {len(cands)} reachable grasp(s) "
                  f"({info.get('skipped') or info.get('stage_used')}, elongation {info.get('elongation')})")
         if not cands:
@@ -276,7 +286,21 @@ class CuroboPickExecutor:
         kept, _rej = raise_thin_grasps(payload, T, box, seg_info, sc.table_top_z, scene=sc,
                                        max_jaw_pitch_deg=float(self.jaw_pitch_thin_deg))
         kept, _jr = jaw_width_guard(kept, depth=depth, masks={str(seg_id): m}, K=K, T_body_cam=T)
-        return [replace(c, seg_id=str(seg_id)) for c in kept]
+        # sampler variant of each kept candidate (by its index in the sampler's output), for the session prior
+        ids = {id(c): i for i, c in enumerate(cands)}
+        out = []
+        for c in kept:
+            c2 = replace(c, seg_id=str(seg_id))
+            # same station (xy), same approach (tool Z) and the same closing line (the sampler's frame closes
+            # along X, the TCP frame along Y; the guard chain may convert between them)
+            k = next((i for i, c0 in enumerate(cands)
+                      if np.allclose(c0.T_base[:2, 3], c.T_base[:2, 3], atol=2e-3)
+                      and np.allclose(c0.T_base[:3, 2], c.T_base[:3, 2], atol=2e-3)
+                      and max(abs(float(c0.T_base[:3, 0] @ c.T_base[:3, j])) for j in (0, 1)) > 0.999), None)
+            self._ra_variant[id(c2)] = self._ra_meta[k] if k is not None and k < len(self._ra_meta) else None
+            out.append(c2)
+        del ids
+        return out
 
     def _guard_legs(self, legs: Dict[str, Leg]) -> Tuple[bool, str]:
         if self.guard is None:
@@ -324,60 +348,70 @@ class CuroboPickExecutor:
             w = self._world_for(run_dir, mask)
             self.log(f"  cuRobo world for seg {sid}: table + {w.get('head_boxes')} head boxes + "
                      f"{w.get('scene_voxels')} FFS voxels (target cut out)")
-            pool = list(by_seg.get(sid, []))
-            if run_dir is not None and mask is not None:
-                pool += self._reach_aware(run_dir, sid, segs, box)
-            if not pool:
-                continue
-            Tb = np.stack([np.asarray(c.T_base, dtype=np.float64) for c in pool])
-            rr = self.reach().reach(Tb, self.gm, symmetric=True)
-            feas = [i for i in range(len(pool)) if rr.feasible[i] and (rr.branch is None or rr.branch[i] == "normal")]
-            self.log(f"  cuRobo reach seg {sid}: {len(feas)}/{len(pool)} feasible on the normal branch "
-                     f"({rr.timing_ms.get('total_ms', float('nan')):.0f} ms)")
-            for i in feas[:MAX_PLAN_TRIES]:
-                cand = pool[i]
-                if rr.flipped is not None and rr.flipped[i]:
-                    cand = replace(cand, T_base=Tb[i] @ np.diag([-1.0, -1.0, 1.0, 1.0]))
-                try:
-                    plan = plan_fn(cand)
-                except WorkspaceError as exc:
-                    info["tried"].append({"key": cand.key(), "refused": f"workspace: {exc}"})
+            # With a session prior the sampler tries the variants that worked before first; if none of those
+            # survives the full checks here, the sampler runs again without the prior (nothing else is skipped).
+            passes = (True, False) if self.grasp_prior else (False,)
+            for use_prior in passes:
+                pool = list(by_seg.get(sid, [])) if use_prior == passes[0] else []
+                n_perc = len(pool)
+                if run_dir is not None and mask is not None:
+                    pool += self._reach_aware(run_dir, sid, segs, box, use_prior=use_prior)
+                if not pool:
                     continue
-                standoff = float(np.linalg.norm(plan.pregrasp[:3, 3] - plan.grasp[:3, 3]))
-                lift = float(plan.lift[2, 3] - plan.grasp[2, 3])
-                G = self.reach().fk(np.asarray(rr.q_cmd[i])[None])
-                pl = self.reach().plan_grasp(q0, G, approach=standoff, lift=lift)
-                rec = {"key": cand.key(), "source": "reach_aware" if i >= len(by_seg.get(sid, [])) else "perception",
-                       "tcp_xyz": [round(float(v), 4) for v in cand.T_base[:3, 3]],
-                       "width_mm": None if cand.width_m is None else round(cand.width_m * 1e3, 1),
-                       "branch": rr.branch[i] if rr.branch else "normal",
-                       "plan_ms": round(float(pl.get("ms", 0.0)), 1), "plan_status": pl.get("status")}
-                if not pl.get("success"):
-                    rec["refused"] = f"MotionGen: {pl.get('status')}"
+                Tb = np.stack([np.asarray(c.T_base, dtype=np.float64) for c in pool])
+                rr = self.reach().reach(Tb, self.gm, symmetric=True)
+                feas = [i for i in range(len(pool)) if rr.feasible[i] and (rr.branch is None or rr.branch[i] == "normal")]
+                self.log(f"  cuRobo reach seg {sid}: {len(feas)}/{len(pool)} feasible on the normal branch "
+                         f"({rr.timing_ms.get('total_ms', float('nan')):.0f} ms)")
+                for i in feas[:MAX_PLAN_TRIES]:
+                    cand = pool[i]
+                    if rr.flipped is not None and rr.flipped[i]:
+                        cand = replace(cand, T_base=Tb[i] @ np.diag([-1.0, -1.0, 1.0, 1.0]))
+                    try:
+                        plan = plan_fn(cand)
+                    except WorkspaceError as exc:
+                        info["tried"].append({"key": cand.key(), "refused": f"workspace: {exc}"})
+                        continue
+                    standoff = float(np.linalg.norm(plan.pregrasp[:3, 3] - plan.grasp[:3, 3]))
+                    lift = float(plan.lift[2, 3] - plan.grasp[2, 3])
+                    G = self.reach().fk(np.asarray(rr.q_cmd[i])[None])
+                    pl = self.reach().plan_grasp(q0, G, approach=standoff, lift=lift)
+                    rec = {"key": cand.key(), "source": "reach_aware" if i >= n_perc else "perception",
+                           "tcp_xyz": [round(float(v), 4) for v in cand.T_base[:3, 3]],
+                           "width_mm": None if cand.width_m is None else round(cand.width_m * 1e3, 1),
+                           "branch": rr.branch[i] if rr.branch else "normal",
+                           "plan_ms": round(float(pl.get("ms", 0.0)), 1), "plan_status": pl.get("status")}
+                    if not pl.get("success"):
+                        rec["refused"] = f"MotionGen: {pl.get('status')}"
+                        info["tried"].append(rec)
+                        self.log(f"    {cand.key()}: MotionGen failed ({pl.get('status')}, {rec['plan_ms']} ms)")
+                        continue
+                    names = list(getattr(self.reach(), "joint_names", [])) or [f"openarm_{self.arm}_joint{k}" for k in range(1, 8)]
+                    legs = {ph: Leg(ph, names, np.asarray(v["q"], dtype=np.float64), float(v["dt"]))
+                            for ph, v in (pl.get("traj") or {}).items()}
+                    ok, why = self._guard_legs(legs)
+                    rec["guard"] = {k: v.guard for k, v in legs.items()}
+                    self.log(f"    {cand.key()} [{rec['source']}] TCP {rec['tcp_xyz']} width {rec['width_mm']} mm: "
+                             f"MotionGen ok in {rec['plan_ms']} ms; guards: "
+                             + ", ".join(f"{k} " + ("ok" if v.guard.get("ok") else "REFUSED" if v.guard else "not checked")
+                                         + (f" ({v.guard.get('min_clearance_mm')} mm)" if v.guard.get("ok") else "")
+                                         for k, v in legs.items()))
+                    if not ok:
+                        rec["refused"] = why
+                        info["tried"].append(rec)
+                        continue
                     info["tried"].append(rec)
-                    self.log(f"    {cand.key()}: MotionGen failed ({pl.get('status')}, {rec['plan_ms']} ms)")
-                    continue
-                names = list(getattr(self.reach(), "joint_names", [])) or [f"openarm_{self.arm}_joint{k}" for k in range(1, 8)]
-                legs = {ph: Leg(ph, names, np.asarray(v["q"], dtype=np.float64), float(v["dt"]))
-                        for ph, v in (pl.get("traj") or {}).items()}
-                ok, why = self._guard_legs(legs)
-                rec["guard"] = {k: v.guard for k, v in legs.items()}
-                self.log(f"    {cand.key()} [{rec['source']}] TCP {rec['tcp_xyz']} width {rec['width_mm']} mm: "
-                         f"MotionGen ok in {rec['plan_ms']} ms; guards: "
-                         + ", ".join(f"{k} " + ("ok" if v.guard.get("ok") else "REFUSED" if v.guard else "not checked")
-                                     + (f" ({v.guard.get('min_clearance_mm')} mm)" if v.guard.get("ok") else "")
-                                     for k, v in legs.items()))
-                if not ok:
-                    rec["refused"] = why
-                    info["tried"].append(rec)
-                    continue
-                info["tried"].append(rec)
-                info.update(chosen=rec, q_cmd=[round(float(v), 4) for v in rr.q_cmd[i]],
-                            q_start=[round(float(v), 4) for v in q0], select_ms=round((time.perf_counter() - t0) * 1e3, 1))
-                self.legs = legs
-                self.last_selection = info
-                self.history.append({"select": info})
-                return cand, plan, info
+                    var = self._ra_variant.get(id(pool[i]))
+                    if var is not None:
+                        key = (float(var["tilt_deg"]), float(var["jaw_offset_deg"]))
+                        self.grasp_prior.setdefault(key, {"ok": 0})["ok"] += 1
+                        rec["sampler_variant"] = {"tilt_deg": key[0], "jaw_offset_deg": key[1]}
+                    info.update(chosen=rec, q_cmd=[round(float(v), 4) for v in rr.q_cmd[i]],
+                                q_start=[round(float(v), 4) for v in q0], select_ms=round((time.perf_counter() - t0) * 1e3, 1))
+                    self.legs = legs
+                    self.last_selection = info
+                    self.history.append({"select": info})
+                    return cand, plan, info
         info["reason"] = ("no candidate is reachable on the normal branch, plannable by MotionGen and "
                           "accepted by the guards")
         info["select_ms"] = round((time.perf_counter() - t0) * 1e3, 1)
@@ -420,7 +454,7 @@ class CuroboPickExecutor:
             from . import drop_place as dp
 
             td = time.perf_counter()
-            drops = dp.drop_targets(box, held)
+            drops = dp.drop_targets(box, held, prior=self.place_prior)
             plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
             targets = list(targets) + drops
         if not targets:
@@ -499,6 +533,7 @@ class CuroboPickExecutor:
                 rec["phases"]["compensate"] = {"refused": f"droop compensation: {why}"}
                 plan.reason, plan.code = f"droop compensation: {why}", "unreachable"
                 r.detach()
+                self._note_place(tgt, False)
                 continue
             rec["q_pre"] = [round(float(v), 4) for v in q_pre]
             rec["q_release"] = [round(float(v), 4) for v in q_rel]
@@ -518,6 +553,7 @@ class CuroboPickExecutor:
                 rec["phases"]["compensate"] = {"refused": f"droop compensation (exit): {i_exit.get('reason')}"}
                 plan.reason, plan.code = f"droop compensation (exit): {i_exit.get('reason')}", "unreachable"
                 r.detach()
+                self._note_place(tgt, False)
                 continue
             rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
             # A drop crosses the box's near wall on the way over: first rise straight up above the lift to the
@@ -539,20 +575,16 @@ class CuroboPickExecutor:
                         rec["via_tcp"] = [round(float(v), 4) for v in T_via[:3, 3]]
                         carry_steps = (("carry_via", "cspace", q_via, True),)
                         break
-            steps = carry_steps + (("carry", "cspace", q_pre, True), ("descend", "cspace", q_rel, True),
-                     ("retreat", "cspace", q_pre, False), ("exit", "cspace", q_exit, False),
-                     ("home_back", "cspace", q_home, False))
-            for name, kind, goal, holding in steps:
-                if not holding and "detached" not in rec:
-                    r.detach()
-                    rec["detached"] = True
-                res = r.plan_pose(q, goal) if kind == "pose" else r.plan_cspace(q, goal)
+            # Holding phases are planned descend-first (the likeliest to fail: the release sits just over the
+            # rim), from the pre-place, then the carry; if the carry does not end exactly at the pre-place the
+            # descent is planned again from where it ends. Then, hand empty: retreat -> exit -> home.
+            def plan_leg(name: str, q_start: Any, goal: Any, holding: bool) -> Optional[Leg]:
+                res = r.plan_cspace(q_start, goal)
                 ph = {"plan_ms": round(float(res.get("ms", 0.0)), 1), "success": bool(res.get("success"))}
                 rec["phases"][name] = ph
                 if not res.get("success") or not res.get("traj"):
                     ph["refused"] = f"cuRobo: no plan ({res.get('status')})"
-                    ok = False
-                    break
+                    return None
                 leg = Leg(name, names, np.asarray(res["traj"]["q"], dtype=np.float64), float(res["traj"]["dt"]))
                 try:
                     rep = guard_b(f"place_{name}", leg.as_trajectory())
@@ -569,12 +601,43 @@ class CuroboPickExecutor:
                 ph["duration_s"] = round(leg.duration_s(self.velocity_scale, self.acceleration_scale), 2)
                 if not leg.guard["ok"]:
                     ph["refused"] = f"guard: {leg.guard.get('reason')}"
-                    ok = False
-                    break
-                legs[name] = leg
-                q = leg.q[-1]
+                    return None
+                return leg
+
+            planned: Dict[str, Leg] = {}
+            ok = False
+            leg_d = plan_leg("descend", q_pre, q_rel, True)
+            if leg_d is not None:
+                q = q0
+                ok = True
+                for name, _kind, goal, holding in carry_steps + (("carry", "cspace", q_pre, True),):
+                    lg = plan_leg(name, q, goal, holding)
+                    if lg is None:
+                        ok = False
+                        break
+                    planned[name] = lg
+                    q = lg.q[-1]
+                if ok and float(np.max(np.abs(np.asarray(q) - np.asarray(q_pre)))) > 1e-4:
+                    leg_d = plan_leg("descend", q, q_rel, True)          # start exactly where the carry ends
+                    ok = leg_d is not None
+            if ok:
+                planned["descend"] = leg_d
+                r.detach()
+                rec["detached"] = True
+                q = leg_d.q[-1]
+                for name, goal in (("retreat", q_pre), ("exit", q_exit), ("home_back", q_home)):
+                    lg = plan_leg(name, q, goal, False)
+                    if lg is None:
+                        ok = False
+                        break
+                    planned[name] = lg
+                    q = lg.q[-1]
+            if ok:
+                legs = {k: planned[k] for k in ("carry_via", "carry", "descend", "retreat", "exit", "home_back")
+                        if k in planned}
             if "detached" not in rec:
                 r.detach()
+            self._note_place(tgt, ok)
             if ok:
                 plan.ok, plan.target, plan.legs = True, tgt, legs
                 plan.reason = f"placed at yaw {math.degrees(tgt.yaw):.0f} deg, all phases guarded"
@@ -585,6 +648,15 @@ class CuroboPickExecutor:
         self.history.append({"place_plan": plan.to_dict()})
         self.log(f"  place plan: {'OK' if plan.ok else 'REFUSED'} ({plan.reason}) in {plan.plan_ms:.0f} ms")
         return plan
+
+    def _note_place(self, tgt: Any, ok: bool) -> None:
+        """Remember how a drop release pose fared in full planning (orders the next trial's tries)."""
+        if getattr(tgt, "kind", "") != "drop":
+            return
+        from .drop_place import target_key
+
+        st = self.place_prior.setdefault(target_key(tgt.T_release), {"ok": 0, "fail": 0})
+        st["ok" if ok else "fail"] += 1
 
     # -- motion --------------------------------------------------------------------
     def move(self, name: str, T_base: np.ndarray) -> None:

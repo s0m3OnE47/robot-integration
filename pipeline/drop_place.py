@@ -251,8 +251,15 @@ def load_reach_map(path: Any = None) -> List[Dict[str, Any]]:
     return list(json.loads(p.read_text()).get("entries", []))
 
 
+def target_key(T_release: np.ndarray) -> Tuple[float, ...]:
+    """A release TCP pose rounded to 5 mm / ~3 deg: the identity of a reach-map entry across trials."""
+    T = np.asarray(T_release, dtype=np.float64)
+    return tuple(np.round(T[:3, 3] / 0.005).astype(int).tolist()) + tuple(np.round(T[:3, :3].ravel() * 20).astype(int).tolist())
+
+
 def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]]] = None,
-                 min_margin_m: float = 0.010, pre_above_m: float = 0.08, limit: int = 12) -> List[Any]:
+                 min_margin_m: float = 0.010, pre_above_m: float = 0.08, limit: int = 12,
+                 prior: Optional[Dict[Any, Dict[str, int]]] = None) -> List[Any]:
     """Drop ``place_box.PlaceTarget`` s for THIS box and THIS held object, best first.
 
     Candidates are the reach map's release TCP poses (orientation + position). For each, the held
@@ -275,7 +282,17 @@ def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]
     if not rows:
         for d in candidate_drops(box, held, min_margin_m=min_margin_m, pre_above_m=pre_above_m)[: 50 * limit]:
             rows.append((d.T_release, d.T_obj, d.drop, d.yaw, d.roll, d.pitch, "geometric_search"))
-    rows.sort(key=lambda r: (-round(r[2].margin_m / 0.005), r[2].drop_m, abs(r[4]) + abs(r[5])))
+    # ``prior``: what full planning made of each release pose earlier in this session (same scene, every
+    # trial still plans and checks everything). Poses that planned before go first, poses that only ever
+    # failed go last; the geometry decides within each group.
+    def plan_rank(T: np.ndarray) -> float:
+        """0 (always planned) .. 1 (never tried) .. 2 (only ever failed): by the share that failed."""
+        st = (prior or {}).get(target_key(T))
+        if not st:
+            return 1.0
+        ok, bad = st.get("ok", 0), st.get("fail", 0)
+        return 2.0 if ok == 0 else round(bad / float(ok + bad), 1)
+    rows.sort(key=lambda r: (plan_rank(r[0]), -round(r[2].margin_m / 0.005), r[2].drop_m, abs(r[4]) + abs(r[5])))
     out = []
     for T, To, ev, yaw, roll, pitch, src in rows[:limit]:
         Tp = T.copy()
@@ -289,4 +306,4 @@ def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]
     return out
 
 
-__all__ += ["load_reach_map", "drop_targets", "REACH_MAP"]
+__all__ += ["load_reach_map", "drop_targets", "target_key", "REACH_MAP"]

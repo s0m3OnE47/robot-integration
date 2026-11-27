@@ -288,6 +288,8 @@ class WarmSession:
         self.gm_ref = GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm))
         self.seed_pool = SeedPool(self.gm_ref)
         self.timing_ms["seed_pool"] = round((time.perf_counter() - t) * 1e3, 1)
+        self.place_prior = {}
+        self.grasp_prior = {}
         t = time.perf_counter()
         self.seeds = int(seeds)
         self.reach = BranchFirstReach(arm, allow_folded=False, seeds=self.seeds)
@@ -324,6 +326,9 @@ class WarmSession:
         except Exception as exc:  # noqa: BLE001 - the trial then loads it itself
             log(f"warm session: GraspGen-X not preloaded ({type(exc).__name__}: {exc})")
         log(f"warm session: {self.timing_ms}")
+
+    place_prior: Dict[Any, Dict[str, int]]
+    grasp_prior: Dict[Any, Dict[str, int]]
 
     def factory(self) -> Any:
         return _SharedReach(self.reach)
@@ -443,14 +448,19 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
 
     # 2. backend, exactly the run_instruction dry stack, plus the hooks
     pick_zone, place_zone = zones(args)
-    world = RI.world_from_capture(run_dir, live.get(), pick_zone=pick_zone)
+    # the box is the place target here: its segment keeps its geometry but gets no grasp sampling
+    skip = RI.CONTAINER_WORDS if "box" in args.instruction else ()
+    world = RI.world_from_capture(run_dir, live.get(), pick_zone=pick_zone, skip_grasp_labels=skip)
     bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt)
     real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log,
                                                  reach_factory=None if session is None else session.factory,
                                                  pick_zone=pick_zone, place_zone=place_zone)
     real.dry_full = True
+    real.perceive.skip_grasp_labels = tuple(skip)
     if session is not None:
         rec["seed_pool"] = session.attach_pool(executor.gm)
+        executor.place_prior = session.place_prior          # shared: what planned in earlier trials goes first
+        executor.grasp_prior = session.grasp_prior
     executor.jaw_pitch_thin_deg = float(getattr(args, "jaw_pitch_thin", 0.0) or 0.0)
     rec["jaw_pitch_thin_deg"] = executor.jaw_pitch_thin_deg
     box_holder: Dict[str, Any] = {}

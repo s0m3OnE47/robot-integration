@@ -76,11 +76,14 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
                           step_m: float = 0.010, jaw_offsets_deg: Sequence[float] = (0.0, -15.0, 15.0),
                           tilts_deg: Sequence[float] = (0.0, 15.0), max_width_m: Optional[float] = None,
                           thin_object_m: float = 0.030, top_k: int = 20,
-                          end_margin_m: float = 0.0) -> Tuple[List[Any], Dict[str, Any]]:
+                          end_margin_m: float = 0.0,
+                          prefer_variants: Sequence[Tuple[float, float]] = ()) -> Tuple[List[Any], Dict[str, Any]]:
     """Reachable grasps across a long object, best first, plus a report of what was tried.
 
     ``end_margin_m``: no station closer than this to either end of the object (e.g. the pad half
-    length, so the whole pad is on the object)."""
+    length, so the whole pad is on the object). ``prefer_variants``: (tilt_deg, jaw_offset_deg) pairs tried
+    first as a stage of their own (e.g. what worked earlier in a session); the usual stages follow if
+    none of them is reachable."""
     from .grasp_guards import max_opening
     from .grasp_sampler import FINGER_MIN_GAP_M, Candidate, mask_points
     from .grasp_select import R_CGN_TO_TCP
@@ -113,7 +116,13 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
         for dj in jaw_offsets_deg:
             a = base + math.radians(dj)
             for tl in tilts_deg:
-                poses.append(tcp_pose([s["xy"][0], s["xy"][1], z], (math.cos(a), math.sin(a)), tl))
+                # a tool tilted about the jaw axis dips the pad ends by PAD_HALF_X sin(tilt): start it that much
+                # higher, so the reach checked here is the pose the table rule (raise_thin_grasps) will keep
+                from .table_guard import FINGERTIP_Z, PAD_HALF_X
+
+                t = math.radians(tl)
+                dz = FINGERTIP_Z * (math.cos(t) - 1.0) + PAD_HALF_X * math.sin(t) if tl > 0 else 0.0
+                poses.append(tcp_pose([s["xy"][0], s["xy"][1], z + dz], (math.cos(a), math.sin(a)), tl))
                 meta.append({"u": s["u"], "width": s["width"], "jaw_offset_deg": dj, "tilt_deg": tl})
     info["poses"] = len(poses)
     if not poses:
@@ -123,7 +132,11 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
     # (2) every variant on the normal branch; (3) the folded-branch fallback (BranchFirstReach) only
     # if neither found anything
     normal_solver = getattr(reach, "normal", None)
-    stages = [("straight", [i for i, m in enumerate(meta) if m["tilt_deg"] == 0 and m["jaw_offset_deg"] == 0])]
+    stages = []
+    pref = {(float(a), float(b)) for a, b in prefer_variants}
+    if pref:
+        stages.append(("preferred", [i for i, m in enumerate(meta) if (m["tilt_deg"], m["jaw_offset_deg"]) in pref]))
+    stages.append(("straight", [i for i, m in enumerate(meta) if m["tilt_deg"] == 0 and m["jaw_offset_deg"] == 0]))
     stages.append(("all_variants", list(range(len(poses)))))
     rr, idx, used = None, [], ""
     info["stages"] = []
@@ -179,4 +192,5 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
     order = np.argsort([-c.score for c in cands])[:top_k]
     info["best"] = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in extra[j].items() if k != "q_cmd"}
                     for j in order[:3]]
+    info["meta"] = [{k: v for k, v in extra[j].items() if k in ("tilt_deg", "jaw_offset_deg", "u", "width")} for j in order]
     return [cands[j] for j in order], info

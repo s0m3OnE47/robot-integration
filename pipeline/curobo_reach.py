@@ -150,7 +150,7 @@ def voxel_cuboids(points_body: np.ndarray, *, table_top_z: float, voxel: float =
 def merge_voxels(occ: np.ndarray, voxel: float) -> List[Dict[str, Any]]:
     """Occupied voxel indices (N x 3) -> axis-aligned cuboids covering EXACTLY the same cells.
 
-    Greedy: runs along x, then runs of identical x-runs stacked along y. Every cuboid is a union of
+    Greedy: runs along x, identical x-runs stacked along y, identical rectangles stacked along z. Every cuboid is a union of
     occupied cells and every occupied cell is in exactly one cuboid, so the collision world is the same
     solid; cuRobo just has fewer objects to load and test (set_world time scales with the count)."""
     occ = np.asarray(occ, dtype=np.int64).reshape(-1, 3)
@@ -169,8 +169,8 @@ def merge_voxels(occ: np.ndarray, voxel: float) -> List[Dict[str, Any]]:
             runs.setdefault((y, z), []).append((start, prev))
             start = prev = x
         runs.setdefault((y, z), []).append((start, prev))
-    # 2) stack identical runs along y
-    out = []
+    # 2) stack identical runs along y -> rectangles per z layer
+    rects: Dict[int, set] = {}
     used = set()
     for (y, z) in sorted(runs):
         for run in runs[(y, z)]:
@@ -181,11 +181,24 @@ def merge_voxels(occ: np.ndarray, voxel: float) -> List[Dict[str, Any]]:
                 y1 += 1
                 used.add((y1, z, run))
             used.add((y, z, run))
-            x0, x1 = run
-            lo = np.array([x0, y, z], dtype=np.float64) * voxel
-            hi = (np.array([x1, y1, z], dtype=np.float64) + 1.0) * voxel
+            rects.setdefault(z, set()).add((run[0], run[1], y, y1))
+    # 3) stack identical rectangles along z
+    out = []
+    done = set()
+    for z in sorted(rects):
+        for rc in sorted(rects[z]):
+            if (z, rc) in done:
+                continue
+            z1 = z
+            while rc in rects.get(z1 + 1, set()) and (z1 + 1, rc) not in done:
+                z1 += 1
+                done.add((z1, rc))
+            done.add((z, rc))
+            x0, x1, y0, y1 = rc
+            lo = np.array([x0, y0, z], dtype=np.float64) * voxel
+            hi = (np.array([x1, y1, z1], dtype=np.float64) + 1.0) * voxel
             c = (lo + hi) / 2.0
-            out.append({"name": f"vox_{x0}_{x1}_{y}_{y1}_{z}", "dims": [float(v) for v in hi - lo],
+            out.append({"name": f"vox_{x0}_{x1}_{y0}_{y1}_{z}_{z1}", "dims": [float(v) for v in hi - lo],
                         "pose": [float(c[0]), float(c[1]), float(c[2]), 1.0, 0.0, 0.0, 0.0]})
     return out
 
