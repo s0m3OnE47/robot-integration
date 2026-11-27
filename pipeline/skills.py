@@ -1323,6 +1323,8 @@ class RealBackend(SkillBackend):
                         release_object_bottom_z=round(tgt.release_bottom_z, 4),
                         clearance_m=round(tgt.opening_margin_m, 4), box_id=box.box_id,
                         yaw_deg=round(math.degrees(tgt.yaw), 1), plan_ms=round(pp.plan_ms, 1))
+        if getattr(tgt, "T_via", None) is not None and "carry_via" in pp.legs:
+            self.executor.move("carry_via", tgt.T_via)
         self.executor.move("carry", tgt.T_pre)
         self.executor.move("place_descend", tgt.T_release)
         opened = self.executor.open_gripper()

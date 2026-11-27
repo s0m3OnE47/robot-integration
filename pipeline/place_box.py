@@ -296,6 +296,7 @@ class PlaceTarget:
     release_source: str
     kind: str = "top_down"                  # "top_down" over the centre, or "drop" (pipeline.drop_place)
     drop: Optional[Dict[str, Any]] = None   # drop: tilt, fall prediction (DropEval.to_dict())
+    T_via: Optional[np.ndarray] = None      # drop: carry waypoint straight above the lift, at pre-place height
 
     def to_dict(self) -> Dict[str, Any]:
         d = {"kind": self.kind, "yaw_deg": round(math.degrees(self.yaw), 1),
@@ -306,6 +307,8 @@ class PlaceTarget:
              "opening_margin_mm": round(self.opening_margin_m * 1e3, 1)}
         if self.drop is not None:
             d["drop"] = self.drop
+        if self.T_via is not None:
+            d["via_tcp"] = [round(float(v), 4) for v in self.T_via[:3, 3]]
         return d
 
 
@@ -503,7 +506,7 @@ def exit_poses(box: "BoxGeometry", T_pre: np.ndarray, home_xyz: Sequence[float],
     return out
 
 
-PLACE_PHASES = ("carry", "descend", "retreat", "exit", "home_back")
+PLACE_PHASES = ("carry_via", "carry", "descend", "retreat", "exit", "home_back")
 
 
 __all__ = ["BoxGeometry", "HeldObject", "OrientedBox", "PlaceTarget", "PlacePlan", "PlaceRefused",

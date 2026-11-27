@@ -265,6 +265,7 @@ ATTACHED_SPHERES = 48
 
 
 FINGER_WELD_M = 0.042   # scripts/curobo_robot.py welds each finger at the open command
+PLACE_ACTIVATION_M = float(os.environ.get("OPENARM_PLACE_ACTIVATION_M", 0.0025))   # place planner collision cost reach (cuRobo default; 0.03 tried in r13: no gain)
 
 
 def place_robot_dict(robot_yml: str, finger_q: float = FINGER_WELD_M) -> dict:
@@ -315,10 +316,14 @@ def _place_planner(r: "Runner", finger_q: Optional[float] = None):
         from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
 
         r.place_finger_q = float(FINGER_WELD_M if finger_q is None else finger_q)
+        # The trajectory guard wants 40 mm in transit; with cuRobo's 2.5 mm default activation the carry
+        # grazes the box's near wall (planned, then refused by the guard). A wider activation only shapes the
+        # optimiser's cost (it keeps paths further off), it accepts nothing the collision check would refuse.
         cfg = MotionPlannerCfg.create(robot=place_robot_dict(r.robot, r.place_finger_q), collision_cache=r.cache,
                                       max_goalset=1,
                                       scene_model="collision_test.yml", interpolation_dt=0.05,
-                                      interpolation_buffer_size=1000)
+                                      interpolation_buffer_size=1000,
+                                      optimizer_collision_activation_distance=PLACE_ACTIVATION_M)
         r.place_planner = MotionPlanner(cfg)
         if r.scene is not None:
             r.place_planner.update_world(r.scene)

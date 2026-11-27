@@ -65,7 +65,7 @@ PLANNERS = ("curobo", "moveit")
 DEFAULT_PLANNER = "curobo"
 MAX_PLAN_TRIES = 8          # candidates planned (MotionGen + guards) before giving up
 LEG_OF_PHASE = {"pregrasp": "approach", "grasp": "grasp", "lift_short": "lift", "lift": "lift",
-                "carry": "carry", "place_descend": "descend", "place_retreat": "retreat", "place_exit": "exit",
+                "carry_via": "carry_via", "carry": "carry", "place_descend": "descend", "place_retreat": "retreat", "place_exit": "exit",
                 "place_home": "home_back"}
 
 
@@ -520,7 +520,26 @@ class CuroboPickExecutor:
                 r.detach()
                 continue
             rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
-            steps = (("carry", "cspace", q_pre, True), ("descend", "cspace", q_rel, True),
+            # A drop crosses the box's near wall on the way over: first rise straight up above the lift to the
+            # pre-place height (turning to the release orientation), then cross at that height. One joint move
+            # from the lift end to the pre-place grazes the wall (r13: 6/10 carries refused by the guard).
+            carry_steps: Tuple[Tuple[str, str, Any, bool], ...] = ()
+            tgt.T_via = None
+            if tgt.kind == "drop":
+                T_lift = self.gm.model.tcp_pose(q0 - self.gm.predict(q0).dq)
+                for R_via in (tgt.T_pre[:3, :3], T_lift[:3, :3]):
+                    T_via = np.eye(4)
+                    T_via[:3, :3] = R_via
+                    T_via[:3, 3] = [T_lift[0, 3], T_lift[1, 3], tgt.T_pre[2, 3]]
+                    if not zone.contains(T_via[:3, 3]):
+                        continue
+                    q_via, i_via = self.gm.compensate(T_via, q0=q0, orient=True, continuity=True)
+                    if q_via is not None:
+                        tgt.T_via = T_via
+                        rec["via_tcp"] = [round(float(v), 4) for v in T_via[:3, 3]]
+                        carry_steps = (("carry_via", "cspace", q_via, True),)
+                        break
+            steps = carry_steps + (("carry", "cspace", q_pre, True), ("descend", "cspace", q_rel, True),
                      ("retreat", "cspace", q_pre, False), ("exit", "cspace", q_exit, False),
                      ("home_back", "cspace", q_home, False))
             for name, kind, goal, holding in steps:
@@ -574,7 +593,7 @@ class CuroboPickExecutor:
                 and "home_back" in self.place_plan.legs and not self.place_plan.legs["home_back"].guard.get("sent"):
             phase = "home_back"          # after a place: the planned, guarded way home from over the box
         legs = self.legs
-        if phase in ("carry", "descend", "retreat", "exit", "home_back"):
+        if phase in ("carry_via", "carry", "descend", "retreat", "exit", "home_back"):
             legs = self.place_plan.legs if self.place_plan is not None and self.place_plan.ok else {}
         leg = legs.get(phase) if phase else None
         if leg is None:
