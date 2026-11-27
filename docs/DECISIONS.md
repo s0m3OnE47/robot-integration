@@ -384,3 +384,18 @@ aborts. A failure while holding (a `place_in` failure, or `hold_uncertain`)
 aborts with "still holding", and the gripper is never auto-released.
 
 Tests: `tests/test_place_in_plan.py`.
+
+### D13a. nudge before the pick (2026-11-27)
+
+The remote lies 1.4–5 cm from the box's near wall, closer than the 20 mm palm
+clearance, so the user decided (via Bunty) to push it clear first. The new skill
+is `nudge(object, away_from)`, and it has no distance, direction or clearance
+argument: the backend chooses the push. A real push marks the object's pose stale
+(`stale_objects`), so `grasp` is refused until a `scan()`. A second push without
+a re-scan is refused. The template always plans the push:
+`scan → nudge → scan → grasp → verify_hold → place_in → verify_placed → home`.
+The backend answers `not_needed` when the object is already clear. A Skill's
+`benign_codes` turns that code into a success with no effect, so the plan simply
+continues. Any other nudge failure is not retried; the hand is empty, so the arm
+goes home and aborts. `RealBackend.nudge` fails closed (`not_implemented`) until
+the motion stack replaces its body. Tests: `tests/test_place_in_plan.py::NudgeTest`.

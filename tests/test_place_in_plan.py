@@ -36,7 +36,8 @@ VARIANTS = (
     "grab the TV remote and drop it into the box.",
     "please put the remote control in the box",
 )
-BODY = ["grasp", "verify_hold", "place_in", "verify_placed", "home"]
+PICK = ["nudge", "scan", "grasp"]          # push clear of the wall, re-perceive, grasp
+BODY = PICK + ["verify_hold", "place_in", "verify_placed", "home"]
 
 
 def world(objects=None, *, scan_age_s=None, held=None) -> S.WorldState:
@@ -62,9 +63,11 @@ class InstructionToPlanTest(unittest.TestCase):
                 plan = P.Planner(P.TemplateProposer(), log=lambda *_a: None).plan(
                     text, world(OBJECTS))
                 self.assertEqual([c.skill for c in plan.calls], ["scan"] + BODY)
-                self.assertEqual(plan.calls[1].args, {"object": "remote_control_2"})
-                self.assertEqual(plan.calls[3].args, {"container": "box_3"})
-                self.assertEqual(plan.calls[4].args,
+                self.assertEqual(plan.calls[1].args,
+                                 {"object": "remote_control_2", "away_from": "box_3"})
+                self.assertEqual(plan.calls[3].args, {"object": "remote_control_2"})
+                self.assertEqual(plan.calls[5].args, {"container": "box_3"})
+                self.assertEqual(plan.calls[6].args,
                                  {"object": "remote_control_2", "container": "box_3"})
                 self.assertLessEqual(len(plan), P.MAX_PLAN_STEPS)
                 self.assertFalse(plan.continues)
@@ -177,14 +180,14 @@ class RecoveryTest(unittest.TestCase):
         _pl, _b, run = runner(script={"grasp": [(False, "no_reachable_grasp", "x")]})
         report = run.run(VARIANTS[0])
         self.assertTrue(report, report.reason)
-        self.assertEqual(executed(report), ["scan", "grasp", "scan"] + BODY)
+        self.assertEqual(executed(report), ["scan"] + PICK + ["scan"] + BODY)
         self.assertEqual(report.replans, 1)
 
     def test_second_pick_failure_goes_home_and_stops(self):
         pl, _b, run = runner(script={"grasp": [(False, "grasp_not_verified", "x")] * 5})
         report = run.run(VARIANTS[1])
         self.assertEqual(report.status, "aborted")
-        self.assertEqual(executed(report), ["scan", "grasp", "scan", "grasp", "home", "abort"])
+        self.assertEqual(executed(report), ["scan"] + PICK + ["scan"] + PICK + ["home", "abort"])
         self.assertLessEqual(pl.replans_used, P.MAX_REPLANS)
 
     def test_verify_hold_not_held_empties_the_hand_and_retries_the_pick(self):
@@ -192,13 +195,13 @@ class RecoveryTest(unittest.TestCase):
         report = run.run(VARIANTS[2])
         self.assertTrue(report, report.reason)
         self.assertEqual(executed(report),
-                         ["scan", "grasp", "verify_hold", "scan"] + BODY)
+                         ["scan"] + PICK + ["verify_hold", "scan"] + BODY)
 
     def test_uncertain_hold_stops_while_holding(self):
         _pl, _b, run = runner(script={"verify_hold": [(False, "hold_uncertain", "?")]})
         report = run.run(VARIANTS[0])
         self.assertEqual(report.status, "aborted")
-        self.assertEqual(executed(report), ["scan", "grasp", "verify_hold", "abort"])
+        self.assertEqual(executed(report), ["scan"] + PICK + ["verify_hold", "abort"])
         self.assertIn("still holding 'remote_control_2'", report.reason)
 
     def test_failed_place_is_never_retried(self):
@@ -235,8 +238,81 @@ class RecoveryTest(unittest.TestCase):
         _pl, _b, run = runner(script={"verify_placed": [(False, "not_in_container", "on the rim")]})
         report = run.run(VARIANTS[0])
         self.assertEqual(report.status, "aborted")
-        self.assertEqual(executed(report), ["scan"] + BODY[:4] + ["home", "abort"])
+        self.assertEqual(executed(report), ["scan"] + BODY[:-1] + ["home", "abort"])
         self.assertIn("verify_placed failed", report.reason)
+
+
+class NudgeTest(unittest.TestCase):
+    W = world(OBJECTS, scan_age_s=1.0)
+
+    def rejected(self, calls, needle):
+        with self.assertRaises(P.PlanRejected) as ctx:
+            P.build_plan(calls, world=self.W)
+        self.assertIn(needle, " | ".join(ctx.exception.violations))
+
+    def test_contract_has_no_push_geometry_and_no_retry(self):
+        decl = S.SKILLS["nudge"]
+        self.assertEqual([a.name for a in decl.args], ["object", "away_from"])
+        self.assertFalse(decl.retryable)
+        self.assertEqual(decl.rescan_retries, 0)
+        self.assertEqual(decl.benign_codes, ("not_needed",))
+        self.rejected([{"skill": "nudge", "args": {"object": "remote_control_2", "away_from": "box_3",
+                                                   "distance_m": 0.05}}], "unknown argument 'distance_m'")
+
+    def test_grasp_right_after_a_push_is_rejected(self):
+        self.rejected([{"skill": "nudge", "args": {"object": "remote_control_2", "away_from": "box_3"}},
+                       {"skill": "grasp", "args": {"object": "remote_control_2"}}],
+                      "scan() must come before the grasp")
+
+    def test_nonsense_pushes_are_rejected(self):
+        n = lambda o, a: {"skill": "nudge", "args": {"object": o, "away_from": a}}  # noqa: E731
+        self.rejected([n("box_3", "box_3")], "away from itself")
+        self.rejected([n("tape_5", "box_3")], "not graspable")
+        self.rejected([n("remote_control_2", "box_3"), {"skill": "home", "args": {}},
+                       n("remote_control_2", "box_3")], "already pushed")
+        self.rejected([{"skill": "grasp", "args": {"object": "remote_control_2"}},
+                       n("remote_control_2", "box_3")], "empty, closed gripper")
+        with self.assertRaises(P.PlanRejected):     # stale world: no push without a fresh scan
+            P.build_plan([n("remote_control_2", "box_3")], world=world(OBJECTS))
+
+    def test_not_needed_skips_the_push_and_carries_on(self):
+        _pl, _b, run = runner(script={"nudge": [(False, "not_needed", "clearance 31 mm")]})
+        report = run.run(VARIANTS[0])
+        self.assertTrue(report, report.reason)
+        self.assertEqual(executed(report), ["scan"] + BODY)
+        self.assertEqual(report.replans, 0)
+        nudge = next(r for r in report.records if r["call"]["skill"] == "nudge")
+        self.assertTrue(nudge["result"]["ok"])
+        self.assertEqual(nudge["result"]["code"], "not_needed")
+
+    def test_real_push_marks_the_object_stale_until_scanned(self):
+        ctx = self.W.context()
+        call = S.SkillCall("nudge", {"object": "remote_control_2", "away_from": "box_3"})
+        S.apply_effect(call, S.SkillResult(True, "nudge"), ctx)
+        self.assertIn("remote_control_2", ctx.stale_objects)
+        self.assertTrue(S.check_call(S.SkillCall("grasp", {"object": "remote_control_2"}), ctx))
+        S.apply_effect(S.SkillCall("scan"), S.SkillResult(True, "scan"), ctx)
+        self.assertEqual(S.check_call(S.SkillCall("grasp", {"object": "remote_control_2"}), ctx), [])
+
+    def test_failed_push_goes_home_and_stops(self):
+        for code in ("no_push_plan", "contact_risk", "outside_workspace", "push_failed", "not_implemented"):
+            with self.subTest(code=code):
+                backend = S.RetryingBackend(S.FakeBackend(script={"nudge": [(False, code, "x")]},
+                                                          scan_objects=OBJECTS), retries=2)
+                pl = P.Planner(P.TemplateProposer(), log=lambda *_a: None)
+                report = P.PlanRunner(pl, backend, world(), log=lambda *_a: None).run(VARIANTS[0])
+                self.assertEqual(report.status, "aborted")
+                self.assertEqual(executed(report), ["scan", "nudge", "home", "abort"])
+                self.assertIn("nudge failed", report.reason)
+                self.assertEqual(sum(1 for k, _c in backend.attempts if '"nudge"' in k), 1)
+
+    def test_real_backend_nudge_fails_closed(self):
+        b = S.RealBackend(executor=object(), perceive=None, hand_eye={}, world=world(OBJECTS),
+                          log=lambda *_a: None)
+        ctx = S.PlanContext(fresh=True, objects={k: S.ObjectState.from_dict(k, v) for k, v in OBJECTS.items()})
+        r = b.execute(S.SkillCall("nudge", {"object": "remote_control_2", "away_from": "box_3"}), ctx)
+        self.assertFalse(r)
+        self.assertEqual(r.code, "not_implemented")
 
 
 class RealBackendFailsClosedTest(unittest.TestCase):

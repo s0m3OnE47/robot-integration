@@ -349,7 +349,9 @@ Hard rules:
 8. If the objects you need are not in the world state at all, return
    {{"plan": [{{"skill": "scan", "args": {{}}}}], "continue": true}} and you will be
    asked again on the scanned world.
-9. Putting an object INTO a box: grasp, verify_hold, place_in, verify_placed, home.
+9. Putting an object INTO a box: nudge(object, away_from=box), scan, grasp,
+   verify_hold, place_in, verify_placed, home. nudge answers not_needed when the
+   object is already clear; after a real push the object must be re-scanned.
 
 Skill registry:
 {contract}
@@ -527,7 +529,7 @@ PLACE_IN_RE = re.compile(
     rf")\s+{_IN}\s+(?:the\s+|a\s+)?(?P<c>{_PHRASE})\s*(?:,?\s*please)?\s*[.!]?\s*$",
     re.I,
 )
-PLACE_IN_SEQUENCE = ("scan", "grasp", "verify_hold", "place_in", "verify_placed", "home")
+PLACE_IN_SEQUENCE = ("scan", "nudge", "scan", "grasp", "verify_hold", "place_in", "verify_placed", "home")
 PICK_SKILLS = ("grasp", "verify_hold")
 
 
@@ -586,7 +588,11 @@ def _bind(phrase: str, objects: Mapping[str, Mapping[str, Any]], *,
 
 
 def place_in_plan(obj: str, container: str, *, scan_first: bool = True) -> List[Dict[str, Any]]:
+    # nudge is always planned: the backend answers not_needed when the object
+    # already has the palm clearance, and the extra scan() is then a cheap no-op.
     calls = [
+        {"skill": "nudge", "args": {"object": obj, "away_from": container}},
+        {"skill": "scan", "args": {}},
         {"skill": "grasp", "args": {"object": obj}},
         {"skill": "verify_hold", "args": {"object": obj}},
         {"skill": "place_in", "args": {"container": container}},
@@ -599,7 +605,8 @@ def place_in_plan(obj: str, container: str, *, scan_first: bool = True) -> List[
 class TemplateProposer(Proposer):
     """Fixed plans for the pick-and-place-into-a-box task; everything else -> fallback.
 
-    Plan: scan -> grasp(obj) -> verify_hold(obj) -> place_in(box) -> verify_placed -> home.
+    Plan: scan -> nudge(obj, box) -> scan -> grasp(obj) -> verify_hold(obj) -> place_in(box)
+    -> verify_placed -> home. nudge -> not_needed skips the push (benign code).
     Ids are bound from the world state; if they are not there yet the plan is
     [scan] + continue, and binding happens once on the scanned world.
 
@@ -660,6 +667,9 @@ class TemplateProposer(Proposer):
             if skill == "scan":
                 return {"plan": [{"skill": "abort", "args": {}}],
                         "reason": f"scan failed ({code}); nothing moved"}
+            if skill == "nudge":
+                return {"plan": [{"skill": "home", "args": {}}, {"skill": "abort", "args": {}}],
+                        "reason": f"nudge failed ({code}); the hand is empty: home, abort, no second push"}
             return {"plan": [{"skill": "home", "args": {}}, {"skill": "abort", "args": {}}],
                     "reason": f"{skill} failed ({code}); retry budget for this task is spent"}
 

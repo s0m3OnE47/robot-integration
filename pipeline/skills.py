@@ -135,6 +135,7 @@ class WorldState:
     scan_age_s: float = float("inf")
     hold_verified: bool = False                  # verify_hold() passed since the last grasp
     placed: Optional[Tuple[str, str]] = None     # (object, container) of the last place_in
+    stale_objects: Tuple[str, ...] = ()          # moved by nudge(); pose untrusted until scan()
 
     def is_fresh(self, ttl_s: float = SCAN_TTL_S) -> bool:
         return float(self.scan_age_s) <= float(ttl_s)
@@ -148,6 +149,7 @@ class WorldState:
             fresh=self.is_fresh(ttl_s),
             hold_verified=self.hold_verified,
             placed=self.placed,
+            stale_objects=set(self.stale_objects),
         )
 
     def to_dict(self, ttl_s: float = SCAN_TTL_S) -> Dict[str, Any]:
@@ -158,6 +160,7 @@ class WorldState:
             "held": self.held,
             "hold_verified": self.hold_verified,
             "placed": None if self.placed is None else list(self.placed),
+            "stale_objects": sorted(self.stale_objects),
             "objects": {k: v.to_dict() for k, v in self.objects.items()},
             "regions": {k: v.to_dict() for k, v in self.regions.items()},
         }
@@ -173,6 +176,7 @@ class WorldState:
             scan_age_s=float("inf") if age is None else float(age),
             hold_verified=bool(raw.get("hold_verified", False)),
             placed=None if not raw.get("placed") else (str(raw["placed"][0]), str(raw["placed"][1])),
+            stale_objects=tuple(str(o) for o in (raw.get("stale_objects") or ())),
         )
 
 
@@ -193,9 +197,11 @@ class PlanContext:
     fresh: bool = False
     hold_verified: bool = False
     placed: Optional[Tuple[str, str]] = None
+    stale_objects: set = field(default_factory=set)
 
     def copy(self) -> "PlanContext":
-        return replace(self, objects=dict(self.objects), regions=dict(self.regions))
+        return replace(self, objects=dict(self.objects), regions=dict(self.regions),
+                       stale_objects=set(self.stale_objects))
 
 
 # --- skill declarations -----------------------------------------------------
@@ -246,6 +252,9 @@ class Skill:
     # and only behind a scan() earlier in the same plan. 0 = never.
     rescan_retries: int = 0
     rescan_retry_codes: Tuple[str, ...] = ()
+    # Codes that mean "nothing to do": the call counts as done, with no effect,
+    # and the plan carries on (e.g. nudge -> not_needed).
+    benign_codes: Tuple[str, ...] = ()
 
     def arg(self, name: str) -> Optional[ArgSpec]:
         for spec in self.args:
@@ -282,6 +291,24 @@ SKILLS: Dict[str, Skill] = {
                        "stale_world"),
         retryable=True,
         effect="TCP moves; held object moves with it",
+    ),
+    "nudge": Skill(
+        name="nudge",
+        summary="Push an object a short way clear of a container wall with the closed "
+                "gripper, so it can be grasped. Direction and distance are the backend's.",
+        # Deliberately no distance / direction / clearance argument: the planner
+        # can never tune a push.
+        args=(_a("object", "object", "Object id to push."),
+              _a("away_from", "object", "Container id to push it away from.")),
+        preconditions=("world observation is fresh", "hand is empty",
+                       "object is visible and graspable", "away_from is a different, visible "
+                       "container with measured geometry (backend)",
+                       "object pose is not stale from an earlier nudge"),
+        failure_modes=("not_needed", "no_push_plan", "contact_risk", "outside_workspace",
+                       "no_container_geometry", "push_failed", "not_implemented"),
+        retryable=False,   # a push is never repeated blind; any real failure -> home, abort
+        effect="object pose becomes stale: scan() is required before grasp; hand stays empty",
+        benign_codes=("not_needed",),
     ),
     "grasp": Skill(
         name="grasp",
@@ -571,17 +598,39 @@ def check_call(call: SkillCall, ctx: PlanContext,
         return v
 
     # Motion needs a trusted observation, unless the skill does not move.
-    if call.skill in ("move_to", "grasp", "lift", "place", "place_on", "place_in", "orient"):
+    if call.skill in ("move_to", "nudge", "grasp", "lift", "place", "place_on", "place_in", "orient"):
         if not ctx.fresh:
             v.append(
                 f"{call.skill}: world observation is stale or empty; a scan() must "
                 "precede any motion"
             )
 
-    if call.skill == "grasp":
+    if call.skill == "nudge":
+        oid, away = call.args["object"], call.args["away_from"]
+        if ctx.held is not None:
+            v.append(f"nudge: hand holds {ctx.held!r}; a push needs an empty, closed gripper")
+        if oid == away:
+            v.append(f"nudge: cannot push {oid!r} away from itself")
+        if oid in ctx.stale_objects:
+            v.append(f"nudge: {oid!r} was already pushed and not re-perceived; scan() first")
+        obj = ctx.objects.get(oid)
+        if obj is not None:
+            if not obj.visible:
+                v.append(f"nudge: object {oid!r} is not visible")
+            if not obj.graspable:
+                v.append(f"nudge: object {oid!r} is marked not graspable")
+        cont = ctx.objects.get(away)
+        if cont is not None:
+            if not cont.visible:
+                v.append(f"nudge: container {away!r} is not visible")
+            if cont.container is False:
+                v.append(f"nudge: {away!r} is not a container")
+    elif call.skill == "grasp":
         oid = call.args["object"]
         if ctx.held is not None:
             v.append(f"grasp: hand already holds {ctx.held!r}; place it first")
+        if oid in ctx.stale_objects:
+            v.append(f"grasp: {oid!r} was moved by nudge(); scan() must come before the grasp")
         obj = ctx.objects.get(oid)
         if obj is not None:
             if not obj.visible:
@@ -661,8 +710,12 @@ def apply_effect(call: SkillCall, result: SkillResult, ctx: PlanContext,
     if call.skill == "scan":
         ctx.fresh = True
         ctx.scanned = True
+        ctx.stale_objects = set()
         for oid, raw in (result.outputs.get("objects") or {}).items():
             ctx.objects[oid] = raw if isinstance(raw, ObjectState) else ObjectState.from_dict(oid, raw)
+    elif call.skill == "nudge":
+        if result.code != "not_needed":
+            ctx.stale_objects = set(ctx.stale_objects) | {str(call.args["object"])}
     elif call.skill == "grasp":
         ctx.held = str(call.args["object"])
         ctx.hold_verified = False
@@ -704,6 +757,7 @@ def apply_effect_world(call: SkillCall, result: SkillResult, world: WorldState,
     world.held = ctx.held
     world.hold_verified = ctx.hold_verified
     world.placed = ctx.placed
+    world.stale_objects = tuple(sorted(ctx.stale_objects))
     if call.skill == "scan" and result.ok:
         world.scan_age_s = 0.0
 
@@ -801,6 +855,9 @@ class SkillBackend:
     def place_in(self, container: str) -> SkillResult:  # pragma: no cover
         raise NotImplementedError
 
+    def nudge(self, object: str, away_from: str) -> SkillResult:  # noqa: A002  # pragma: no cover
+        raise NotImplementedError
+
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002  # pragma: no cover
         raise NotImplementedError
 
@@ -837,6 +894,9 @@ class SkillBackend:
         except Exception as exc:  # noqa: BLE001 - a backend bug is a failed call
             result = SkillResult(False, call.skill, "exception",
                                  f"{type(exc).__name__}: {exc}")
+        decl = SKILLS.get(call.skill)
+        if not result.ok and decl is not None and result.code in decl.benign_codes:
+            result = replace(result, ok=True)   # e.g. nudge not_needed: done, no effect
         return replace(result, duration_s=time.monotonic() - t0)
 
 
@@ -918,6 +978,15 @@ class FakeBackend(SkillBackend):
         if scripted and not scripted[0]:
             return SkillResult(False, "place_in", scripted[1], scripted[2], {"container": container})
         return self._ok("place_in", f"released inside {container}", container=container)
+
+    def nudge(self, object: str, away_from: str) -> SkillResult:  # noqa: A002
+        scripted = self._record("nudge")
+        if scripted and not scripted[0]:
+            # not_needed is turned into a success by execute() (benign code)
+            return SkillResult(False, "nudge", scripted[1], scripted[2],
+                               {"object": object, "away_from": away_from})
+        return self._ok("nudge", f"pushed {object} away from {away_from}", object=object,
+                        away_from=away_from, simulated=True)
 
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
         scripted = self._record("verify_hold")
@@ -1378,6 +1447,15 @@ class RealBackend(SkillBackend):
         held.dims_source += (f"; middle {info['offset_m'] * 1e3:+.0f} mm from the grasp, length axis "
                              f"{info['major_vs_tool_x_deg']:.0f} deg from tool X (segment)")
         return {"applied": True, **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in info.items()}}
+
+    def nudge(self, object: str, away_from: str) -> SkillResult:  # noqa: A002
+        """Push ``object`` clear of ``away_from``'s wall with the closed gripper (motion stack).
+
+        Direction and distance are chosen here, never by the plan. ``not_needed`` when the
+        object already has the clearance. Until implemented it fails closed."""
+        raise SkillFailure("nudge", "not_implemented",
+                           "RealBackend.nudge has no implementation yet; nothing was sent",
+                           object_id=object)
 
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
         if self.hold_check is None:
