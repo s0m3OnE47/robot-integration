@@ -636,7 +636,14 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
 
 
 def zones(args: Any) -> tuple:
-    """(pick zone, place zone): None = the approved WorkspaceBox; with --dryrun-zone-ext the named extensions."""
+    """(pick zone, place zone): None = the approved WorkspaceBox; with --dryrun-zone-ext the named dry-run
+    extensions; with --live-zone-1127 the user-approved live extension for the rearranged layout (both)."""
+    if getattr(args, "live_zone_1127", False):
+        if getattr(args, "dryrun_zone_ext", False):
+            raise SystemExit("--live-zone-1127 and --dryrun-zone-ext are exclusive")
+        from pipeline.autonomy import LIVE_ZONE_1127_REARRANGED as Z
+
+        return Z, Z
     if not getattr(args, "dryrun_zone_ext", False):
         return None, None
     from pipeline.autonomy import DRYRUN_PICK_ZONE_1127, DRYRUN_PLACE_ZONE_1127
@@ -645,6 +652,7 @@ def zones(args: Any) -> tuple:
 
 
 WORKSPACE_FLAG = "outside approved workspace, dry-run extension"
+LIVE_EXT_FLAG = "inside the user-approved live extension 2026-11-27 (rearranged layout)"
 
 # Dry-run rearrange scenes: extra collision solids (e.g. a container's flap voxels at the pushed pose)
 # keyed by capture name. The rendered image carries the box's walls/floor; the flap is not rendered
@@ -653,18 +661,27 @@ BOX_EXTRA_CUBOIDS_BY_CAPTURE: Dict[str, List[Dict[str, Any]]] = {}
 
 
 def workspace_flags(rec: Dict[str, Any]) -> Dict[str, Any]:
-    """Which planned TCP targets are outside the approved WorkspaceBox (they then rely on the dry-run extension)."""
-    from pipeline.autonomy import DEFAULT_WORKSPACE as W
+    """Which planned TCP targets are outside the approved WorkspaceBox; those inside the user-approved live
+    extension are named as such, anything else relies on a dry-run extension (flagged)."""
+    from pipeline.autonomy import DEFAULT_WORKSPACE as W, LIVE_ZONE_1127_REARRANGED as L
+
+    def verdict(ps: List[Any]) -> str:
+        if all(W.contains(p) for p in ps):
+            return "inside approved workspace"
+        if all(L.contains(p) for p in ps):
+            return LIVE_EXT_FLAG
+        return WORKSPACE_FLAG
 
     out: Dict[str, Any] = {}
     g = (rec.get("grasp") or {}).get("tcp_xyz")
     if g is not None:
-        out["pick"] = WORKSPACE_FLAG if not W.contains(g) else "inside approved workspace"
+        out["pick"] = verdict([g])
     t = (rec.get("place") or {}).get("target") or {}
     pts = [t.get("pre_tcp"), t.get("release_tcp")]
     if all(p is not None for p in pts):
-        out["place"] = WORKSPACE_FLAG if not all(W.contains(p) for p in pts) else "inside approved workspace"
+        out["place"] = verdict(pts)
     out["any_outside"] = any(v == WORKSPACE_FLAG for v in out.values())
+    out["any_live_ext"] = any(v == LIVE_EXT_FLAG for v in out.values())
     return out
 
 
@@ -775,6 +792,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dryrun-zone-ext", action="store_true",
                     help="DRY RUN ONLY: plan the pick and place in the named 2026-11-27 workspace extensions "
                          "(autonomy.DRYRUN_PICK_ZONE_1127 / DRYRUN_PLACE_ZONE_1127); every record is flagged")
+    ap.add_argument("--live-zone-1127", action="store_true",
+                    help="pick and place in the user-approved live extension for the rearranged 2026-11-27 layout "
+                         "(autonomy.LIVE_ZONE_1127_REARRANGED: x <= 0.39, y >= -0.08, z <= 0.475); logged per record")
     ap.add_argument("--jaw-pitch-thin", type=float, default=0.0,
                     help="thin objects: keep reach-aware grasps tilted about the jaw axis up to this (deg); 0 = off")
     ap.add_argument("--max-trials", type=int, default=0, help="run only the first N trials")

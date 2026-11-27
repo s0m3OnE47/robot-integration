@@ -165,6 +165,15 @@ DRYRUN_PLACE_ZONE_1127 = WorkspaceBox(xmin=0.16, xmax=0.40, ymin=-0.16, ymax=0.3
                                       name="dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)",
                                       dry_run_only=True)
 
+# LIVE extension for the rearranged 2026-11-27 layout. User decision via Bunty (message 8d184409, 2026-11-27):
+# "Widen the approved area" -- x max 0.33 -> 0.39 (+60 mm), y min -0.06 -> -0.08 (+20 mm on the side the drop
+# crossed), z max 0.45 -> 0.475 (+25 mm); nothing else changes. For this layout only; not the default.
+# Pick and place both use it. Anything outside these bounds is refused, live or dry.
+LIVE_ZONE_1127_REARRANGED = WorkspaceBox(xmin=0.16, xmax=0.39, ymin=-0.08, ymax=0.36, zmin=0.15, zmax=0.475,
+                                         name="user-approved live extension 2026-11-27 rearranged layout "
+                                              "(x <= 0.39, y >= -0.08, z <= 0.475)",
+                                         dry_run_only=False)
+
 
 # --- gripper geometry -------------------------------------------------------
 

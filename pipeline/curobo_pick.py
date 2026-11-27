@@ -493,7 +493,8 @@ class CuroboPickExecutor:
         batch = bool(getattr(self, "batch_place", False))
         zone = self.place_zone if self.place_zone is not None else DEFAULT_WORKSPACE
         plan.attach["place_zone"] = {"name": self.place_zone_name, **zone.to_dict()}
-        if self.place_zone is not None and not self.dry_run:
+        # a named dry-run extension (or any zone not marked live-approved) is refused when motion could follow
+        if self.place_zone is not None and getattr(self.place_zone, "dry_run_only", True) and not self.dry_run:
             plan.code = "outside_workspace"
             plan.reason = (f"place-zone extension {self.place_zone_name!r} is for dry runs only; live motion "
                            f"there needs the user's approval")
@@ -518,7 +519,7 @@ class CuroboPickExecutor:
                 self.log("  drop cache hit: the cached targets are reused; every leg is planned and guarded")
             else:
                 td = time.perf_counter()
-                drops = dp.drop_targets(box, held, prior=self.place_prior)
+                drops = dp.drop_targets(box, held, prior=self.place_prior, zone=zone)
                 plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
                 if self.scene_key is not None:
                     self._cache_store["drop"] = {"key": self.scene_key, "held": held_key, "drops": list(drops)}

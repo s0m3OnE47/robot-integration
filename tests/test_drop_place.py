@@ -88,3 +88,24 @@ def test_candidate_drops_respect_margin_and_offset():
     # the TCP is 55 mm behind the object centre along the tool X axis
     assert np.linalg.norm(d.T_release[:2, 3] - d.T_obj[:2, 3]) == pytest.approx(0.055, abs=2e-3)
     assert c[0].drop.margin_m >= c[-1].drop.margin_m
+
+
+def test_drop_targets_filter_by_zone_before_the_top_n_cut():
+    """A zone keeps only drops whose release and pre-release are inside it; the cut to ``limit`` comes after,
+    so in-zone drops are not crowded out by out-of-zone ones with larger margins."""
+    from pipeline.autonomy import WorkspaceBox
+
+    box = _box()
+    held = HeldObject.from_grasp("remote", top_down((0, 0, 0.236 + 0.0103), 0.0), 0.236)
+    held.T_obj_tcp[0, 3] = 0.055
+    free = DP.drop_targets(box, held, reach_map=[], limit=12)
+    assert free
+    xs = sorted(t.T_release[0, 3] for t in DP.drop_targets(box, held, reach_map=[], limit=400))
+    cut = float(np.median(xs))
+    zone = WorkspaceBox(xmin=0.0, xmax=cut, ymin=-1.0, ymax=1.0, zmin=0.0, zmax=1.0, name="test")
+    inz = DP.drop_targets(box, held, reach_map=[], limit=12, zone=zone)
+    assert inz and len(inz) == 12
+    for t in inz:
+        assert zone.contains(t.T_release[:3, 3]) and zone.contains(t.T_pre[:3, 3])
+    none = WorkspaceBox(xmin=0.0, xmax=0.01, ymin=-1.0, ymax=1.0, zmin=0.0, zmax=1.0, name="none")
+    assert DP.drop_targets(box, held, reach_map=[], limit=12, zone=none) == []

@@ -668,3 +668,61 @@ the grasp cache (T02's plan, re-checked); nothing reached a timed drop, so there
 Fail-path time: 0.6 s planning + ~0.3 s capture; 24.4–24.6 s for the two place refusals (droop-IK search).
 Live reset plan when it applies: a person puts the remote back between trials, every trial re-captures, and
 most trials will be cache misses (the remote moves > 3 mm / 2°); hit and miss times reported separately.
+
+## 2026-11-27 (17:25) — user-approved live zone for the rearranged layout: dry run 4/10; live not started
+
+**Decision (user, via Bunty 8d184409):** widen the approved area for this layout only: x max 0.33 → 0.39, y min
+−0.06 → −0.08, z max 0.45 → 0.475. Nothing else changes (4 mm fingertip–table, 35° hold, 10 mm drop wall margin,
+closed-finger cuRobo, every guard, no push or nudge).
+
+**Code:**
+- `pipeline/autonomy.py`: a named `LIVE_ZONE_1127_REARRANGED` (x 0.16–0.39, y −0.08–0.36, z 0.15–0.475,
+  `dry_run_only=False`). `DEFAULT_WORKSPACE` is unchanged, and the dry-run extensions stay dry-run only.
+- `scripts/pick_place_trials.py --live-zone-1127`: applies the zone to both the pick and the place. Each record
+  names it ("inside the user-approved live extension 2026-11-27").
+- `pipeline/curobo_pick.py`: the live place gate now refuses zones marked `dry_run_only` (and unmarked ones by
+  default) instead of every non-default zone.
+- `pipeline/drop_place.drop_targets(zone=)`: drops are filtered to the zone (release and pre-release) **before**
+  the top-12 cut. Before this, out-of-zone drops with larger margins filled all 12 slots. The first batch
+  (`20261127_171243_rearr_livezone10`) was 0/10 because of that, with every place refusal outside the zone.
+  The per-target zone check is unchanged.
+
+**Tests:**
+- `tests/test_dryrun_zones.py`: 20 pass. Exact bounds; the live extension is accepted at its edges and refused
+  0.1 mm past each one; the dry-run extensions are still refused live.
+- `tests/test_drop_place.py`: new zone-filter test.
+- Suite: 487 passed, 4 skipped (torch-only test files excluded).
+
+**Dry run, 10 fresh captures, camera time included, scene cache on (`20261127_171828_rearr_livezone10b`): 4/10.**
+
+| trial | grasp cache | result | release TCP / pre-release TCP | settled margin | end to end |
+|---|---|---|---|---|---|
+| T01 (cold) | miss | place: no droop-compensable IK (13 targets) | — | — | 23.6 s |
+| T02 | hit | place: no droop-compensable IK | — | — | 22.6 s |
+| T03 | hit | place: carry guard, hand 14.8 mm from the box wall (need 40) | — | — | 24.2 s |
+| T04 | miss (cached grasp collided) | grasp: no plannable grasp | — | — | 4.1 s |
+| T05 | hit | place: no droop-compensable IK (best residual 73.5 mm) | — | — | 22.1 s |
+| T06 | hit | **pass** | (0.3722, −0.0713, 0.3945) / z 0.4745 | 18.3 mm | 23.9 s |
+| T07 | hit | **pass** | (0.3723, −0.0715, 0.3944) / z 0.4744 | 18.7 mm | 22.9 s |
+| T08 | hit | **pass** | (0.3723, −0.0718, 0.3944) / z 0.4744 | 19.0 mm | 23.1 s |
+| T09 | miss (cached grasp collided) | grasp: no plannable grasp | — | — | 4.5 s |
+| T10 | hit | **pass** | (0.3722, −0.0719, 0.3946) / z 0.4746 | 18.9 mm | 23.2 s |
+
+- **Grasp:** every planned grasp is at TCP (0.3312, 0.141, 0.2517), inside the new bounds.
+- **Passing drops:** inside the new bounds by 18 mm in x and 8 mm in y. The pre-release is **0.4–0.6 mm**
+  under z 0.475, so this drop has essentially no z margin.
+- **Timing:**
+  - grasp-cache hits, passing trials: median 23.2 s, worst 23.9 s;
+  - grasp-cache misses: T04 4.1 s and T09 4.5 s (both fail at the grasp);
+  - cold first trial: 23.6 s (planner cold start 61.2 s, separate).
+- **Where the time goes:** about 20 s per trial is the drop search. The stored drop reach map does not fit this
+  box, so every trial runs the full geometric search. The drop cache never hit, because the held offset differs
+  per capture.
+- **Table:** the session table check refused three times (3.2–4.2 mm spread against 3 mm). Frame-to-frame
+  table depth is now 2–4 mm, against 0.6 mm at 16:51, with the scene visibly unchanged. No limit was changed.
+  The 17:12 batch also had two table-watch trips (3.8 mm, 0.51°).
+
+**Live:** not started (4/10, not 10/10). Nothing was sent to the arm. Reset rule for when live applies: after
+every trial that drops the remote, a person takes it out of the box and puts it back where it lies now. That is
+left of the box, about 4.5 cm from the desk's front edge, centre near (0.352, 0.144) in the body frame, the
+long axis along the desk, buttons up. Then the next trial re-captures (a grasp-cache miss).

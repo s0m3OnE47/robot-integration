@@ -1,0 +1,299 @@
+warm session: {'seed_pool': 33.3, 'load': 15455.3, 'grasp_planner_build': 27376.8, 'place_planner_build': 8642.4, 'warm_check_plan_cspace': 89.7, 'graspgen_load': 8846.5}
+=== pick/place trials 20261127_171243_rearr_livezone10: 10 trial(s), DRY RUN, api session, warm planner, zones pick=user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475) place=user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475) ===
+session: {"live": true, "init_ms": 2084.1, "server_init": {"ok": true, "reason": "table 0.2381 m (config 0.2385, -0.4 mm), spread 2.2 mm over 5 captures, tilt 1.15 deg", "captures": ["20261127_171243", "20261127_171243_2", "20261127_171244", "20261127_171244_2", "20261127_171244_3"], "capture_timing_ms": [{"frame_wait": 40.15, "segment": 274.01, "depth": 110.31, "seg_and_depth": 274.14, "parallel": true, "save": 14.43, "grasps": null, "segment_detail": {"image": 153.82, "prompts": 117.05, "total": 270.87}, "depth_inference": 77.3, "total": 328.92, "wall": 329.21}, {"frame_wait": 0.01, "segment": 0.0, "
+
+--- T01 capture 20261127_171346
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    21 candidate(s) kept, 3 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171346
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8022 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8022 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    21 candidate(s) kept, 3 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171346
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1445 px -> 24 candidates
+    21 candidate(s) kept, 3 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171346
+  cuRobo grasp selection: 21 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 113 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.5)
+  cuRobo reach seg 1: 0/21 feasible on the normal branch (140 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T01: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2352.5 ms planning, 2652.3 ms end to end]
+
+--- T02 capture 20261127_171349
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    21 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171349
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8020 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8020 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    21 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171349
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1445 px -> 26 candidates
+    21 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171349
+  cuRobo grasp selection: 21 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 111 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 3 reachable grasp(s) (straight, elongation 3.49)
+  cuRobo reach seg 1: 3/24 feasible on the normal branch (345 ms)
+  table guard curobo_approach: min clearance +59.2 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.4 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+    seg1#0 [reach_aware] TCP [0.3313, 0.1398, 0.2511] width 36.2 mm: MotionGen ok in 206.3 ms; guards: approach ok (59.2 mm), grasp ok (4.3 mm), lift ok (4.4 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.082 in [-0.08,0.36], z=0.476 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.082 in [-0.08,0.36], z=0.396 in [0.15,0.47]) in 20593 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.082 in [-0.08,0.36], z=0.476 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.082 in [-0.08,0.36], z=0.396 in [0.15,0.47]
+--- T02: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.082 in [-0.08,0.36], z=0.476  [23073.5 ms planning, 23379.9 ms end to end]
+
+--- T03 capture 20261127_171412
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171412
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8054 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8054 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171412
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1441 px -> 24 candidates
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171412
+  table guard curobo_approach: min clearance +59.2 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.4 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.083 in [-0.08,0.36], z=0.476 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.083 in [-0.08,0.36], z=0.396 in [0.15,0.47]) in 20834 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.083 in [-0.08,0.36], z=0.476 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.083 in [-0.08,0.36], z=0.396 in [0.15,0.47]
+--- T03: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.451 in [0.16,0.39], y=-0.083 in [-0.08,0.36], z=0.476  [22048.0 ms planning, 22345.8 ms end to end]
+
+--- T04 capture 20261127_171434
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171434
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8028 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8028 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171434
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1444 px -> 27 candidates
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171434
+  table guard curobo_approach: min clearance +59.2 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.4 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.290 in [0.16,0.39], y=-0.103 in [-0.08,0.36], z=0.469 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.290 in [0.16,0.39], y=-0.103 in [-0.08,0.36], z=0.389 in [0.15,0.47]) in 21405 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.290 in [0.16,0.39], y=-0.103 in [-0.08,0.36], z=0.469 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.290 in [0.16,0.39], y=-0.103 in [-0.08,0.36], z=0.389 in [0.15,0.47]
+--- T04: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.290 in [0.16,0.39], y=-0.103 in [-0.08,0.36], z=0.469  [22699.5 ms planning, 23015.0 ms end to end]
+
+--- T05 capture 20261127_171457
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1443 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171457
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8029 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8029 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1443 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171457
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1443 px -> 26 candidates
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171457
+  table guard curobo_approach: min clearance +59.2 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.4 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.433 in [0.16,0.39], y=-0.085 in [-0.08,0.36], z=0.489 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.433 in [0.16,0.39], y=-0.085 in [-0.08,0.36], z=0.409 in [0.15,0.47]) in 21459 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.433 in [0.16,0.39], y=-0.085 in [-0.08,0.36], z=0.489 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.433 in [0.16,0.39], y=-0.085 in [-0.08,0.36], z=0.409 in [0.15,0.47]
+--- T05: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.433 in [0.16,0.39], y=-0.085 in [-0.08,0.36], z=0.489  [22780.5 ms planning, 23125.2 ms end to end]
+
+--- T06 capture 20261127_171520
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171520
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8028 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8028 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 24 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171520
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1439 px -> 24 candidates
+    13 candidate(s) kept, 11 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171520
+  table guard curobo_approach: min clearance +59.2 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.4 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.413 in [0.16,0.39], y=-0.088 in [-0.08,0.36], z=0.489 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.413 in [0.16,0.39], y=-0.088 in [-0.08,0.36], z=0.409 in [0.15,0.47]) in 21571 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.413 in [0.16,0.39], y=-0.088 in [-0.08,0.36], z=0.489 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.413 in [0.16,0.39], y=-0.088 in [-0.08,0.36], z=0.409 in [0.15,0.47]
+--- T06: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.413 in [0.16,0.39], y=-0.088 in [-0.08,0.36], z=0.489  [22776.0 ms planning, 23104.3 ms end to end]
+
+--- T07 capture 20261127_171544
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    25 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171544
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8028 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8028 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    25 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171544
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1444 px -> 30 candidates
+    25 candidate(s) kept, 5 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171544
+  grasp cache: grasp collides on the current capture; recomputing
+  cuRobo grasp selection: 25 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 97 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.48)
+  cuRobo reach seg 1: 0/25 feasible on the normal branch (131 ms)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.48)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T07: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [3576.7 ms planning, 3919.0 ms end to end]
+
+--- T08 capture 20261127_171548
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1440 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171548
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8030 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8030 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1440 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171548
+  ok   scan()
+  FAIL grasp(object='remote_control_1') -> table_changed: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'table moved +3.8 mm (limit 3)', 'top_z': 0.24188894173617276, 'dz_mm': 3.7689050104724453, 'dtilt_deg': 0.13697204220739367, 'note': "dry run: watched on the trial's fresh capture (no new frame without motion)", 'delta_vs_init_mm': 3.77}
+  dry run: home not sent
+  ok   home()
+--- T08: FAIL at grasp table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'table moved +3.8 mm (limit 3)', 'top_z': 0.24188894173617276, 'dz_mm': 3.7689050104724453, 'dtilt_deg': 0.1369720422073  [760.2 ms planning, 1065.2 ms end to end]
+
+--- T09 capture 20261127_171549
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171549
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8030 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8030 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171549
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1441 px -> 26 candidates
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171549
+  grasp cache: grasp collides on the current capture; recomputing
+  cuRobo grasp selection: 13 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 100 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 1 reachable grasp(s) (preferred, elongation 3.48)
+  cuRobo reach seg 1: 1/14 feasible on the normal branch (300 ms)
+  table guard curobo_approach: min clearance +58.1 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.3 mm (need 4) at hand_tcp(-0.012, -0.04, 0.005) -> ok
+    seg1#0 [reach_aware] TCP [0.3409, 0.1424, 0.2511] width 36.8 mm: MotionGen ok in 205.6 ms; guards: approach ok (58.1 mm), grasp ok (4.3 mm), lift ok (4.3 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.321 in [0.16,0.39], y=-0.099 in [-0.08,0.36], z=0.475 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.321 in [0.16,0.39], y=-0.099 in [-0.08,0.36], z=0.395 in [0.15,0.47]) in 21567 ms
+  FAIL place_in(container='box_2') -> outside_workspace: user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.321 in [0.16,0.39], y=-0.099 in [-0.08,0.36], z=0.475 in [0.15,0.47]; release outside workspace openarm_body_link0: x=0.321 in [0.16,0.39], y=-0.099 in [-0.08,0.36], z=0.395 in [0.15,0.47]
+--- T09: FAIL at place_in user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475): pre-place outside workspace openarm_body_link0: x=0.321 in [0.16,0.39], y=-0.099 in [-0.08,0.36], z=0.475  [24008.8 ms planning, 24318.3 ms end to end]
+
+--- T10 capture 20261127_171613
+  table init: top 0.2381 m (spread 2.1715122722548994 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 12 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171613
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8030 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8030 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1444 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 12 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_171613
+  ok   scan()
+  FAIL grasp(object='remote_control_1') -> table_changed: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.51 deg (limit 0.5)', 'top_z': 0.24079396642461687, 'dz_mm': 2.673929698916555, 'dtilt_deg': 0.5105038043547767, 'note': "dry run: watched on the trial's fresh capture (no new frame without motion)", 'delta_vs_init_mm': 2.67}
+  dry run: home not sent
+  ok   home()
+--- T10: FAIL at grasp table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.51 deg (limit 0.5)', 'top_z': 0.24079396642461687, 'dz_mm': 2.673929698916555, 'dtilt_deg': 0.5105038043  [761.8 ms planning, 1063.1 ms end to end]
+
+=== 0/10 passed; failures by stage {'grasp': 4, 'place_in': 6}; median select 519.9 ms, place plan 21432.2 ms, trial 22373.8 ms (max 24008.8), end to end 22680.4 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_171243_rearr_livezone10

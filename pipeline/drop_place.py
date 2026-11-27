@@ -269,7 +269,7 @@ def target_key(T_release: np.ndarray) -> Tuple[float, ...]:
 
 def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]]] = None,
                  min_margin_m: float = 0.010, pre_above_m: float = 0.08, limit: int = 12,
-                 prior: Optional[Dict[Any, Dict[str, int]]] = None) -> List[Any]:
+                 prior: Optional[Dict[Any, Dict[str, int]]] = None, zone: Any = None) -> List[Any]:
     """Drop ``place_box.PlaceTarget`` s for THIS box and THIS held object, best first.
 
     Candidates are the reach map's release TCP poses (orientation + position). For each, the held
@@ -282,15 +282,27 @@ def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]
 
     dims = (held.length, held.width, held.height)
     T_obj_tcp = np.asarray(held.T_obj_tcp, dtype=np.float64)
+
+    def in_zone(T: np.ndarray) -> bool:
+        """``zone``: keep only drops whose release AND pre-release TCP are inside it, BEFORE the top-``limit``
+        cut (else out-of-zone drops with larger margins fill the list and in-zone ones are never tried).
+        The planner still checks every target against the zone; this only orders the search."""
+        if zone is None:
+            return True
+        p = np.asarray(T, dtype=np.float64)[:3, 3]
+        return bool(zone.contains(p) and zone.contains(p + np.array([0.0, 0.0, pre_above_m])))
+
     rows = []
     for e in (load_reach_map() if reach_map is None else reach_map):
         T = np.asarray(e["T_release"], dtype=np.float64).reshape(4, 4)
         To = T @ T_obj_tcp
         ev = evaluate_drop(box, To, dims, min_margin_m=min_margin_m)
-        if ev.ok:
+        if ev.ok and in_zone(T):
             rows.append((T, To, ev, float(e.get("yaw", 0.0)), float(e.get("roll", 0.0)), float(e.get("pitch", 0.0)), "reach_map"))
     if not rows:
-        for d in candidate_drops(box, held, min_margin_m=min_margin_m, pre_above_m=pre_above_m)[: 50 * limit]:
+        cands = [d for d in candidate_drops(box, held, min_margin_m=min_margin_m, pre_above_m=pre_above_m)
+                 if in_zone(d.T_release)]
+        for d in cands[: 50 * limit]:
             rows.append((d.T_release, d.T_obj, d.drop, d.yaw, d.roll, d.pitch, "geometric_search"))
     # ``prior``: what full planning made of each release pose earlier in this session (same scene, every
     # trial still plans and checks everything). Poses that planned before go first, poses that only ever
