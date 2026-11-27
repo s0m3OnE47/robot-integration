@@ -1003,7 +1003,8 @@ Dry run only; nothing moved; no limit changed.
 - Her session-check simulation: 0.27° and 0.8 mm across the 5-frame reference; then at most 0.17° and 1.2 mm.
 
 **Preflight (fresh frames 19:06, `20261127_190646_closer10_final`): OK** inside the approved extension.
-- Table 0.2355 m, spread 0.7 mm, tilt 0.71°. Brightness 88. Clipping about 0. False depth points next to the remote 0.
+- Table 0.2355 m, height spread 0.7 mm across the 5 init frames, **absolute plane tilt 0.71°** (the desk's slope
+  in the body frame, not a variation). Brightness 88. Clipping about 0. False depth points next to the remote 0.
 - Remote (0.295, 0.146), yaw −175.6°. Box (0.349, −0.030), yaw −4.4°, inner 348 × 91 mm, rim z 0.352.
 - Gap 87 mm; desk edge beyond the remote 36 mm.
 - Box frames still disagree by 17 mm in y and 8.7° in yaw. Tara: the single-frame fit flips between two readings,
@@ -1024,7 +1025,7 @@ P0 used it (hit).
 | drop | release (0.305, −0.021, 0.388), pre-release z 0.4684; drop map hit 9, cached drop targets 1 (T05) |
 | settled wall margin | 22.6–23.5 mm (≥ 10) |
 | smallest margin to the extension limits (every pose, every trial) | **x 83.8, y 59.3, z 6.6 mm** (≥ 5) |
-| table watch before grasp / drop | −1.32 … +0.25 mm (≤ 3) |
+| table watch before grasp / drop (change vs the session init) | height −1.32 … +0.25 mm (≤ 3); **tilt change 0.00–0.36°** (≤ 0.5, max T02). In a dry run both watches read the trial's one frame, so the two values are equal; live takes a new frame for each |
 | full-set refusals before motion | 0 |
 | end to end, grasp-cache hit (10) | **median 2.99 s, worst 3.18 s** (capture 0.27–0.33 s) |
 | grasp-cache miss | none among T01–T10; the preflight trial P0 was the cold miss: 7.55 s planning |
