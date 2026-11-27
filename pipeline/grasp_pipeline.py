@@ -126,12 +126,40 @@ class GraspPipeline:
         forward_passes: int = 1,
         local_regions: bool = True,
         filter_grasps: bool = True,
+        fresh_after: Optional[float] = None,
+        parallel: bool = False,
+        lean: bool = False,
+        grasp_source: Optional[str] = None,
+        seg_from: Optional[Dict[str, Any]] = None,
     ) -> GraspResult:
+        """One capture -> run_dir.
+
+        Warm-session options (``pipeline.perception_server``; the defaults keep the CLI behaviour):
+        ``fresh_after`` (time.time()): use only a frame that arrived after it, else fail;
+        ``parallel``: segmentation and stereo depth at once (both are separate worker processes);
+        ``lean``: write the files the pipeline reads first and the preview images in a background
+        thread (``self.pending_writes``); ``grasp_source``: this call only ("none" skips grasp sampling;
+        the pick path re-samples from the masks); ``seg_from``: reuse a segmentation result
+        (``self.last_seg``) on a new frame of a static scene (table-init bursts).
+        """
         if not self._started:
             self.start()
         assert self.segmenter is not None and self.depth_model is not None
+        t_all = time.perf_counter()
+        grasp_source = (grasp_source or self.grasp_source).lower()
+        lean = lean and not run_cgn          # Contact-GraspNet reads scene.npz at once
 
-        stereo = frame or self.source.get_latest(timeout=10.0)
+        t_frame = time.perf_counter()
+        if frame is not None:
+            stereo = frame
+        elif fresh_after is not None:
+            stereo = self.source.wait_for_fresh(fresh_after, timeout=3.0)
+            if stereo.timestamp <= fresh_after:
+                raise RuntimeError(f"no fresh stereo frame within 3 s (latest is "
+                                   f"{fresh_after - stereo.timestamp:.2f} s old)")
+        else:
+            stereo = self.source.get_latest(timeout=10.0)
+        t_frame = (time.perf_counter() - t_frame) * 1e3
         params = self.source.params
         if not params or not any(k in params for k in ("P1", "Q", "K1")):
             raise RuntimeError(
@@ -141,69 +169,87 @@ class GraspPipeline:
 
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_dir = self.out_root / stamp
-        run_dir.mkdir(parents=True, exist_ok=True)
+        n = 2
+        while run_dir.exists():          # a warm session captures several runs per second
+            run_dir = self.out_root / f"{stamp}_{n}"
+            n += 1
+        run_dir.mkdir(parents=True, exist_ok=False)
 
         left, right = stereo.left_bgr, stereo.right_bgr
-        t_seg = time.perf_counter()
-        segmap, labels, boxes, masks, confidences = self.segmenter.run(left, prompt)
-        t_seg = (time.perf_counter() - t_seg) * 1e3
+        seg_res: Dict[str, Any] = {}
+
+        def _seg() -> None:
+            t = time.perf_counter()
+            if seg_from is not None:
+                seg_res.update(seg_from, reused=True)
+            else:
+                out = self.segmenter.run(left, prompt)
+                seg_res.update(zip(("segmap", "labels", "boxes", "masks", "confidences"), out), reused=False)
+            seg_res["ms"] = (time.perf_counter() - t) * 1e3
+
+        t_sd = time.perf_counter()
+        if parallel and seg_from is None:
+            import threading
+
+            th = threading.Thread(target=_seg, daemon=True)
+            th.start()
+            t_depth = time.perf_counter()
+            depth, disp = self.depth_model.depth(left, right, params)
+            t_depth = (time.perf_counter() - t_depth) * 1e3
+            th.join()
+        else:
+            _seg()
+            t_depth = time.perf_counter()
+            depth, disp = self.depth_model.depth(left, right, params)
+            t_depth = (time.perf_counter() - t_depth) * 1e3
+        t_sd = (time.perf_counter() - t_sd) * 1e3
+        if "segmap" not in seg_res:
+            raise RuntimeError(f"segmentation failed for prompt {prompt!r}")
+        segmap, labels, boxes, masks, confidences = (seg_res[k] for k in
+                                                     ("segmap", "labels", "boxes", "masks", "confidences"))
+        t_seg = seg_res["ms"]
+        self.last_seg = {k: seg_res[k] for k in ("segmap", "labels", "boxes", "masks", "confidences")}
         if len(labels) == 0:
             raise RuntimeError(f"No detections for prompt {prompt!r}")
-
-        t_depth = time.perf_counter()
-        depth, disp = self.depth_model.depth(left, right, params)
-        t_depth = (time.perf_counter() - t_depth) * 1e3
+        t_save = time.perf_counter()
         # Rectified intrinsics: the stream is already rectified and the depth
         # came from Q, so CGN and every back-projection must use P1, not K1.
         K_rect = calib_mod.get_rectified_K(params)
 
-        # Stage outputs (GroundingDINO / SAM2 / depth backend)
-        save_grounding_dino(
-            run_dir,
-            image_bgr=left,
-            prompt=prompt,
-            boxes_xyxy=boxes,
-            labels=labels,
-            confidences=confidences,
-            stage=self._det_stage,
-        )
-        save_sam2(
-            run_dir,
-            image_bgr=left,
-            masks=masks,
-            segmap=segmap,
-            boxes_xyxy=boxes,
-            labels=labels,
-            confidences=confidences,
-            annotate_fn=self.segmenter.annotate,
-        )
-        save_crestereo(
-            run_dir,
-            left_bgr=left,
-            right_bgr=right,
-            disp=disp,
-            depth=depth,
-            stage=self.depth_backend,
-        )
-
-        # Root-level convenience copies (backward compatible)
         left_path = run_dir / "left.png"
         right_path = run_dir / "right.png"
         depth_path = run_dir / "depth.npy"
         disp_path = run_dir / "disp.npy"
         segmap_path = run_dir / "sam2" / "segmap.png"
-        overlay_path = run_dir / "sam2" / "overlay.png"
         params_path = run_dir / "params.json"
         scene_npy = run_dir / "scene.npz"
 
+        def _stage_outputs() -> None:
+            # Stage outputs (GroundingDINO / SAM2 / depth backend)
+            save_grounding_dino(run_dir, image_bgr=left, prompt=prompt, boxes_xyxy=boxes, labels=labels,
+                                confidences=confidences, stage=self._det_stage)
+            save_sam2(run_dir, image_bgr=left, masks=masks, segmap=segmap, boxes_xyxy=boxes, labels=labels,
+                      confidences=confidences, annotate_fn=self.segmenter.annotate)
+            save_crestereo(run_dir, left_bgr=left, right_bgr=right, disp=disp, depth=depth, stage=self.depth_backend)
+            export_scene_npy(scene_npy, depth=depth, K=K_rect, segmap=segmap, rgb_bgr=left)
+
+        if lean:
+            # what the pipeline reads (perceive, table_monitor, box_perception) first; previews later
+            (run_dir / "sam2").mkdir(exist_ok=True)
+            np.save(run_dir / "sam2" / "segmap.npy", np.asarray(segmap, dtype=np.int32))
+            if masks is not None:
+                np.save(run_dir / "sam2" / "masks.npy", np.asarray(masks, dtype=bool))
+        else:
+            _stage_outputs()
+
+        # Root-level convenience copies (backward compatible)
         cv2.imwrite(str(left_path), left)
         cv2.imwrite(str(right_path), right)
         np.save(str(depth_path), depth)
         np.save(str(disp_path), disp)
         with params_path.open("w", encoding="utf-8") as f:
             json.dump(params, f, indent=2, default=lambda x: np.asarray(x).tolist())
-
-        export_scene_npy(scene_npy, depth=depth, K=K_rect, segmap=segmap, rgb_bgr=left)
+        t_save = (time.perf_counter() - t_save) * 1e3
 
         grasps: Dict[str, Any] = {}
         if run_cgn:
@@ -234,26 +280,29 @@ class GraspPipeline:
                 top_k=40,
             )
             print(f"Grasp map: {maps['grasp_map']}")
-        elif self.grasp_source != "none":
+        elif grasp_source != "none":
             from .grasp_sampler import load_T_body_cam, sample_mask, to_cgn_json
 
             T_body_cam = load_T_body_cam()
             t_g = time.perf_counter()
             grasps = {"segments": {}}
+            src = grasp_source
             n_fallback = 0
             for sid in [int(v) for v in np.unique(segmap) if int(v) > 0]:
                 lab = labels[sid - 1] if sid - 1 < len(labels) else ""
-                cands = sample_mask(depth, segmap == sid, K_rect, T_body_cam, source=self.grasp_source)
+                cands = sample_mask(depth, segmap == sid, K_rect, T_body_cam, source=src)
                 n_fallback += int(any(c.reason.startswith("fallback:") for c in cands))
                 if cands:
                     grasps["segments"][str(sid)] = to_cgn_json(cands, seg_id=str(sid), label=lab)["segments"][str(sid)]
             self._grasp_ms = (time.perf_counter() - t_g) * 1e3
             # record what actually produced the grasps, not only what was asked for
-            self._grasp_source_used = self.grasp_source if not n_fallback else f"{self.grasp_source}->analytic fallback ({n_fallback} segments)"
+            self._grasp_source_used = src if not n_fallback else f"{src}->analytic fallback ({n_fallback} segments)"
             with (run_dir / "grasps.json").open("w", encoding="utf-8") as f:
                 json.dump(grasps, f, indent=2)
             n = sum(len(v["grasps"]) for v in grasps["segments"].values())
-            print(f"grasps: {n} from {self.grasp_source} in {self._grasp_ms:.0f} ms")
+            print(f"grasps: {n} from {src} in {self._grasp_ms:.0f} ms")
+        else:
+            self._grasp_ms, self._grasp_source_used = None, "none"
 
         meta = {
             "prompt": prompt,
@@ -269,7 +318,10 @@ class GraspPipeline:
             "depth_runtime": getattr(self.depth_model, "runtime", "pytorch"),
             "seg_model": getattr(self.segmenter, "model", "GroundingDINO tiny + SAM 2.1 hiera tiny"),
             "grasp_source": "cgn" if run_cgn else getattr(self, "_grasp_source_used", self.grasp_source),
-            "timing_ms": {"segment": t_seg, "depth": t_depth, "grasps": getattr(self, "_grasp_ms", None),
+            "seg_reused": bool(seg_res.get("reused")),
+            "timing_ms": {"frame_wait": t_frame, "segment": t_seg, "depth": t_depth, "seg_and_depth": t_sd,
+                          "parallel": bool(parallel and seg_from is None), "save": t_save,
+                          "grasps": getattr(self, "_grasp_ms", None),
                           "segment_detail": getattr(self.segmenter, "last_ms", {}),
                           "depth_inference": getattr(self.depth_model, "last_ms", None)},
             "stages": {
@@ -279,8 +331,15 @@ class GraspPipeline:
                 "grasp_map": "grasp_map.png",
             },
         }
+        meta["timing_ms"]["total"] = (time.perf_counter() - t_all) * 1e3
         with (run_dir / "meta.json").open("w", encoding="utf-8") as f:
             json.dump(meta, f, indent=2)
+        if lean:
+            import threading
+
+            th = threading.Thread(target=_stage_outputs, daemon=True, name=f"stage-outputs-{run_dir.name}")
+            th.start()
+            self.pending_writes = [t for t in getattr(self, "pending_writes", []) if t.is_alive()] + [th]
 
         return GraspResult(
             run_dir=run_dir,

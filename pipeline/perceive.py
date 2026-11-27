@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 
@@ -89,8 +89,13 @@ def perception_from_run(
     min_object_height_m: float = 0.008,
     scene: Any = None,
     height_rule: Optional[str] = None,
+    skip_grasp_labels: Sequence[str] = (),
 ) -> Perception:
-    """Recorded/just-captured run directory -> :class:`autonomy.Perception`."""
+    """Recorded/just-captured run directory -> :class:`autonomy.Perception`.
+
+    ``skip_grasp_labels``: label words (e.g. ``("box",)``) whose segments keep their geometry in
+    ``segments`` but get no grasp candidates: a container is a place target, and sampling the 23k-pixel box
+    mask costs about 220 ms of a 450 ms call (GraspGen-X worker, warm)."""
     run_dir = Path(run_dir)
     # "table" (default): object_height above the measured table; "median": segment_geometry's median
     height_rule = (height_rule or os.environ.get("OPENARM_HEIGHT_RULE") or "table").lower()
@@ -115,6 +120,9 @@ def perception_from_run(
         if any(w in lab.lower() for w in LABEL_WORDS):
             continue   # a label is a feature of a package, not something to grasp
         if only_label and only_label.rstrip(".").lower() not in lab.lower():
+            continue
+        if any(w and w.lower() in lab.lower() for w in skip_grasp_labels):
+            notes.append(f"seg {sid} ({lab}): no grasp sampling (skip_grasp_labels)")
             continue
         m = seg == sid
         sizes[str(sid)] = int(m.sum())
