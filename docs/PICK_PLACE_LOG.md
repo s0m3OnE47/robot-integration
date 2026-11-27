@@ -363,3 +363,45 @@ Changes kept:
 - closed-finger collision in the cuRobo worker;
 - the guard's `finger_spread_y` for closed-gripper legs;
 - the nudge tests.
+
+---
+
+## 2026-11-27 (14:40) — two robot-only rearrangements tested (dry run): drag the remote in −x, or push the box in −y
+
+Nothing moved. Both were checked against the measured cloud with cuRobo (closed fingers, normal branch),
+on capture 20261127_123558. Neither gives a complete, plannable rearrange → grasp → drop yet.
+
+**1) Drag the remote toward the robot along its length (`-x`).** Blocked by the workspace limit.
+- To push the remote's far end (x 0.418) in −x, the fingertip face must sit behind it: TCP x 0.428–0.440.
+- With a +Y side-pad (the only family with world-free IK at that reach), the start TCP is x 0.436 —
+  **36 mm past the approved dry-run pick zone (x ≤ 0.40)**.
+- The drag *end* (TCP x 0.343, remote near end exposed at x ≈ 0.20) is collision-free against the box
+  for the same pose, so the exposed-end grasp is not the blocker; the start is.
+- The in-zone alternative, a friction drag on the remote's top with the TCP at x ≤ 0.40, cannot be
+  planned: the object's travel depends on unmodelled friction and there is no force/tactile feedback.
+- Files: `scratch/probe_rearrange.py`, `scratch/probe_rearrange_near.py`.
+
+**2) Push the box's near wall in −y, away from the remote.** A contact pose exists, but no plan.
+- Contact pose (10 mm gap) that is clear of the measured box, flap, remote and table: face `+X`
+  (pad end), lean +40°, side lean +20–30°, contact 16 mm over the table (z 0.2545).
+  TCP (0.3512, 0.0844, 0.2547) and (0.3518, 0.0844, 0.2550), both inside the pick zone.
+  2 of 41 searched poses are clear; all others penetrate the box/flap by 2–16 mm.
+- The nudge planner does not produce it: `plan_nudge` checks the droop-*settled* pose and reports
+  0.7–4.0 mm penetration for the +40° family, while the level poses it can solve are 50–150 mm inside
+  the box. With the stock planner: 36 candidates tried, all refused at the start pose
+  (`docs/boxpush_plan_20261127_123558.json`).
+- The push is a rigid translation, so the hand–box relative pose is constant; the desk extends to
+  y ≈ −0.52, so a 50–55 mm push keeps the box (far side −0.134) well on the table and in view.
+
+**Post-push grasp is not validly measurable yet.** `nudge.simulate_pushed_capture` re-projects the
+box's visible shell; a 55 mm simulated move re-measured the box **97.6 mm** away (and the rim 4.5 mm
+higher), because a container's hidden inner surfaces and opening are not in the segment. On that
+(unfaithful) scene the 5.5 cm run found one normal-branch grasp at TCP (0.3137, 0.1416, 0.2544),
+refused by **0.3 mm** at the fingertip–table guard (3.7 mm vs 4.0 mm); 5.0 cm and 7.0 cm gave none.
+Those numbers are indicative only, not a verdict (`docs/pick_place_trials/20261127_1422*_boxpush*`).
+
+**Next, in order:** (a) a container-aware post-push scene (render the box's known solids at the pushed
+pose) so the grasp can be measured honestly; (b) solve the push waypoints with cuRobo IK and check the
+settled pose, or accept only poses with ≥5 mm settled clearance; (c) then the 10-trial
+rearrange → grasp → drop run. No limit was loosened; `pipeline/nudge.py` is unchanged (the probe
+patches were reverted).
