@@ -264,3 +264,58 @@ The worst case (10.6 s) is a trial whose first release poses fail to plan (each 
 * **Held-object model**: middle 36–46 mm from the grasp, on the segment's long axis (the remote's
   34 mm width is still from the mesh, not calipered).
 * The sagged-leg-start question (2026-11-05) is still open for the cuRobo path.
+
+---
+
+## 2026-11-27 (13:00) — current scene: the remote cannot be grasped where it lies
+
+Bunty: the current scene is whatever is on the desk (the user will not rearrange it). The fresh capture
+`20261127_125527` (Tara's warm server, passive) matches the 12:34 captures. The remote is at (0.353, 0.145),
+lying along x, 116 × 32 mm. The box is at about (0.351, 0.012), extent 336 × 155 mm. Its near-left wall
+and open flap stand at y 0.066–0.114, 0.30–0.355 m high, alongside the whole remote (1.4–5 cm from
+its edge). Dry run only; nothing moved.
+
+**Grasp search** (`scripts/grasp_reach_scan.py`, `docs/grasp_search_1127/`):
+- 4,410 left-arm grasp poses on 123622 and 125527: every 15 mm along the remote, both jaw directions,
+  jaw offset ±20°, pitch −40…40°, roll −30…30°;
+- the world comes from the capture with the remote cut out;
+- the TCP is at the pad-clearance height.
+
+| capture | normal branch: feasible | IK without the world | IK with the world | folded branch allowed |
+|---|---|---|---|---|
+| 123622 | 1 | 1 531 | 75 | 0 |
+| 125527 | 2 | 1 532 | 78 | 0 |
+
+The only feasible poses are rolled ±30° about the tool X axis. Closed on the 34 mm remote, that puts
+one pad 17 mm higher than the other, more than the remote's 14.6 mm height, so it is **not a grasp**.
+For 1,454 poses the world-aware IK fails because the hand or forearm would be in the box. The right arm has no droop-compensable solution at
+the remote for any of these poses (DLS, all seeds).
+
+**Why** (`scripts/grasp_nearest_miss.py`, cuRobo scene penetration of every droop-compensable
+level-jaw grasp, 113 poses):
+- median 24 mm into the box's near wall or flap; none is free;
+- nearest miss 1.1–1.2 mm, at the remote's far end, (0.40, 0.15), gripper pitched 40°, jaws turned 20°.
+
+Even the nearest miss would need all of these:
+- x 0.403, past the approved dry-run pick extension (x ≤ 0.40);
+- a 40° pitch, past the place model's 35° hold limit and the 25° pitched-grasp setting;
+- passing the box wall at cuRobo's 2.5 mm activation, with no palm or transit clearance.
+
+So I stopped there. Points checked against the measured cloud (DLS poses): the palm is about 20 mm from the wall top. cuRobo's mesh-fitted spheres for the hand and forearm overlap it.
+
+Not a coarseness effect of the 2 cm voxels: at 10 mm and 7.5 mm voxels it is still 0/75. A narrower
+pre-grasp opening (48–64 mm instead of 80 mm) is also still 0/75, because the collision is the hand and forearm, not the
+fingers.
+
+**Drop search for the box where it stands now** (`docs/drop_search/drop_search_1127_1234scene.json`;
+captures 123558, 123614, 125527):
+- box: centre (0.389–0.391, 0.008–0.013), yaw 2–4°, opening 285–287 × 100–105 mm, rim 0.344–0.346 m;
+- 20,130 drops pass the geometry on all three box estimates;
+- **2,932 are reachable by the left arm**, with droop-compensated IK, release guard, held-object
+  clearance and pre-release. 133 of them release inside the approved WorkspaceBox.
+- Best: release TCP (0.337, 0.007, 0.377), yaw −168°, roll 45°, pitch 10°, a 115 mm fall, predicted to
+  land at (0.333, 0.018) with 28.4 mm to the nearest wall. Release clearance is 39 mm to the near wall.
+- Best inside the approved box: (0.316, 0.006, 0.384), margin 12.0 mm (14.5 mm settled).
+
+The search assumed the remote held at its middle (offset 0). The place side of the current scene
+is therefore open; the pick is what blocks the task.

@@ -268,6 +268,27 @@ FINGER_WELD_M = 0.042   # scripts/curobo_robot.py welds each finger at the open 
 PLACE_ACTIVATION_M = float(os.environ.get("OPENARM_PLACE_ACTIVATION_M", 0.0025))   # place planner collision cost reach (cuRobo default; 0.03 tried in r13: no gain)
 
 
+def shift_fingers(k: dict, arm: str, finger_q: float) -> None:
+    """Move each welded finger's collision spheres from the open weld (``FINGER_WELD_M``) to ``finger_q``."""
+    shift = FINGER_WELD_M - float(finger_q)
+    for link, axis_y in ((f"openarm_{arm}_left_finger", 1.0), (f"openarm_{arm}_right_finger", -1.0)):
+        for sph in k.get("collision_spheres", {}).get(link, []) or []:
+            sph["center"] = [sph["center"][0], sph["center"][1] - axis_y * shift, sph["center"][2]]
+
+
+def finger_robot_dict(robot_yml: str, finger_q: float) -> dict:
+    """The robot config with the fingers welded at ``finger_q`` (a narrower pre-grasp opening)."""
+    import copy
+
+    import yaml
+
+    raw = yaml.safe_load(Path(robot_yml).read_text())
+    data = copy.deepcopy(raw.get("robot_cfg", raw))
+    k = data["kinematics"]
+    shift_fingers(k, k["tool_frames"][0].split("_")[1], finger_q)
+    return {"robot_cfg": data} if "robot_cfg" in raw else data
+
+
 def place_robot_dict(robot_yml: str, finger_q: float = FINGER_WELD_M) -> dict:
     """The robot config with an ``attached_object`` link fixed at the TCP, for carrying an object.
 
@@ -291,10 +312,7 @@ def place_robot_dict(robot_yml: str, finger_q: float = FINGER_WELD_M) -> dict:
         "link_name": ATTACHED_LINK, "parent_link_name": tcp}}
     k["extra_collision_spheres"] = {ATTACHED_LINK: ATTACHED_SPHERES}
     k["collision_link_names"] = list(k["collision_link_names"]) + [ATTACHED_LINK]
-    shift = FINGER_WELD_M - float(finger_q)
-    for link, axis_y in ((f"openarm_{arm}_left_finger", 1.0), (f"openarm_{arm}_right_finger", -1.0)):
-        for sph in k.get("collision_spheres", {}).get(link, []) or []:
-            sph["center"] = [sph["center"][0], sph["center"][1] - axis_y * shift, sph["center"][2]]
+    shift_fingers(k, arm, finger_q)
     k.setdefault("self_collision_buffer", {})[ATTACHED_LINK] = 0.0
     # the held object sits between the jaws and against the hand: never a self collision with them
     near = [f"openarm_{arm}_{n}" for n in ("hand", "left_finger", "right_finger", "link7", "link6")]
