@@ -1217,6 +1217,10 @@ class RealBackend(SkillBackend):
             self.executor.scene_key = scene_key(self.world.objects)
         except Exception:  # noqa: BLE001 - a cache key is optional; the plan is not
             self.executor.scene_key = None
+        self._preplanned_place = None
+        if self.full_set_container() is not None:
+            # the whole task is planned before the grasp moves anything (lift, carry, drop for THIS grasp)
+            extra["pre_motion_check"] = self._full_set_check(object)
         if self.plan_only:
             loop = autonomy.AutonomyLoop(perceive=self.perceive, execute=self.executor, hand_eye=self.hand_eye,
                                          place=False, velocity_scale=self.velocity_scale,
@@ -1349,21 +1353,12 @@ class RealBackend(SkillBackend):
                             "support_top_z": round(float(sup.top_z), 4),
                             "grip_height_m": round(self._held_offset, 4), "verified": False})
 
-    def place_in(self, container: str) -> SkillResult:
-        """Release the held object inside ``container`` (``pipeline/place_box.py``, cuRobo planner).
-
-        carry -> pre-place over the opening -> descend -> open -> retreat over the opening. Every
-        phase is planned before anything moves, with the object attached in cuRobo and the box in
-        the world, and every phase passes the trajectory guard with the box walls added and the
-        held object's own clearance. The clearances are fixed here; nothing in the plan can lower
-        them. A refusal happens before motion, with the object still held."""
-        import math
-
+    def _plan_place_for(self, container: str, plan: Any, cand: Any, object_id: str) -> Tuple[Any, Any, Any, Any]:
+        """Plan (never execute) the drop of ``object_id`` held by grasp ``plan`` into ``container``:
+        (box, held, held_info, place plan). Raises SkillFailure when the box or the hold cannot be modelled."""
+        from .gripper_check import q_from_gap
         from .place_box import BoxGeometry, HeldObject
 
-        plan = getattr(self, "_grasp_plan", None)
-        if plan is None:
-            raise SkillFailure("place_in", "nothing_held", "no grasp was made by this backend", object_id=container)
         if self.box_geometry is None:
             raise SkillFailure("place_in", "no_container_geometry", "no box_geometry hook is configured",
                                object_id=container)
@@ -1384,37 +1379,82 @@ class RealBackend(SkillBackend):
         if not callable(planner):
             raise SkillFailure("place_in", "unreachable", "place_in needs the cuRobo planner (--planner curobo)",
                                object_id=container)
-        from .gripper_check import q_from_gap
+        label = self._prompt_for(object_id)
+        top = float(self.support_z()) if self.support_z is not None else float(plan.grasp[2, 3])
+        try:
+            held = HeldObject.from_grasp(label, plan.grasp, top, width_m=None if cand is None else cand.width_m)
+        except ValueError as exc:
+            raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
+        held_info = self._held_middle_offset(plan.grasp, cand, held)
+        widths = [w for w in (held.width, None if cand is None else cand.width_m) if w]
+        pp = planner(box, held, run_dir=getattr(self.perceive, "last_run", None),
+                     finger_q=q_from_gap(min(widths)) if widths else None)
+        return box, held, held_info, pp
 
-        def plan_for_current_grasp() -> Tuple[Any, Any, Any]:
-            plan_ = self._grasp_plan
-            cand = getattr(self, "_grasp_cand", None)
-            label = self._prompt_for(getattr(self, "_grasp_object", "") or "")
-            top = float(self.support_z()) if self.support_z is not None else float(plan_.grasp[2, 3])
+    def full_set_container(self) -> Optional[str]:
+        """The container the current task drops into (``full_set_target``), if it is in the world state."""
+        c = getattr(self, "full_set_target", None)
+        if c and (not self.world.objects or c in self.world.objects):
+            return c
+        if getattr(self, "full_set", False):
+            for oid in self.world.objects:
+                if any(w in oid for w in ("box", "bin", "tray", "crate")):   # run_instruction.CONTAINER_WORDS
+                    return oid
+        return None
+
+    def _full_set_check(self, object_id: str) -> Any:
+        """``AutonomyLoop.pre_motion_check`` for a pick that ends in ``place_in``: plan the drop for this grasp
+        before the grasp moves anything. Refused -> the cached grasp is dropped so the loop re-plans it."""
+        import numpy as np
+
+        container = self.full_set_container()
+
+        def check(cand: Any, plan: Any) -> Tuple[bool, str]:
+            if container is None:
+                return True, "no container: grasp only"
             try:
-                held_ = HeldObject.from_grasp(label, plan_.grasp, top, width_m=None if cand is None else cand.width_m)
-            except ValueError as exc:
-                raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
-            info_ = self._held_middle_offset(plan_.grasp, cand, held_)
-            widths = [w for w in (held_.width, None if cand is None else cand.width_m) if w]
-            pp_ = planner(box, held_, run_dir=getattr(self.perceive, "last_run", None),
-                          finger_q=q_from_gap(min(widths)) if widths else None)
-            return held_, info_, pp_
+                box, held, held_info, pp = self._plan_place_for(container, plan, cand, object_id)
+            except SkillFailure as exc:
+                pp, why = None, f"{exc.code}: {exc}"
+            if pp is not None and pp.ok:
+                self._preplanned_place = {"container": container, "grasp_T": np.asarray(plan.grasp).copy(),
+                                          "box": box, "held": held, "held_info": held_info, "pp": pp}
+                return True, "drop planned and guarded for this grasp"
+            why = why if pp is None else f"{pp.code}: {pp.reason}"
+            self._full_set_refusals = getattr(self, "_full_set_refusals", []) + [why[:200]]
+            store = getattr(self.executor, "_cache_store", None)
+            if isinstance(store, dict):
+                store["grasp"] = None                   # a cached grasp is not offered again
+            return False, f"drop refused for this grasp ({why[:160]})"
 
-        held, held_info, pp = plan_for_current_grasp()
-        # A grasp reused from the scene cache passed collision and every guard on this capture, but its lift
-        # end decides where the carry starts. If no place plans from it, re-plan the grasp on this capture
-        # once (cache bypassed) and plan the place again. Planning only: in a dry run nothing has moved; on
-        # the robot this is only valid while the grasp has not been executed (see PICK_PLACE_LOG 17:55).
-        sel = getattr(self.executor, "last_selection", None) or {}
-        if (not pp.ok and self.plan_only and sel.get("cache") == "hit"
-                and getattr(self, "_grasp_object", None) and hasattr(self.executor, "_cache_store")):
-            self.log(f"  place refused after a cached grasp ({pp.code}); re-planning the grasp on this capture once")
-            first = {"code": pp.code, "reason": pp.reason}
-            self.executor._cache_store["grasp"] = None
-            self.grasp(self._grasp_object)
-            held, held_info, pp = plan_for_current_grasp()
-            self._replanned_after_cache = {"first_place": first, "second_place_ok": bool(pp.ok)}
+        return check
+
+    def place_in(self, container: str) -> SkillResult:
+        """Release the held object inside ``container`` (``pipeline/place_box.py``, cuRobo planner).
+
+        carry -> pre-place over the opening -> descend -> open -> retreat over the opening. Every
+        phase is planned before anything moves, with the object attached in cuRobo and the box in
+        the world, and every phase passes the trajectory guard with the box walls added and the
+        held object's own clearance. The clearances are fixed here; nothing in the plan can lower
+        them. A refusal happens before motion, with the object still held."""
+        import math
+
+        from .place_box import BoxGeometry, HeldObject
+
+        plan = getattr(self, "_grasp_plan", None)
+        if plan is None:
+            raise SkillFailure("place_in", "nothing_held", "no grasp was made by this backend", object_id=container)
+        import numpy as np
+
+        pre = getattr(self, "_preplanned_place", None)
+        if pre is not None and pre.get("container") == container and np.allclose(pre["grasp_T"], plan.grasp):
+            # planned and guarded with the grasp, before the grasp moved anything (full set); reused as is
+            box, held, held_info, pp = pre["box"], pre["held"], pre["held_info"], pre["pp"]
+            self.executor.place_plan = pp
+            self._preplanned_place = None
+        else:
+            box, held, held_info, pp = self._plan_place_for(container, plan, getattr(self, "_grasp_cand", None),
+                                                            getattr(self, "_grasp_object", "") or "")
         evidence = {"box": box.to_dict(), "held": {**held.to_dict(), "offset": held_info}, "place_plan": pp.to_dict()}
         if not pp.ok:
             raise SkillFailure("place_in", pp.code or "unreachable", pp.reason, evidence=evidence,

@@ -1,0 +1,391 @@
+drop map: miss -> built auto_20261127_184333 in 319.5 s (rc 0); now matches
+warm session: {'seed_pool': 33.5, 'load': 14780.9, 'grasp_planner_build': 26027.4, 'place_planner_build': 8323.9, 'warm_check_plan_cspace': 88.1, 'graspgen_load': 8630.6}
+=== pick/place trials 20261127_184332_replay1755_fullset: 10 trial(s), DRY RUN, api session, warm planner, zones pick=user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475) place=user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475) ===
+session: {"source": "docs/pickplace_captures_1755_closer10.json", "init_captures": ["20261127_175547", "20261127_175547_2", "20261127_175548", "20261127_175548_2", "20261127_175549"], "table_init_ms": 397.6, "drop_map": {"status": "built", "map": "left_reach_map_auto_20261127_184333.json", "build_ms": 319455.4, "box_key": {"x": 0.3471, "y": -0.0331, "yaw_deg": -3.48, "rim_z": 0.3532, "inner_l": 0.3529, "inner_w": 0.0943}}, "planner_cold_start_ms": 58112.6, "planner_cold_start_detail_ms": {"seed_pool": 33.5, "load": 14780.9, "grasp_planner_build": 26027.4, "place_planner_build": 8323.9, "warm_check_plan
+
+--- T01 capture 20261127_175650
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175650
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175650
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    16 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175650
+  cuRobo grasp selection: 16 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 173 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 6 reachable grasp(s) (straight, elongation 3.51)
+  cuRobo reach seg 1: 8/22 feasible on the normal branch (232 ms)
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+    seg1#3 [perception] TCP [0.2958, 0.166, 0.25] width 36.2 mm: MotionGen ok in 213.7 ms; guards: approach ok (63.2 mm), grasp ok (5.8 mm), lift ok (5.8 mm)
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 5287 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T01: PASS   [8008.2 ms planning]
+
+--- T02 capture 20261127_175657
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175657
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175657
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1688 px -> 29 candidates
+    20 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175657
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1879 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T02: PASS   [3270.4 ms planning]
+
+--- T03 capture 20261127_175712
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175712
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175712
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1688 px -> 30 candidates
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175712
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 2254 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T03: PASS   [3573.4 ms planning]
+
+--- T04 capture 20261127_175721
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1691 px -> 28 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 8 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175721
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1691 px -> 28 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 8 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175721
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1691 px -> 28 candidates
+    20 candidate(s) kept, 8 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175721
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1914 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T04: PASS   [3377.6 ms planning]
+
+--- T05 capture 20261127_175726
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1686 px -> 28 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    19 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175726
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1686 px -> 28 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    19 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175726
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1686 px -> 28 candidates
+    19 candidate(s) kept, 9 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175726
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1905 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T05: PASS   [3263.2 ms planning]
+
+--- T06 capture 20261127_175730
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1690 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 10 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175730
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3445 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3445 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1690 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    20 candidate(s) kept, 10 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175730
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1690 px -> 30 candidates
+    20 candidate(s) kept, 10 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175730
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1944 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T06: PASS   [3253.4 ms planning]
+
+--- T07 capture 20261127_175733
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1691 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175733
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3447 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3447 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1691 px -> 26 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175733
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1691 px -> 26 candidates
+    13 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175733
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1921 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T07: PASS   [3246.8 ms planning]
+
+--- T08 capture 20261127_175737
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1690 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175737
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3447 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3447 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1690 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175737
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1690 px -> 27 candidates
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175737
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1905 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T08: PASS   [3299.0 ms planning]
+
+--- T09 capture 20261127_175741
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 14 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175741
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3446 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3446 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 14 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175741
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1689 px -> 29 candidates
+    15 candidate(s) kept, 14 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175741
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1873 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T09: PASS   [3312.3 ms planning]
+
+--- T10 capture 20261127_175745
+  table init: top 0.2370 m (spread 1.3126913649244565 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1686 px -> 34 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    18 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175745
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3447 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3447 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1686 px -> 34 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    18 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175745
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1686 px -> 34 candidates
+    18 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_175745
+  table guard curobo_approach: min clearance +63.2 mm (need 28) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  place plan: OK (placed at yaw -3 deg, all phases guarded) in 1908 ms
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  dry run: carry_via = cuRobo carry_via leg (12 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (16 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (13 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (14 points), guarded, NOT executed
+  ok   home()
+--- T10: PASS   [3324.7 ms planning]
+
+=== 10/10 passed; failures by stage {}; median select 651.6 ms, place plan 1910.9 ms, trial 3305.7 ms (max 8008.2), end to end None ms; min settled place margin 17.9 mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_184332_replay1755_fullset

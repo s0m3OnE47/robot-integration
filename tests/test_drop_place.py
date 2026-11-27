@@ -123,7 +123,7 @@ def test_keyed_drop_map_is_used_only_for_its_box_pose(tmp_path, monkeypatch):
     monkeypatch.setattr(DP, "REACH_MAP", tmp_path / "left_reach_map_x.json")
     DP._MAP_CACHE.clear()
     info = {}
-    assert len(DP.load_reach_map(box=box, info=info)) == 3 and info["keyed_map"] == "left_reach_map_keyed.json"
+    assert len(DP.load_reach_map(box=box, info=info)) == 2 and info["keyed_map"] == "left_reach_map_keyed.json"
     moved = BoxGeometry(box_id="box", centre_xyz=(0.39 + 0.004, -0.13, 0.35), yaw_rad=box.yaw_rad,
                         inner_l_m=box.inner_l_m, inner_w_m=box.inner_w_m, wall_m=0.005, floor_z=0.241, rim_z=0.351)
     info = {}

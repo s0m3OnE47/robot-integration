@@ -921,7 +921,12 @@ class AutonomyLoop:
         verify_window_s: float = VERIFY_WINDOW_S,
         log: Callable[[str], None] = print,
         sleep: Callable[[float], None] = time.sleep,
+        pre_motion_check: Optional[Callable[[GraspCandidate, PickPlan], Tuple[bool, str]]] = None,
     ) -> None:
+        # (candidate, plan) -> (ok, reason): the rest of the task (lift, carry, drop) planned and guarded for THIS
+        # grasp, BEFORE the first motion of the attempt. A refusal moves nothing: the grasp is re-planned (first
+        # the same pose afresh, then the next candidate) and checked again.
+        self.pre_motion_check = pre_motion_check
         self.perceive = perceive
         self.execute = execute
         self.hand_eye = hand_eye
@@ -1013,6 +1018,15 @@ class AutonomyLoop:
                     self.log(f"  rejected: {exc}")
                     continue
                 rec.plan = plan
+                if self.pre_motion_check is not None:
+                    ok_set, why_set = self.pre_motion_check(candidate, plan)
+                    if not ok_set:
+                        rec.outcome, rec.reason = "full_set_refused", why_set
+                        self.log(f"  full set refused before any motion: {why_set}")
+                        refusals = sum(1 for r in attempts if r.outcome == "full_set_refused")
+                        if refusals == 1:
+                            tried.pop()                 # first refusal: the same pose may re-plan afresh
+                        continue
 
                 try:
                     ok, reason = self._attempt(
@@ -1054,7 +1068,28 @@ class AutonomyLoop:
         perception = self.perceive(prompt, attempt=1, purpose="pick")
         select = _curobo_select(self.execute)
         if callable(select):  # also with no perception candidate: the reach-aware sampler may find one
-            return select(perception, [], plan_fn=self._plan_fn, box=self.box, prompt=prompt)
+            if self.pre_motion_check is None:
+                return select(perception, [], plan_fn=self._plan_fn, box=self.box, prompt=prompt)
+            excl: List[np.ndarray] = []
+            refused: List[str] = []
+            for k in range(self.max_retries + 1):       # the same budget as run()
+                cand, plan, how = select(perception, list(excl), plan_fn=self._plan_fn, box=self.box, prompt=prompt)
+                if cand is None:
+                    break
+                ok_set, why_set = self.pre_motion_check(cand, plan)
+                if ok_set:
+                    how = dict(how or {})
+                    how["full_set"] = {"ok": True, "refused_before": refused}
+                    return cand, plan, how
+                refused.append(why_set)
+                self.log(f"  full set refused before any motion: {why_set}")
+                if k >= 1:                              # first refusal: the same pose may re-plan afresh
+                    excl.append(cand.T_base)
+            how = dict(how or {})
+            how["full_set"] = {"ok": False, "refused_before": refused}
+            how["reason"] = ("no grasp whose lift, carry and drop all plan: " + "; ".join(refused[-2:])) if refused \
+                else how.get("reason")
+            return None, None, how
         if not perception.candidates:
             return None, None, {"reason": f"no grasp candidate for {prompt!r}", "notes": perception.notes,
                                 "rejections": perception.rejections[:5]}

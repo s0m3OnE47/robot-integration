@@ -263,8 +263,8 @@ def load_reach_map(path: Any = None, box: Any = None, info: Optional[Dict[str, A
     """Release TCP orientations/positions the offline search found reachable (droop-compensated IK,
     release guard, held-object clearance, pre-release). A prior only: every entry is re-checked online.
 
-    Maps that carry a ``box_key`` are used only when ``box`` matches it; legacy maps (no key) are always
-    merged, as before. ``info`` gets {"keyed_map": file name or None}."""
+    Maps that carry a ``box_key`` are used only when ``box`` matches it, and then alone; legacy maps (no key)
+    only when no keyed map matches. ``info`` gets {"keyed_map": file name or None}."""
     import json
     from pathlib import Path
 
@@ -279,12 +279,18 @@ def load_reach_map(path: Any = None, box: Any = None, info: Optional[Dict[str, A
     out: List[Dict[str, Any]] = []
     bk = None if box is None else box_key(box)
     hit = None
+    legacy: List[Dict[str, Any]] = []
     for name, m in _MAP_CACHE["maps"]:
         if m.get("box_key") is None:
-            out += list(m.get("entries", []))
-        elif bk is not None and box_key_matches(bk, m["box_key"]):
+            legacy += list(m.get("entries", []))
+        elif bk is not None and box_key_matches(bk, m["box_key"]) and hit is None:
             out += list(m.get("entries", []))
             hit = name
+    if hit is None:
+        # no map for THIS box pose: the legacy (unkeyed) maps are a prior from other box poses. Their drops can fit
+        # this opening yet descend along its walls (17:55: -3.2 mm into the near wall), so they are used only
+        # when no keyed map matches.
+        out = legacy
     if info is not None:
         info["keyed_map"] = hit
     return out

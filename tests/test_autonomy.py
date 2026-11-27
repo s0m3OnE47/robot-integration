@@ -665,3 +665,54 @@ class LoopTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+# --- full set before motion (Bunty 361f73ad) ----------------------------------
+
+
+class FullSetBeforeMotionTest(unittest.TestCase):
+    """A refused drop never leads to an executed grasp: the pre-motion check runs before the first motion."""
+
+    def test_refused_drop_moves_nothing(self) -> None:
+        ex = FakeExecutor([0.012])
+        per = FakePerceiver([perception([candidate(0.25, 0.0), candidate(0.27, 0.02, index=1)], [0.25, 0.0, 0.24])],
+                            [[0.25, 0.0, 0.30]])
+        seen = []
+
+        def refuse(c, plan):
+            seen.append(c.key())
+            return False, "drop refused (test)"
+
+        res = make_loop(per, ex, pre_motion_check=refuse, place=False).run("remote control.")
+        self.assertFalse(res)
+        self.assertTrue(seen)                                       # it was asked, every attempt
+        self.assertEqual([c for c in ex.calls if c[0] in ("move", "open", "close")], [])
+        self.assertTrue(all(a.outcome == "full_set_refused" for a in res.attempts))
+
+    def test_first_refusal_then_pass_executes_only_the_passing_grasp(self) -> None:
+        ex = FakeExecutor([0.012])
+        per = FakePerceiver([perception([candidate(0.25, 0.0)], [0.25, 0.0, 0.24])], [[0.25, 0.0, 0.30]])
+        answers = iter([(False, "refused"), (True, "ok")])
+        calls_at_check = []
+
+        def check(c, plan):
+            calls_at_check.append(len(ex.calls))
+            return next(answers)
+
+        make_loop(per, ex, pre_motion_check=check, place=False).run("remote control.")
+        self.assertEqual(calls_at_check, [0, 0])                    # nothing had moved at either check
+        self.assertIn("move:grasp", ex.names())
+
+    def test_plan_only_retries_and_reports(self) -> None:
+        class Sel(FakeExecutor):
+            def select_candidate(self, perception, tried, plan_fn=None, box=None, prompt=""):
+                c = perception.candidates[0]
+                return c, plan_fn(c), {"cache": None}
+
+        ex = Sel()
+        per = FakePerceiver([perception([candidate(0.25, 0.0)], [0.25, 0.0, 0.24])], [[0.25, 0.0, 0.30]])
+        cand, plan, how = make_loop(per, ex, pre_motion_check=lambda c, p: (False, "drop refused")).plan_only("r.")
+        self.assertIsNone(cand)
+        self.assertFalse(how["full_set"]["ok"])
+        self.assertIn("drop refused", how["reason"])
+        self.assertEqual([c for c in ex.calls if c[0] in ("move", "open", "close")], [])

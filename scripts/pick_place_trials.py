@@ -463,6 +463,7 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
                                                  reach_factory=None if session is None else session.factory,
                                                  pick_zone=pick_zone, place_zone=place_zone)
     real.dry_full = True
+    real.full_set = True          # grasp + lift + carry + drop planned as one set before any motion (as live)
     real.perceive.skip_grasp_labels = tuple(skip)
     # the capture the trial currently perceives: the fresh one, or after a (simulated) nudge its prediction
     cur_run = [run_dir]
@@ -629,9 +630,9 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
             dcand = ((pp.get("attach") or {}).get("drop_candidates") or {}) or {}
             cache["drop_map"] = "hit" if dcand.get("source") == "reach_map" and dcand.get("keyed_map") else (
                 "miss" if dcand else None)
-    rp = getattr(real, "_replanned_after_cache", None)
+    rp = getattr(real, "_full_set_refusals", None)
     if rp:
-        cache["grasp_replanned_after_place_refusal"] = rp
+        cache["full_set_refusals_before_motion"] = rp
     if cache:
         rec["cache"] = cache
     if hasattr(executor, "timings"):

@@ -1,0 +1,33 @@
+{
+ "source": "docs/pickplace_captures_1755_closer10.json",
+ "init_captures": [
+  "20261127_175547",
+  "20261127_175547_2",
+  "20261127_175548",
+  "20261127_175548_2",
+  "20261127_175549"
+ ],
+ "table_init_ms": 397.6,
+ "drop_map": {
+  "status": "built",
+  "map": "left_reach_map_auto_20261127_184333.json",
+  "build_ms": 319455.4,
+  "box_key": {
+   "x": 0.3471,
+   "y": -0.0331,
+   "yaw_deg": -3.48,
+   "rim_z": 0.3532,
+   "inner_l": 0.3529,
+   "inner_w": 0.0943
+  }
+ },
+ "planner_cold_start_ms": 58112.6,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 33.5,
+  "load": 14780.9,
+  "grasp_planner_build": 26027.4,
+  "place_planner_build": 8323.9,
+  "warm_check_plan_cspace": 88.1,
+  "graspgen_load": 8630.6
+ }
+}

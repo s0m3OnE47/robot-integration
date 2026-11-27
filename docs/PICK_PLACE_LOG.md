@@ -885,3 +885,46 @@ the remote is at (0.296, 0.146) in both.
 
 **Not done:** the 10-trial run on the closer layout. The preflight stops it under the current light. Tests:
 `tests/test_layout_preflight.py` (10); suite 499 passed, 4 skipped.
+
+## 2026-11-27 (18:55) — full set before motion; the wall-clipping drops; operating zone for this box
+
+Dry run only; nothing moved; no limit changed. The 17:22 → 17:55 box move was the user ("moved the objects a bit closer").
+
+**1. The whole pick is planned before the first motion (live blocker closed in code).**
+- `AutonomyLoop(pre_motion_check=…)` calls `RealBackend._full_set_check` for every chosen grasp **before the
+  attempt's first motion**, in both `run()` (live) and `plan_only()` (dry run).
+- The check plans the drop (lift end → carry → descend → retreat → exit → home, every guard) for that exact grasp.
+- If the drop is refused, nothing moves: the cached grasp is dropped, then the same pose is re-planned once, then
+  the next candidate. The retry budget is the loop's.
+- `place_in` reuses the checked plan for that grasp. The old after-the-fact "re-plan after a cached grasp" in
+  `place_in` is removed, so the dry run now follows the live order exactly.
+- Tests:
+  - `tests/test_autonomy.py::FullSetBeforeMotionTest` (3): a refused drop leaves no move, open or close call; a
+    refusal then a pass executes only the passing grasp, and nothing had moved at either check; `plan_only`
+    reports the refusals.
+  - `tests/test_full_set_live.py` (2): a **live** `RealBackend` whose drop planner refuses makes `grasp()` fail with
+    zero motions and clears the grasp cache; with a passing drop, `plan_place` runs before the first motion.
+
+**2. The two drops 3.2 mm into the box wall (17:55 T01/T02): fixed in planning, by other drop points.**
+- At 17:55 no map existed for this box pose, so the drops came from the unkeyed 12:34-scene maps. Those fit this
+  opening but descend along its near wall.
+- Now a keyed map for this box is built once (`--build-drop-map`). When it matches, it is used **alone**; the
+  unkeyed maps are a fallback only (`drop_place.load_reach_map`).
+- Replay of the same ten 17:55 captures (`20261127_184332_replay1755_fullset`): **10/10**.
+  - Drops at about (0.380, −0.020 … −0.022), settled margin 17.9–21.4 mm; the wall check is unchanged.
+  - The 17:55 grasp failure (T03) also passes.
+  - Smallest margin to the extension limits over all poses and trials: **x 9.3, y 58.3, z 7.0 mm** (≥ 5).
+  - Planning (cache hit) 3.25–3.57 s; first trial 8.0 s. Map build 320 s once.
+- These are recorded captures under the room light, not a fresh run.
+
+**4. Operating zone for this box.** The default WorkspaceBox cannot work with this box. Its rim is 125 mm above
+the table (rim z 0.354–0.364), and every drop over it starts at pre-release z ≥ **0.4619 m**, against the
+default z ≤ 0.45; 0 of 1 162 reachable drops fit. **The approved extension (x ≤ 0.39, y ≥ −0.08, z ≤ 0.475) is the
+operating zone for this box.**
+
+**3. Exposure:** handed to Tara, who owns the camera (`scripts/exposure_metrics.py` gives the shared metrics).
+Baseline under the lamp now on (18:30): clipped desk 27.9 %, table sd 0.64 mm / range 1.5 mm, false depth points
+next to the remote median 1 708 (good frames 0–282), brightness 131. Waiting on her before/after.
+
+**Fresh 10-trial run on the new layout: not run yet.** Under the current lamp every grasp is blocked by false
+depth points (preflight 18:30), so it waits for the exposure result. Live is still off.
