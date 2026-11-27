@@ -791,3 +791,49 @@ sensor noise.**
 
 **Open for live:** the grasp re-plan after a refused place is valid only before the grasp executes. On the robot,
 `place_in` is planned after the hold, so live needs the place planned **before** the grasp is executed. Live stays off.
+
+## 2026-11-27 (18:15) — objects moved closer (user): layout measured; dry run stopped, the room went dark
+
+Dry run only; nothing moved; no limit changed. The per-failure and box-move studies for the old layout were
+dropped (Bunty 9b12e45a).
+
+**Layout (fresh captures 18:02, `docs/gap_report_1127_closer.json`):**
+- remote: centre **(0.295, 0.146)**, yaw −175.8°, x 0.232–0.358, y 0.123–0.169 (124 × 37 mm);
+- box: per frame (0.344–0.351, −0.018 … −0.034); session box (18:03) **(0.349, −0.017)**, yaw 5.3°,
+  inner 345 × 101 mm, rim z **0.354** (115–119 mm above the table);
+- gaps: remote → nearest box point **87 mm**, → outer wall 94–125 mm; desk edge beyond the remote (+y)
+  **35–36 mm** (one frame did not see it).
+
+**Zone fit:**
+- **Grasp:** the remote's centre is inside the stock zone (x 0.295), but its far end reaches x 0.358.
+- **Drop:** the stock zone cannot hold it. Over this box the lowest reachable pre-release is z **0.4519**, 1.9 mm
+  over 0.45, so 0 of 1 162 reachable drops are in the stock zone.
+- In the approved extension (x ≤ 0.39, y ≥ −0.08, z ≤ 0.475), **all 1 162 fit and 1 001 keep ≥ 5 mm** from every
+  limit. Best: release (0.346, −0.011, 0.372) with margins x 43.8, y 68.9, z 23.1 mm. These are map numbers,
+  not trial numbers.
+
+**Drop map:** the harness's `--build-drop-map` builds it once per session if no keyed map matches the session box:
+`left_reach_map_auto_20261127_180351.json`, 8 280 candidates, 1 162 reachable, **460 s** (geometry 52 s, IK
+407 s; this box's opening admits 16× more candidates than the 17:19 one).
+
+**Table check (3 mm, unchanged):**
+- 18:02 refused at 3.4 mm. The 18:03 session passed at 2.4 mm.
+- Cause: the plane fit on the white desk, not the desk and not the camera as a whole.
+  - Within each 5-frame set the remote's top and the box rim hold to 1.0–1.4 mm, while the fitted table moves
+    up to 4.2 mm. The table fit anti-correlates with the remote top (−0.62), so this is not physical motion.
+  - The remote's apparent height swings 13.2–17.6 mm (true 14.6 mm).
+  - In the low frames about 8 500 clipped desk pixels leave the table band (17 200–19 600 → 10 900–11 100 at
+    table height), and the fit moves 2.5 mm.
+  - Fitting only unclipped pixels does **not** fix it (spread 2.9–4.6 mm): the whole white desk is textureless.
+- Fix: a matte, textured mat under the work area, or lower or fixed exposure. Not changed here.
+
+**10-trial run (`20261127_180348_closer10`): did not start.**
+- After the session and the map, the first trial capture had **no detections**; nor did "table.", "remote control." or "box.".
+- A raw frame at 18:13 (`frame_181307_dark.png`) shows the room lights off: mean brightness about 20 of 255,
+  against 126–129 before.
+- No trial ran. The map and session are kept; the next session reuses the map if the box key matches
+  (3 mm / 2° / 3 mm rim).
+
+**Before live, unchanged:** the harness has no live path (`--live` refuses). The place must be planned before the
+grasp executes (the cached-grasp re-plan is dry-run only). Table-fit noise of up to 4 mm matters against the
+4 mm fingertip–table clearance.

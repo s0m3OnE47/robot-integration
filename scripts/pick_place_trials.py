@@ -797,6 +797,37 @@ def collect_metrics(rec: Dict[str, Any], executor: Any, real: Any, args: Any) ->
     rec["motion_sent"] = len(sent)       # must be 0 in a dry run
 
 
+def ensure_drop_map(api: Any, args: Any, log: Callable[[str], None]) -> Dict[str, Any]:
+    """Once per session: if no keyed reachable-drop map matches the session box, build one from the session's
+    init captures (``scripts/build_drop_map.py``, same box call), so trials reuse it. Timed as cold start."""
+    from pipeline import drop_place as DP
+    from pipeline.place_box import BoxGeometry
+
+    g = dict(api.box)
+    g.pop("collision_cuboids", None)
+    box = BoxGeometry.from_dict("box", g)
+    info: Dict[str, Any] = {}
+    DP._MAP_CACHE.clear()
+    DP.load_reach_map(box=box, info=info)
+    if info.get("keyed_map"):
+        log(f"drop map: hit ({info['keyed_map']})")
+        return {"status": "hit", "map": info["keyed_map"], "box_key": DP.box_key(box)}
+    import build_drop_map as BDM
+
+    tag = "auto_" + datetime.now().strftime("%Y%m%d_%H%M%S")
+    rec = OUT_ROOT.parent / f"pickplace_captures_{tag}_init.json"
+    rec.write_text(json.dumps({"init": {"captures": list(api.init_dirs)}, "trials": []}, indent=1))
+    zone = "live1127" if getattr(args, "live_zone_1127", False) else "approved"
+    t = time.perf_counter()
+    rc = BDM.main(["--captures-json", str(rec), "--zone", zone, "--tag", tag])
+    ms = round((time.perf_counter() - t) * 1e3, 1)
+    DP._MAP_CACHE.clear()
+    info = {}
+    DP.load_reach_map(box=box, info=info)
+    log(f"drop map: miss -> built {tag} in {ms / 1e3:.1f} s (rc {rc}); now {'matches' if info.get('keyed_map') else 'DOES NOT match'}")
+    return {"status": "built", "map": info.get("keyed_map"), "build_ms": ms, "box_key": DP.box_key(box)}
+
+
 # --------------------------------------------------------------------------- batch
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -822,6 +853,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dryrun-zone-ext", action="store_true",
                     help="DRY RUN ONLY: plan the pick and place in the named 2026-11-27 workspace extensions "
                          "(autonomy.DRYRUN_PICK_ZONE_1127 / DRYRUN_PLACE_ZONE_1127); every record is flagged")
+    ap.add_argument("--build-drop-map", action="store_true",
+                    help="live session: build the keyed reachable-drop map once if none matches the session box")
     ap.add_argument("--diag-zmax", type=float, default=None,
                     help="DRY RUN ONLY diagnostic: the live extension with this z max (flagged, dry_run_only)")
     ap.add_argument("--live-zone-1127", action="store_true",
@@ -880,6 +913,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 1
         api = SessionPerception(live_ps.init_runs)
         session_init.update(init_captures=api.init_dirs, harness_table_init_ms=api.init_ms)
+        if getattr(args, "build_drop_map", False) and api.box:
+            session_init["drop_map"] = ensure_drop_map(api, args, log)
     else:
         api = load_api(args.perception_api, args.box_spec)
         if args.captures:

@@ -1,0 +1,172 @@
+{
+ "20261127_180220": {
+  "remote_centre": [
+   0.295,
+   0.1461
+  ],
+  "remote_len_w_mm": [
+   123.7,
+   36.7
+  ],
+  "remote_yaw_deg": -175.8,
+  "remote_xy_extent": [
+   [
+    0.2319,
+    0.358
+   ],
+   [
+    0.1233,
+    0.1689
+   ]
+  ],
+  "remote_centre_in_zone": true,
+  "box": "open box 356 x 111 mm outer, rim 119 mm above the table, yaw 4.4 deg",
+  "box_centre": [
+   0.3495,
+   -0.0183
+  ],
+  "gap_remote_to_box_outer_wall_mm": 94.2,
+  "gap_remote_to_any_box_point_mm": 87.4,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 35.6,
+   "-y": 688.1
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.349 in [0.16,0.33], y=-0.018 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_180220_2": {
+  "remote_centre": [
+   0.2947,
+   0.146
+  ],
+  "remote_len_w_mm": [
+   123.7,
+   36.9
+  ],
+  "remote_yaw_deg": -175.7,
+  "remote_xy_extent": [
+   [
+    0.2316,
+    0.3577
+   ],
+   [
+    0.1229,
+    0.1691
+   ]
+  ],
+  "remote_centre_in_zone": true,
+  "box": "open box 354 x 101 mm outer, rim 114 mm above the table, yaw -3.8 deg",
+  "box_centre": [
+   0.3499,
+   -0.0316
+  ],
+  "gap_remote_to_box_outer_wall_mm": 95.9,
+  "gap_remote_to_any_box_point_mm": 87.2,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 0.0,
+   "-y": 703.6
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.350 in [0.16,0.33], y=-0.032 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_180220_3": {
+  "remote_centre": [
+   0.2947,
+   0.146
+  ],
+  "remote_len_w_mm": [
+   123.9,
+   36.8
+  ],
+  "remote_yaw_deg": -175.6,
+  "remote_xy_extent": [
+   [
+    0.2315,
+    0.3579
+   ],
+   [
+    0.1229,
+    0.169
+   ]
+  ],
+  "remote_centre_in_zone": true,
+  "box": "open box 366 x 104 mm outer, rim 114 mm above the table, yaw -4.5 deg",
+  "box_centre": [
+   0.3436,
+   -0.0322
+  ],
+  "gap_remote_to_box_outer_wall_mm": 94.0,
+  "gap_remote_to_any_box_point_mm": 87.2,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 34.9,
+   "-y": 688.2
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.344 in [0.16,0.33], y=-0.032 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_180221": {
+  "remote_centre": [
+   0.2948,
+   0.146
+  ],
+  "remote_len_w_mm": [
+   123.8,
+   36.5
+  ],
+  "remote_yaw_deg": -175.8,
+  "remote_xy_extent": [
+   [
+    0.2318,
+    0.3579
+   ],
+   [
+    0.1233,
+    0.1686
+   ]
+  ],
+  "remote_centre_in_zone": true,
+  "box": "open box 365 x 86 mm outer, rim 115 mm above the table, yaw 0.3 deg",
+  "box_centre": [
+   0.3458,
+   -0.0342
+  ],
+  "gap_remote_to_box_outer_wall_mm": 115.2,
+  "gap_remote_to_any_box_point_mm": 87.4,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 34.9,
+   "-y": 685.7
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.346 in [0.16,0.33], y=-0.034 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_180221_2": {
+  "remote_centre": [
+   0.2947,
+   0.1459
+  ],
+  "remote_len_w_mm": [
+   123.8,
+   36.5
+  ],
+  "remote_yaw_deg": -175.8,
+  "remote_xy_extent": [
+   [
+    0.2316,
+    0.3577
+   ],
+   [
+    0.1232,
+    0.1687
+   ]
+  ],
+  "remote_centre_in_zone": true,
+  "box": "open box 355 x 71 mm outer, rim 115 mm above the table, yaw 6.4 deg",
+  "box_centre": [
+   0.351,
+   -0.0304
+  ],
+  "gap_remote_to_box_outer_wall_mm": 125.4,
+  "gap_remote_to_any_box_point_mm": 87.3,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 36.3,
+   "-y": 687.8
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.351 in [0.16,0.33], y=-0.030 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ }
+}
