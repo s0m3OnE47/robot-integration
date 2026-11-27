@@ -159,8 +159,10 @@ def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD) -
     return S.WorldState.from_dict(world)
 
 
-def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path, log):
-    """The real pick path without ROS or hardware: recorded capture, guards, cuRobo, nothing sent."""
+def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path, log, reach_factory=None):
+    """The real pick path without ROS or hardware: recorded capture, guards, cuRobo, nothing sent.
+
+    ``reach_factory``: returns the cuRobo planner to use (a warm session's shared one); default: a new one."""
     from pipeline.autonomy import WorkspaceBox
     from pipeline.droop import BIMANUAL_URDF, ChainModel
     from pipeline.hand_eye import load_hand_eye
@@ -181,7 +183,8 @@ def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path
     log(f"pick planner: {planner} (dry run: nothing is sent to the arm)")
     if planner == "curobo":
         executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, dry_run=True, log=log,
-                                      q_home=q_home, home_xyz=home_xyz)
+                                      q_home=q_home, home_xyz=home_xyz, reach_factory=reach_factory,
+                                      keep_perception_models=reach_factory is not None)
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, log=log, scene=scene, scan_prompt=args.prompt,
                                 capture_fn=lambda p: run_dir)
     real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None), world=world,

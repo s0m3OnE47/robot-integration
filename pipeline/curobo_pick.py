@@ -132,7 +132,7 @@ class CuroboPickExecutor:
                  dry_run: bool = False, log: Callable[[str], None] = print,
                  reach_factory: Optional[Callable[[], Any]] = None, q_home: Optional[Sequence[float]] = None,
                  home_xyz: Optional[Sequence[float]] = None, velocity_scale: float = 0.05,
-                 acceleration_scale: float = 0.05) -> None:
+                 acceleration_scale: float = 0.05, keep_perception_models: bool = False) -> None:
         from .autonomy import check_scales
 
         check_scales(velocity_scale, acceleration_scale)   # refuses anything over the 0.25 ceiling
@@ -156,6 +156,9 @@ class CuroboPickExecutor:
         self.history: List[Dict[str, Any]] = []
         self.vram_log: List[Dict[str, Any]] = []
         self.last_selection: Dict[str, Any] = {}
+        # a warm session holds GraspGen-X and cuRobo together (both fit in the 10 GB card); otherwise
+        # GraspGen-X is closed before cuRobo loads, so the two never share VRAM
+        self.keep_perception_models = bool(keep_perception_models)
 
     # -- plumbing ------------------------------------------------------------------
     def __getattr__(self, item: str) -> Any:   # open_gripper, retreat, unfold_if_needed, ...
@@ -170,12 +173,13 @@ class CuroboPickExecutor:
 
     def reach(self) -> Any:
         if self._reach is None:
-            try:  # perception first, then free it, then cuRobo
-                from . import graspgen
+            if not self.keep_perception_models:
+                try:  # perception first, then free it, then cuRobo
+                    from . import graspgen
 
-                graspgen.close_client()
-            except Exception:  # noqa: BLE001
-                pass
+                    graspgen.close_client()
+                except Exception:  # noqa: BLE001
+                    pass
             self._vram("perception models closed, before cuRobo")
             t = time.perf_counter()
             if self._reach_factory is not None:

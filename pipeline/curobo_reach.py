@@ -68,8 +68,18 @@ def _stl_vertices(path: Path) -> np.ndarray:
     return a["v"].reshape(-1, 3).astype(np.float64)
 
 
+_HEAD_CUBOIDS: Optional[List[Dict[str, Any]]] = None
+
+
 def head_cuboids() -> List[Dict[str, Any]]:
-    """Camera head + faceplate as oriented boxes at their URDF pose (body frame)."""
+    """Camera head + faceplate as oriented boxes at their URDF pose (body frame); parsed once."""
+    global _HEAD_CUBOIDS
+    if _HEAD_CUBOIDS is None:
+        _HEAD_CUBOIDS = _head_cuboids()
+    return [dict(c, dims=list(c["dims"]), pose=list(c["pose"])) for c in _HEAD_CUBOIDS]
+
+
+def _head_cuboids() -> List[Dict[str, Any]]:
     import xml.etree.ElementTree as ET
 
     from .obstacles import rpy_to_R

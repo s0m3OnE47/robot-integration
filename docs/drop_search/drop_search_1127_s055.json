@@ -1,0 +1,1464 @@
+{
+ "captures": [
+  "20261126_213420",
+  "20261126_213501",
+  "20261126_213537"
+ ],
+ "table_top_z": 0.2361,
+ "boxes": [
+  {
+   "box_id": "box",
+   "centre_xyz": [
+    0.3918,
+    -0.1345,
+    0.3513
+   ],
+   "yaw_rad": 0.0914,
+   "inner_l_m": 0.3074834418764254,
+   "inner_w_m": 0.10513997644799264,
+   "wall_m": 0.005,
+   "floor_z": 0.241,
+   "rim_z": 0.3513,
+   "release_z": 0.35730103858117357,
+   "release_mode": "above_rim",
+   "source": "perception",
+   "perception_cuboids": null
+  },
+  {
+   "box_id": "box",
+   "centre_xyz": [
+    0.3921,
+    -0.1327,
+    0.3519
+   ],
+   "yaw_rad": 0.0943,
+   "inner_l_m": 0.3069580816985511,
+   "inner_w_m": 0.11089094070820434,
+   "wall_m": 0.005,
+   "floor_z": 0.2413,
+   "rim_z": 0.3519,
+   "release_z": 0.3579270137747042,
+   "release_mode": "above_rim",
+   "source": "perception",
+   "perception_cuboids": null
+  },
+  {
+   "box_id": "box",
+   "centre_xyz": [
+    0.3921,
+    -0.1365,
+    0.3514
+   ],
+   "yaw_rad": 0.0889,
+   "inner_l_m": 0.30681262598238035,
+   "inner_w_m": 0.10347344614890924,
+   "wall_m": 0.005,
+   "floor_z": 0.2412,
+   "rim_z": 0.3514,
+   "release_z": 0.35744509584287254,
+   "release_mode": "above_rim",
+   "source": "perception",
+   "perception_cuboids": null
+  }
+ ],
+ "held": {
+  "label": "remote",
+  "dims_m": [
+   0.114,
+   0.034,
+   0.0146
+  ],
+  "dims_source": "known, grasp 55 mm from the middle along the object",
+  "centre_in_tcp_m": [
+   0.055,
+   0.0,
+   0.003
+  ],
+  "bottom_below_tcp_m": 0.0103
+ },
+ "geometry_candidates": 31940,
+ "geometry_ok_all_boxes": 24512,
+ "checked": 49024,
+ "feasible": 1243,
+ "feasible_by_arm": {
+  "left": 390,
+  "right": 853
+ },
+ "refusals": {
+  "left: release": 23729,
+  "left: pre-release": 393,
+  "right: release": 23302,
+  "right: pre-release": 357
+ },
+ "best_by_arm": {
+  "left": {
+   "release_tcp": [
+    0.3833,
+    -0.1396,
+    0.4594
+   ],
+   "pre_tcp": [
+    0.3833,
+    -0.1396,
+    0.5394
+   ],
+   "yaw_deg": 175.1,
+   "roll_deg": 45.0,
+   "pitch_deg": -10.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4505
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 28.9,
+    "release_margin_mm": 28.9,
+    "settled_margin_mm": 32.0,
+    "lowest_above_rim_mm": 75.1,
+    "settled_centre_xy": [
+     0.3311,
+     -0.1297
+    ],
+    "settled_yaw_deg": 2.2,
+    "drop_mm": 185.5,
+    "reason": ""
+   },
+   "arm": "left",
+   "ok": true,
+   "q_release": [
+    -0.5164,
+    0.0521,
+    1.4435,
+    0.7294,
+    0.8754,
+    -0.2903,
+    -0.747
+   ],
+   "release_residual_mm": 0.26,
+   "release_margin_rad": 0.122,
+   "release_clearance_mm": 78.5,
+   "release_worst": "hand_tcp(0.0, 0.04, 0.005) vs static_box_wall_w+",
+   "held_clearance_mm": 83.1,
+   "q_pre": [
+    -0.6926,
+    -0.0161,
+    1.3739,
+    0.8782,
+    0.8165,
+    -0.4933,
+    -0.8082
+   ],
+   "pre_margin_rad": 0.191,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.383 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.459 in [0.15,0.45]"
+  },
+  "right": {
+   "release_tcp": [
+    0.384,
+    -0.1397,
+    0.3908
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1397,
+    0.4708
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -15.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.3879
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.4,
+    "lowest_above_rim_mm": 25.1,
+    "settled_centre_xy": [
+     0.3289,
+     -0.1414
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 135.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4979,
+    0.4432,
+    -1.4424,
+    0.7184,
+    -1.4105,
+    0.1017,
+    1.254
+   ],
+   "release_residual_mm": 0.21,
+   "release_margin_rad": 0.128,
+   "release_clearance_mm": 23.6,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 41.6,
+   "q_pre": [
+    0.6735,
+    0.5377,
+    -1.4153,
+    0.9096,
+    -1.3928,
+    0.2448,
+    1.4289
+   ],
+   "pre_margin_rad": 0.142,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.391 in [0.15,0.45]"
+  }
+ },
+ "top20": [
+  {
+   "release_tcp": [
+    0.384,
+    -0.1397,
+    0.3908
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1397,
+    0.4708
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -15.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.3879
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.4,
+    "lowest_above_rim_mm": 25.1,
+    "settled_centre_xy": [
+     0.3289,
+     -0.1414
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 135.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4979,
+    0.4432,
+    -1.4424,
+    0.7184,
+    -1.4105,
+    0.1017,
+    1.254
+   ],
+   "release_residual_mm": 0.21,
+   "release_margin_rad": 0.128,
+   "release_clearance_mm": 23.6,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 41.6,
+   "q_pre": [
+    0.6735,
+    0.5377,
+    -1.4153,
+    0.9096,
+    -1.3928,
+    0.2448,
+    1.4289
+   ],
+   "pre_margin_rad": 0.142,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.391 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.384,
+    -0.1404,
+    0.3939
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1404,
+    0.4739
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -30.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.3913
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.1,
+    "lowest_above_rim_mm": 25.1,
+    "settled_centre_xy": [
+     0.3286,
+     -0.1379
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 135.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4328,
+    0.4234,
+    -1.2612,
+    0.4776,
+    -1.3092,
+    -0.1954,
+    1.3448
+   ],
+   "release_residual_mm": 0.4,
+   "release_margin_rad": 0.226,
+   "release_clearance_mm": 21.2,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 41.7,
+   "q_pre": [
+    0.5758,
+    0.5702,
+    -1.24,
+    0.771,
+    -1.2676,
+    0.0358,
+    1.4762
+   ],
+   "pre_margin_rad": 0.095,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.394 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4039,
+    -0.1379,
+    0.4108
+   ],
+   "pre_tcp": [
+    0.4039,
+    -0.1379,
+    0.4908
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -15.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.349,
+    -0.142,
+    0.4079
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 34.3,
+    "lowest_above_rim_mm": 45.1,
+    "settled_centre_xy": [
+     0.3488,
+     -0.1396
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 155.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5761,
+    0.3305,
+    -1.4636,
+    0.5067,
+    -1.3946,
+    0.0186,
+    1.3228
+   ],
+   "release_residual_mm": 0.34,
+   "release_margin_rad": 0.107,
+   "release_clearance_mm": 42.3,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 57.2,
+   "q_pre": [
+    0.7502,
+    0.4228,
+    -1.4397,
+    0.695,
+    -1.3803,
+    0.1606,
+    1.4922
+   ],
+   "pre_margin_rad": 0.079,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.404 in [0.16,0.33], y=-0.138 in [-0.06,0.36], z=0.411 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.384,
+    -0.1397,
+    0.4108
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1397,
+    0.4908
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -15.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4079
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.4,
+    "lowest_above_rim_mm": 45.1,
+    "settled_centre_xy": [
+     0.3289,
+     -0.1414
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 155.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5419,
+    0.4783,
+    -1.4411,
+    0.788,
+    -1.3996,
+    0.1467,
+    1.2926
+   ],
+   "release_residual_mm": 0.21,
+   "release_margin_rad": 0.13,
+   "release_clearance_mm": 42.5,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 56.0,
+   "q_pre": [
+    0.724,
+    0.5454,
+    -1.4177,
+    0.9255,
+    -1.3836,
+    0.2663,
+    1.4738
+   ],
+   "pre_margin_rad": 0.097,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.411 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.384,
+    -0.1404,
+    0.4139
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1404,
+    0.4939
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -30.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4113
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.1,
+    "lowest_above_rim_mm": 45.1,
+    "settled_centre_xy": [
+     0.3286,
+     -0.1379
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 155.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4609,
+    0.4793,
+    -1.2519,
+    0.5894,
+    -1.2987,
+    -0.1209,
+    1.3733
+   ],
+   "release_residual_mm": 0.33,
+   "release_margin_rad": 0.198,
+   "release_clearance_mm": 38.3,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 56.1,
+   "q_pre": [
+    0.6216,
+    0.5842,
+    -1.2405,
+    0.7996,
+    -1.258,
+    0.0747,
+    1.5143
+   ],
+   "pre_margin_rad": 0.056,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.414 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.384,
+    -0.1397,
+    0.4408
+   ],
+   "pre_tcp": [
+    0.384,
+    -0.1397,
+    0.5208
+   ],
+   "yaw_deg": -174.9,
+   "roll_deg": -15.0,
+   "pitch_deg": 0.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4379
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 30.5,
+    "release_margin_mm": 30.5,
+    "settled_margin_mm": 33.4,
+    "lowest_above_rim_mm": 75.1,
+    "settled_centre_xy": [
+     0.3289,
+     -0.1414
+    ],
+    "settled_yaw_deg": -174.9,
+    "drop_mm": 185.5,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.6127,
+    0.5159,
+    -1.4429,
+    0.8626,
+    -1.382,
+    0.201,
+    1.3529
+   ],
+   "release_residual_mm": 0.21,
+   "release_margin_rad": 0.128,
+   "release_clearance_mm": 71.9,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 82.1,
+   "q_pre": [
+    0.8178,
+    0.5472,
+    -1.4593,
+    0.9278,
+    -1.339,
+    0.2867,
+    1.529
+   ],
+   "pre_margin_rad": 0.042,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.384 in [0.16,0.33], y=-0.140 in [-0.06,0.36], z=0.441 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.3808,
+    -0.1411,
+    0.4265
+   ],
+   "pre_tcp": [
+    0.3808,
+    -0.1411,
+    0.5065
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4078
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.1,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 25.0,
+    "settled_centre_xy": [
+     0.3356,
+     -0.1369
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 135.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.3055,
+    0.7901,
+    -1.1759,
+    1.118,
+    -1.3297,
+    -0.0807,
+    1.0206
+   ],
+   "release_residual_mm": 0.12,
+   "release_margin_rad": 0.241,
+   "release_clearance_mm": 50.4,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 46.9,
+   "q_pre": [
+    0.4767,
+    0.8553,
+    -1.1263,
+    1.2518,
+    -1.2749,
+    0.0865,
+    1.2016
+   ],
+   "pre_margin_rad": 0.296,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.381 in [0.16,0.33], y=-0.141 in [-0.06,0.36], z=0.427 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4008,
+    -0.1393,
+    0.4265
+   ],
+   "pre_tcp": [
+    0.4008,
+    -0.1393,
+    0.5065
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.349,
+    -0.142,
+    0.4078
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 25.0,
+    "settled_centre_xy": [
+     0.3555,
+     -0.1351
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 135.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.3627,
+    0.6886,
+    -1.1922,
+    0.9487,
+    -1.3334,
+    -0.1407,
+    1.052
+   ],
+   "release_residual_mm": 0.07,
+   "release_margin_rad": 0.237,
+   "release_clearance_mm": 50.4,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 46.9,
+   "q_pre": [
+    0.5279,
+    0.7599,
+    -1.1492,
+    1.0962,
+    -1.2847,
+    0.0307,
+    1.2242
+   ],
+   "pre_margin_rad": 0.286,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.401 in [0.16,0.33], y=-0.139 in [-0.06,0.36], z=0.427 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4207,
+    -0.1375,
+    0.4265
+   ],
+   "pre_tcp": [
+    0.4207,
+    -0.1375,
+    0.5065
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3689,
+    -0.1403,
+    0.4078
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 25.0,
+    "settled_centre_xy": [
+     0.3754,
+     -0.1334
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 135.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4232,
+    0.5704,
+    -1.2112,
+    0.7407,
+    -1.3351,
+    -0.2217,
+    1.0851
+   ],
+   "release_residual_mm": 0.07,
+   "release_margin_rad": 0.236,
+   "release_clearance_mm": 50.4,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 46.9,
+   "q_pre": [
+    0.5847,
+    0.6556,
+    -1.1836,
+    0.9146,
+    -1.284,
+    -0.0411,
+    1.2441
+   ],
+   "pre_margin_rad": 0.287,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.421 in [0.16,0.33], y=-0.138 in [-0.06,0.36], z=0.427 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.3808,
+    -0.1411,
+    0.4465
+   ],
+   "pre_tcp": [
+    0.3808,
+    -0.1411,
+    0.5265
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4278
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.1,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 45.0,
+    "settled_centre_xy": [
+     0.3356,
+     -0.1369
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 155.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.3455,
+    0.8154,
+    -1.1656,
+    1.1662,
+    -1.3121,
+    -0.0353,
+    1.0621
+   ],
+   "release_residual_mm": 0.11,
+   "release_margin_rad": 0.259,
+   "release_clearance_mm": 69.7,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 60.0,
+   "q_pre": [
+    0.5286,
+    0.8581,
+    -1.1184,
+    1.2621,
+    -1.2637,
+    0.1219,
+    1.2501
+   ],
+   "pre_margin_rad": 0.307,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.381 in [0.16,0.33], y=-0.141 in [-0.06,0.36], z=0.447 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4008,
+    -0.1393,
+    0.4465
+   ],
+   "pre_tcp": [
+    0.4008,
+    -0.1393,
+    0.5265
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.349,
+    -0.142,
+    0.4278
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 45.0,
+    "settled_centre_xy": [
+     0.3555,
+     -0.1351
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 155.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4007,
+    0.716,
+    -1.1826,
+    1.0024,
+    -1.3178,
+    -0.0925,
+    1.092
+   ],
+   "release_residual_mm": 0.11,
+   "release_margin_rad": 0.253,
+   "release_clearance_mm": 69.7,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 60.0,
+   "q_pre": [
+    0.5771,
+    0.7635,
+    -1.143,
+    1.1073,
+    -1.275,
+    0.0651,
+    1.27
+   ],
+   "pre_margin_rad": 0.296,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.401 in [0.16,0.33], y=-0.139 in [-0.06,0.36], z=0.447 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4207,
+    -0.1375,
+    0.4465
+   ],
+   "pre_tcp": [
+    0.4207,
+    -0.1375,
+    0.5265
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3689,
+    -0.1403,
+    0.4278
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 45.0,
+    "settled_centre_xy": [
+     0.3754,
+     -0.1334
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 155.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4582,
+    0.6028,
+    -1.2017,
+    0.8054,
+    -1.3215,
+    -0.1685,
+    1.1229
+   ],
+   "release_residual_mm": 0.06,
+   "release_margin_rad": 0.249,
+   "release_clearance_mm": 69.6,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 60.0,
+   "q_pre": [
+    0.6271,
+    0.6593,
+    -1.1675,
+    0.9281,
+    -1.2833,
+    -0.006,
+    1.2916
+   ],
+   "pre_margin_rad": 0.279,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.421 in [0.16,0.33], y=-0.138 in [-0.06,0.36], z=0.447 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4406,
+    -0.1357,
+    0.4465
+   ],
+   "pre_tcp": [
+    0.4406,
+    -0.1357,
+    0.5265
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3889,
+    -0.1385,
+    0.4278
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 45.0,
+    "settled_centre_xy": [
+     0.3954,
+     -0.1316
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 155.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5237,
+    0.4586,
+    -1.2255,
+    0.5397,
+    -1.3218,
+    -0.2799,
+    1.1594
+   ],
+   "release_residual_mm": 0.08,
+   "release_margin_rad": 0.249,
+   "release_clearance_mm": 69.6,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 60.0,
+   "q_pre": [
+    0.6855,
+    0.5364,
+    -1.2049,
+    0.7043,
+    -1.2797,
+    -0.1012,
+    1.3146
+   ],
+   "pre_margin_rad": 0.256,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.441 in [0.16,0.33], y=-0.136 in [-0.06,0.36], z=0.447 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.3808,
+    -0.1411,
+    0.4765
+   ],
+   "pre_tcp": [
+    0.3808,
+    -0.1411,
+    0.5565
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4578
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.1,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 75.0,
+    "settled_centre_xy": [
+     0.3356,
+     -0.1369
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 185.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4121,
+    0.8426,
+    -1.1525,
+    1.2195,
+    -1.2871,
+    0.0275,
+    1.127
+   ],
+   "release_residual_mm": 0.12,
+   "release_margin_rad": 0.284,
+   "release_clearance_mm": 99.1,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 84.9,
+   "q_pre": [
+    0.6109,
+    0.8528,
+    -1.1111,
+    1.2604,
+    -1.2508,
+    0.1698,
+    1.324
+   ],
+   "pre_margin_rad": 0.247,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.381 in [0.16,0.33], y=-0.141 in [-0.06,0.36], z=0.477 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4008,
+    -0.1393,
+    0.4765
+   ],
+   "pre_tcp": [
+    0.4008,
+    -0.1393,
+    0.5565
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.349,
+    -0.142,
+    0.4578
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 75.0,
+    "settled_centre_xy": [
+     0.3555,
+     -0.1351
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 185.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4641,
+    0.7453,
+    -1.1708,
+    1.061,
+    -1.2957,
+    -0.0279,
+    1.1541
+   ],
+   "release_residual_mm": 0.12,
+   "release_margin_rad": 0.275,
+   "release_clearance_mm": 99.1,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 84.9,
+   "q_pre": [
+    0.6566,
+    0.7589,
+    -1.1372,
+    1.1062,
+    -1.263,
+    0.1106,
+    1.3408
+   ],
+   "pre_margin_rad": 0.23,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.401 in [0.16,0.33], y=-0.139 in [-0.06,0.36], z=0.477 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4207,
+    -0.1375,
+    0.4765
+   ],
+   "pre_tcp": [
+    0.4207,
+    -0.1375,
+    0.5565
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3689,
+    -0.1403,
+    0.4578
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 75.0,
+    "settled_centre_xy": [
+     0.3754,
+     -0.1334
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 185.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5178,
+    0.6367,
+    -1.1907,
+    0.8742,
+    -1.302,
+    -0.0995,
+    1.1822
+   ],
+   "release_residual_mm": 0.1,
+   "release_margin_rad": 0.269,
+   "release_clearance_mm": 99.1,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 84.9,
+   "q_pre": [
+    0.7033,
+    0.6555,
+    -1.1634,
+    0.9275,
+    -1.2723,
+    0.0375,
+    1.3593
+   ],
+   "pre_margin_rad": 0.211,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.421 in [0.16,0.33], y=-0.138 in [-0.06,0.36], z=0.477 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4406,
+    -0.1357,
+    0.4765
+   ],
+   "pre_tcp": [
+    0.4406,
+    -0.1357,
+    0.5565
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3889,
+    -0.1385,
+    0.4578
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 75.0,
+    "settled_centre_xy": [
+     0.3954,
+     -0.1316
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 185.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5781,
+    0.5038,
+    -1.214,
+    0.6339,
+    -1.3056,
+    -0.1991,
+    1.215
+   ],
+   "release_residual_mm": 0.47,
+   "release_margin_rad": 0.265,
+   "release_clearance_mm": 99.4,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 85.1,
+   "q_pre": [
+    0.7541,
+    0.533,
+    -1.1909,
+    0.7048,
+    -1.2787,
+    -0.0588,
+    1.3824
+   ],
+   "pre_margin_rad": 0.188,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.441 in [0.16,0.33], y=-0.136 in [-0.06,0.36], z=0.477 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.3808,
+    -0.1411,
+    0.5065
+   ],
+   "pre_tcp": [
+    0.3808,
+    -0.1411,
+    0.5865
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3291,
+    -0.1438,
+    0.4878
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.1,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 105.0,
+    "settled_centre_xy": [
+     0.3356,
+     -0.1369
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 215.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.4861,
+    0.8574,
+    -1.1426,
+    1.2512,
+    -1.2648,
+    0.0844,
+    1.195
+   ],
+   "release_residual_mm": 0.11,
+   "release_margin_rad": 0.306,
+   "release_clearance_mm": 128.7,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 112.3,
+   "q_pre": [
+    0.6991,
+    0.8361,
+    -1.1092,
+    1.2388,
+    -1.2425,
+    0.2107,
+    1.3996
+   ],
+   "pre_margin_rad": 0.171,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.381 in [0.16,0.33], y=-0.141 in [-0.06,0.36], z=0.507 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4008,
+    -0.1393,
+    0.5065
+   ],
+   "pre_tcp": [
+    0.4008,
+    -0.1393,
+    0.5865
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.349,
+    -0.142,
+    0.4878
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 105.0,
+    "settled_centre_xy": [
+     0.3555,
+     -0.1351
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 215.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5347,
+    0.7615,
+    -1.1627,
+    1.0957,
+    -1.2756,
+    0.0291,
+    1.219
+   ],
+   "release_residual_mm": 0.12,
+   "release_margin_rad": 0.295,
+   "release_clearance_mm": 128.7,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 112.3,
+   "q_pre": [
+    0.741,
+    0.7429,
+    -1.137,
+    1.0836,
+    -1.2547,
+    0.1478,
+    1.4126
+   ],
+   "pre_margin_rad": 0.158,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.401 in [0.16,0.33], y=-0.139 in [-0.06,0.36], z=0.507 in [0.15,0.45]"
+  },
+  {
+   "release_tcp": [
+    0.4207,
+    -0.1375,
+    0.5065
+   ],
+   "pre_tcp": [
+    0.4207,
+    -0.1375,
+    0.5865
+   ],
+   "yaw_deg": -164.9,
+   "roll_deg": -30.0,
+   "pitch_deg": -20.0,
+   "object_centre": [
+    0.3689,
+    -0.1403,
+    0.4878
+   ],
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.9,
+    "release_margin_mm": 31.4,
+    "settled_margin_mm": 29.9,
+    "lowest_above_rim_mm": 105.0,
+    "settled_centre_xy": [
+     0.3754,
+     -0.1334
+    ],
+    "settled_yaw_deg": 4.8,
+    "drop_mm": 215.3,
+    "reason": ""
+   },
+   "arm": "right",
+   "ok": true,
+   "q_release": [
+    0.5847,
+    0.6556,
+    -1.1836,
+    0.9146,
+    -1.284,
+    -0.0411,
+    1.2441
+   ],
+   "release_residual_mm": 0.11,
+   "release_margin_rad": 0.287,
+   "release_clearance_mm": 128.7,
+   "release_worst": "hand_tcp(0.0, -0.04, 0.005) vs static_box_wall_w-",
+   "held_clearance_mm": 112.3,
+   "q_pre": [
+    0.7842,
+    0.6393,
+    -1.1643,
+    0.9026,
+    -1.2642,
+    0.0708,
+    1.4282
+   ],
+   "pre_margin_rad": 0.143,
+   "in_approved_workspace": false,
+   "workspace_reason": "outside workspace openarm_body_link0: x=0.421 in [0.16,0.33], y=-0.138 in [-0.06,0.36], z=0.507 in [0.15,0.45]"
+  }
+ ],
+ "geometry_s": 173.1,
+ "ik_s": 1040.1,
+ "fall_model": "(planning assumption, not measured on this robot):\n\n* the fingers open symmetrically and the object starts at rest, so it falls straight down with\n  the orientation it had at release (no throw, no spin);\n* it first touches the floor at its LOWEST bottom corner A and rotates about A until its bottom\n  face is flat, without sliding (``settled_footprint``). With no tilt this is the vertical\n  projection; with a tilt the settled footprint reaches past the projection on the high side by\n  up to ``L (1 - cos pitch)`` along the object and ``W (1 - cos roll)`` across it;\n* bounce and slide after impact are NOT modelled: the required wall margin\n  (``place_box.MIN_OPENING_MARGIN_M``, 10 mm) is what covers them;\n* roll is limited to ``MAX_ROLL_DEG`` so the object lands on its bottom face, not its side\n  (it tips back flat while its CoM is over the bottom face: roll < atan(W / H), 67 deg for the remote)."
+}

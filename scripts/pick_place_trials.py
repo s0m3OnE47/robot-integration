@@ -189,6 +189,123 @@ def load_api(spec: Optional[str], box_spec: Optional[str]) -> Any:
     return getattr(obj, attr)() if attr else obj
 
 
+# --------------------------------------------------------------------------- warm planner session
+class _SharedReach:
+    """The session's planner as seen by one trial: everything passes through, ``close`` does not."""
+
+    def __init__(self, reach: Any) -> None:
+        self._r = reach
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self._r, item)
+
+    def close(self) -> None:          # the session owns the worker
+        pass
+
+
+class WarmSession:
+    """cuRobo loaded, compiled and warmed once for many trials (planning only).
+
+    Loads ``BranchFirstReach(arm, allow_folded=False)`` (normal branch only, the same solver a trial
+    builds), then builds the grasp planner (goalset 8, the size every ``plan_grasp`` call is padded
+    to) and the place planner (fingers closed on ``held_width_m``, the remote's known width) with
+    their CUDA graphs, so a trial pays for none of it. Planning inputs, solvers, seeds and every
+    guard are the same as a cold trial; only the load and the compile move to session start.
+    The world is replaced by every trial (``set_world``), so nothing carries over between trials."""
+
+    def __init__(self, arm: str = "left", log: Callable[[str], None] = print, held_width_m: Optional[float] = None) -> None:
+        from pipeline.curobo_reach import BranchFirstReach
+        from pipeline.droop import BIMANUAL_URDF, ChainModel
+        from pipeline.gripper_check import q_from_gap
+        from pipeline.place_box import known_dims
+        from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
+
+        self.timing_ms: Dict[str, float] = {}
+        t = time.perf_counter()
+        self.reach = BranchFirstReach(arm, allow_folded=False)
+        self.timing_ms["load"] = round((time.perf_counter() - t) * 1e3, 1)
+        q_home = np.asarray(home_joints(ChainModel(BIMANUAL_URDF, arm=arm), DEFAULT_HOME_XYZ), dtype=np.float64)
+        r = self.reach.normal
+        t = time.perf_counter()
+        r.set_world(table_top_z=CONFIG_TOP_Z)
+        G = r.fk(q_home[None])
+        G[0, 2, 3] -= 0.05
+        r.plan_grasp(q_home, G, approach=0.08, lift=0.08)          # builds + warms the goalset-8 planner
+        self.timing_ms["grasp_planner_build"] = round((time.perf_counter() - t) * 1e3, 1)
+        width = held_width_m if held_width_m is not None else (known_dims("remote") or (0, 0.034, 0))[1]
+        self.finger_q = float(q_from_gap(width))
+        t = time.perf_counter()
+        T_obj = np.eye(4)
+        T_obj[2, 3] = 0.01
+        r.attach(q_home, (0.114, width, 0.0146), T_obj, finger_q=self.finger_q)   # builds the place planner
+        r.plan_cspace(q_home, q_home + 0.05)
+        r.detach()
+        self.timing_ms["place_planner_build"] = round((time.perf_counter() - t) * 1e3, 1)
+        t = time.perf_counter()
+        r.plan_cspace(q_home, q_home + 0.05)                        # one more call: the first warm one
+        self.timing_ms["warm_check_plan_cspace"] = round((time.perf_counter() - t) * 1e3, 1)
+        # GraspGen-X stays loaded next to cuRobo (a cold trial closes it before cuRobo loads)
+        self.graspgen = None
+        try:
+            from pipeline import graspgen
+
+            t = time.perf_counter()
+            self.graspgen = graspgen.get_client()
+            self.timing_ms["graspgen_load"] = round((time.perf_counter() - t) * 1e3, 1)
+        except Exception as exc:  # noqa: BLE001 - the trial then loads it itself
+            log(f"warm session: GraspGen-X not preloaded ({type(exc).__name__}: {exc})")
+        log(f"warm session: {self.timing_ms}")
+
+    def factory(self) -> Any:
+        return _SharedReach(self.reach)
+
+    def close(self) -> None:
+        self.reach.close()
+        try:
+            from pipeline import graspgen
+
+            graspgen.close_client()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+class _TrialGraspCache:
+    """Within ONE trial, the grasp sampler's result per (depth, mask) is computed once.
+
+    A dry-run trial perceives the same capture three times (world, scan, pick): identical inputs, so
+    the later calls reuse the first answer instead of re-running GraspGen-X. Cleared per trial; a
+    new capture has a new depth image and therefore new keys."""
+
+    def __init__(self) -> None:
+        import hashlib
+
+        from pipeline import perceive
+
+        self._h = hashlib.blake2b
+        self._mod = perceive
+        self._orig = perceive.sample_mask
+        self.cache: Dict[Any, Any] = {}
+        self.hits = 0
+        perceive.sample_mask = self._sample
+
+    def _key(self, depth: np.ndarray, mask: np.ndarray, kw: Dict[str, Any]) -> Any:
+        return (self._h(np.ascontiguousarray(depth).tobytes(), digest_size=16).hexdigest(),
+                self._h(np.packbits(np.ascontiguousarray(mask)).tobytes(), digest_size=16).hexdigest(),
+                repr(sorted(kw.items())))
+
+    def _sample(self, depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T: np.ndarray, **kw: Any) -> Any:
+        k = self._key(depth, mask, kw) + (np.asarray(K).tobytes(), np.asarray(T).tobytes())
+        if k in self.cache:
+            self.hits += 1
+            return list(self.cache[k])
+        out = self._orig(depth, mask, K, T, **kw)
+        self.cache[k] = list(out)
+        return list(out)
+
+    def close(self) -> None:
+        self._mod.sample_mask = self._orig
+
+
 # --------------------------------------------------------------------------- one trial
 class _StaticLive:
     """``LiveScene`` stand-in that serves one in-memory scene (the config file is not touched)."""
@@ -210,16 +327,28 @@ def scene_with_top(top_z: float) -> Any:
 
 
 def run_trial(trial_id: str, run_dir: Path, api: Any, args: Any, out: Path, log: Callable[[str], None],
-              init_dirs: Optional[List[Path]] = None) -> Dict[str, Any]:
+              init_dirs: Optional[List[Path]] = None, session: Optional[WarmSession] = None) -> Dict[str, Any]:
+    rec: Dict[str, Any] = {"trial": trial_id, "capture": run_dir.name, "dry_run": True, "ok": False,
+                           "stage": None, "reason": "", "phases": {}, "table": {}, "timing_ms": {},
+                           "warm_session": session is not None}
+    t_trial = time.perf_counter()
+    gcache = _TrialGraspCache() if session is not None else None
+    try:
+        return _run_trial(rec, t_trial, trial_id, run_dir, api, args, out, log, init_dirs, session)
+    finally:
+        if gcache is not None:
+            rec["grasp_sampler_cache_hits"] = gcache.hits
+            gcache.close()
+
+
+def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path, api: Any, args: Any, out: Path,
+               log: Callable[[str], None], init_dirs: Optional[List[Path]], session: Optional["WarmSession"]
+               ) -> Dict[str, Any]:
     import run_instruction as RI
     from pipeline import planner as P
     from pipeline import skills as S
     from pipeline.gripper_check import close_command, hold_verdict, q_from_gap
     from pipeline.place_box import known_dims
-
-    rec: Dict[str, Any] = {"trial": trial_id, "capture": run_dir.name, "dry_run": True, "ok": False,
-                           "stage": None, "reason": "", "phases": {}, "table": {}, "timing_ms": {}}
-    t_trial = time.perf_counter()
 
     # 1. table init
     t = time.perf_counter()
@@ -238,7 +367,8 @@ def run_trial(trial_id: str, run_dir: Path, api: Any, args: Any, out: Path, log:
     # 2. backend, exactly the run_instruction dry stack, plus the hooks
     world = RI.world_from_capture(run_dir, live.get())
     bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt)
-    real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log)
+    real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log,
+                                                 reach_factory=None if session is None else session.factory)
     real.dry_full = True
     box_holder: Dict[str, Any] = {}
 

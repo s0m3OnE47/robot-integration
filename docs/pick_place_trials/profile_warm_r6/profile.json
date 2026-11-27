@@ -1,0 +1,345 @@
+{
+ "cold_session_ms": 76308.3,
+ "trials": [
+  {
+   "trial": "P01",
+   "ok": false,
+   "stage": "grasp",
+   "reason": "RuntimeError: cuRobo ik failed: OutOfMemoryError: CUDA out of memory. Tried to allocate 20.00 MiB. GPU 0 has a total capacity of 9.64 GiB of which 96.81 MiB is free. Process 13981 has 219.56 MiB memor",
+   "trial_ms": 5859.3,
+   "timing_ms": {
+    "table_init": 382.0,
+    "plan_runner": 4677.4,
+    "trial": 5859.2
+   }
+  },
+  {
+   "trial": "P02",
+   "ok": false,
+   "stage": "grasp",
+   "reason": "RuntimeError: cuRobo ik failed: TypeError: object of type 'NoneType' has no len()",
+   "trial_ms": 2469.4,
+   "timing_ms": {
+    "table_init": 213.0,
+    "plan_runner": 1512.8,
+    "trial": 2469.3
+   }
+  },
+  {
+   "trial": "P03",
+   "ok": false,
+   "stage": "grasp",
+   "reason": "RuntimeError: cuRobo ik failed: TypeError: object of type 'NoneType' has no len()",
+   "trial_ms": 2381.7,
+   "timing_ms": {
+    "table_init": 181.9,
+    "plan_runner": 1490.7,
+    "trial": 2381.6
+   }
+  }
+ ],
+ "stages": [
+  {
+   "stage": "BranchFirstReach.__init__",
+   "calls": 1,
+   "total_ms": 29838.1,
+   "first_ms": 29838.1,
+   "later_median_ms": null,
+   "per_trial_ms": 9946.0
+  },
+  {
+   "stage": "CuroboReach.__init__",
+   "calls": 1,
+   "total_ms": 29838.1,
+   "first_ms": 29838.1,
+   "later_median_ms": null,
+   "per_trial_ms": 9946.0
+  },
+  {
+   "stage": "CuroboReach.plan_grasp",
+   "calls": 1,
+   "total_ms": 27482.6,
+   "first_ms": 27482.6,
+   "later_median_ms": null,
+   "per_trial_ms": 9160.9
+  },
+  {
+   "stage": "CuroboReach.attach",
+   "calls": 1,
+   "total_ms": 8660.2,
+   "first_ms": 8660.2,
+   "later_median_ms": null,
+   "per_trial_ms": 2886.7
+  },
+  {
+   "stage": "RealBackend.grasp",
+   "calls": 3,
+   "total_ms": 7400.9,
+   "first_ms": 4581.3,
+   "later_median_ms": 1417.3,
+   "per_trial_ms": 2467.0
+  },
+  {
+   "stage": "CuroboPickExecutor.select_candidate",
+   "calls": 3,
+   "total_ms": 7283.7,
+   "first_ms": 4541.2,
+   "later_median_ms": 1379.5,
+   "per_trial_ms": 2427.9
+  },
+  {
+   "stage": "CuroboReach.reach",
+   "calls": 6,
+   "total_ms": 6547.1,
+   "first_ms": 3175.8,
+   "later_median_ms": 49.5,
+   "per_trial_ms": 2182.4
+  },
+  {
+   "stage": "CuroboPickExecutor._world_for",
+   "calls": 3,
+   "total_ms": 3981.2,
+   "first_ms": 1355.1,
+   "later_median_ms": 1319.8,
+   "per_trial_ms": 1327.1
+  },
+  {
+   "stage": "CuroboReach.set_world",
+   "calls": 4,
+   "total_ms": 3834.1,
+   "first_ms": 29.2,
+   "later_median_ms": 1257.5,
+   "per_trial_ms": 1278.0
+  },
+  {
+   "stage": "CuroboPickExecutor._reach_aware",
+   "calls": 3,
+   "total_ms": 3301.4,
+   "first_ms": 3185.8,
+   "later_median_ms": 59.3,
+   "per_trial_ms": 1100.5
+  },
+  {
+   "stage": "pipeline.reach_aware_sampler.sample_reachable_long",
+   "calls": 3,
+   "total_ms": 3293.2,
+   "first_ms": 3182.9,
+   "later_median_ms": 56.4,
+   "per_trial_ms": 1097.7
+  },
+  {
+   "stage": "CuroboReach.ik",
+   "calls": 3,
+   "total_ms": 3273.5,
+   "first_ms": 3175.8,
+   "later_median_ms": 49.5,
+   "per_trial_ms": 1091.2
+  },
+  {
+   "stage": "pipeline.perceive.perception_from_run",
+   "calls": 9,
+   "total_ms": 1723.4,
+   "first_ms": 538.7,
+   "later_median_ms": 42.0,
+   "per_trial_ms": 574.5
+  },
+  {
+   "stage": "run_instruction.world_from_capture",
+   "calls": 3,
+   "total_ms": 1490.9,
+   "first_ms": 541.6,
+   "later_median_ms": 479.5,
+   "per_trial_ms": 497.0
+  },
+  {
+   "stage": "GravityModel.compensate",
+   "calls": 4,
+   "total_ms": 956.5,
+   "first_ms": 233.0,
+   "later_median_ms": 243.8,
+   "per_trial_ms": 318.8
+  },
+  {
+   "stage": "pipeline.pickplace_perception.table_init",
+   "calls": 3,
+   "total_ms": 776.7,
+   "first_ms": 381.9,
+   "later_median_ms": 212.9,
+   "per_trial_ms": 258.9
+  },
+  {
+   "stage": "run_instruction.build_dry_backend",
+   "calls": 3,
+   "total_ms": 745.4,
+   "first_ms": 252.5,
+   "later_median_ms": 268.7,
+   "per_trial_ms": 248.5
+  },
+  {
+   "stage": "CuroboReach.plan_cspace",
+   "calls": 2,
+   "total_ms": 180.1,
+   "first_ms": 91.3,
+   "later_median_ms": 88.8,
+   "per_trial_ms": 60.0
+  },
+  {
+   "stage": "pipeline.pickplace_perception.table_watch",
+   "calls": 3,
+   "total_ms": 152.0,
+   "first_ms": 52.1,
+   "later_median_ms": 52.0,
+   "per_trial_ms": 50.7
+  },
+  {
+   "stage": "RealBackend.scan",
+   "calls": 3,
+   "total_ms": 124.1,
+   "first_ms": 42.6,
+   "later_median_ms": 42.2,
+   "per_trial_ms": 41.4
+  },
+  {
+   "stage": "RealBackend.home",
+   "calls": 3,
+   "total_ms": 0.9,
+   "first_ms": 0.3,
+   "later_median_ms": 0.3,
+   "per_trial_ms": 0.3
+  },
+  {
+   "stage": "CuroboReach.fk",
+   "calls": 1,
+   "total_ms": 0.7,
+   "first_ms": 0.7,
+   "later_median_ms": null,
+   "per_trial_ms": 0.2
+  },
+  {
+   "stage": "CuroboReach.detach",
+   "calls": 1,
+   "total_ms": 0.6,
+   "first_ms": 0.6,
+   "later_median_ms": null,
+   "per_trial_ms": 0.2
+  }
+ ],
+ "stage_by_trial_ms": {
+  "CuroboReach.__init__": [
+   0,
+   0,
+   0
+  ],
+  "BranchFirstReach.__init__": [
+   0,
+   0,
+   0
+  ],
+  "GravityModel.compensate": [
+   243.8,
+   261.8,
+   217.9
+  ],
+  "CuroboReach.set_world": [
+   1296.7,
+   1257.5,
+   1250.7
+  ],
+  "CuroboReach.fk": [
+   0,
+   0,
+   0
+  ],
+  "CuroboReach.plan_grasp": [
+   0,
+   0,
+   0
+  ],
+  "CuroboReach.attach": [
+   0,
+   0,
+   0
+  ],
+  "CuroboReach.plan_cspace": [
+   0,
+   0,
+   0
+  ],
+  "CuroboReach.detach": [
+   0,
+   0,
+   0
+  ],
+  "pipeline.pickplace_perception.table_init": [
+   381.9,
+   212.9,
+   181.9
+  ],
+  "pipeline.perceive.perception_from_run": [
+   620.9,
+   547.1,
+   555.4
+  ],
+  "run_instruction.world_from_capture": [
+   541.6,
+   469.8,
+   479.5
+  ],
+  "run_instruction.build_dry_backend": [
+   252.5,
+   268.7,
+   224.2
+  ],
+  "RealBackend.scan": [
+   42.6,
+   42.2,
+   39.3
+  ],
+  "pipeline.pickplace_perception.table_watch": [
+   52.1,
+   52.0,
+   47.9
+  ],
+  "CuroboPickExecutor._world_for": [
+   1355.1,
+   1319.8,
+   1306.3
+  ],
+  "CuroboReach.ik": [
+   3175.8,
+   49.5,
+   48.1
+  ],
+  "CuroboReach.reach": [
+   6351.7,
+   99.1,
+   96.3
+  ],
+  "pipeline.reach_aware_sampler.sample_reachable_long": [
+   3182.9,
+   56.4,
+   53.9
+  ],
+  "CuroboPickExecutor._reach_aware": [
+   3185.8,
+   59.3,
+   56.3
+  ],
+  "CuroboPickExecutor.select_candidate": [
+   4541.2,
+   1379.5,
+   1363.0
+  ],
+  "RealBackend.grasp": [
+   4581.3,
+   1417.3,
+   1402.3
+  ],
+  "RealBackend.home": [
+   0.3,
+   0.3,
+   0.3
+  ]
+ },
+ "warm": true
+}
