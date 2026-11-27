@@ -640,8 +640,9 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
             pp = ev.get("place_plan") or {}
             cache["drop"] = (((pp.get("attach") or {}).get("drop_candidates") or {}) or {}).get("cached")
             dcand = ((pp.get("attach") or {}).get("drop_candidates") or {}) or {}
-            cache["drop_map"] = "hit" if dcand.get("source") == "reach_map" and dcand.get("keyed_map") else (
-                "miss" if dcand else None)
+            cache["drop_map"] = ("cached targets" if dcand.get("cached") else
+                                 "hit" if dcand.get("source") == "reach_map" and dcand.get("keyed_map") else
+                                 ("miss" if dcand else None))
     rp = getattr(real, "_full_set_refusals", None)
     if rp:
         cache["full_set_refusals_before_motion"] = rp

@@ -992,3 +992,53 @@ Nothing moved. Live mode is code and tests only.
     difference is more than 2 mm.
   - Cost: one supervised calibration with robot motion (about 30–45 min including the safety setup; needs the
     user's approval), redone whenever the desk or the camera head moves. Until it exists, A is the fallback.
+
+## 2026-11-27 (19:20) — new layout, room light restored, Tara's exposure: preflight OK, dry run 10/10, live gate passed
+
+Dry run only; nothing moved; no limit changed.
+
+**Camera (Tara):** manual exposure 33 000 µs, gain 2, contrast 0 (restore command in
+`~/OpenBot/Shared/camera_exposure_1127.md`).
+- The tilt scatter at 24 000 came from the black mat, which went untextured after H.264 encoding. Contrast 0 lifts it.
+- Her session-check simulation: 0.27° and 0.8 mm across the 5-frame reference; then at most 0.17° and 1.2 mm.
+
+**Preflight (fresh frames 19:06, `20261127_190646_closer10_final`): OK** inside the approved extension.
+- Table 0.2355 m, spread 0.7 mm, tilt 0.71°. Brightness 88. Clipping about 0. False depth points next to the remote 0.
+- Remote (0.295, 0.146), yaw −175.6°. Box (0.349, −0.030), yaw −4.4°, inner 348 × 91 mm, rim z 0.352.
+- Gap 87 mm; desk edge beyond the remote 36 mm.
+- Box frames still disagree by 17 mm in y and 8.7° in yaw. Tara: the single-frame fit flips between two readings,
+  likely because of the open flaps; she is fixing it. The session uses the median.
+- P0 margins:
+  - stock zone: x 23.8, y 39.3, **z −18.4 mm** (the default zone cannot hold this box's drop);
+  - extension: x 83.8, y 59.3, z 6.6 mm.
+
+**Drop map:** the saved maps did not match. Under the new exposure the session box reads at a new pose and size
+(key 0.3488, −0.030, −4.45°, rim 0.352). It was rebuilt once: **279 s**, part of the session cold start.
+P0 used it (hit).
+
+**10 dry-run trials, fresh frames, camera time included: 10/10.**
+
+| | value |
+|---|---|
+| grasp | (0.294, 0.147, 0.249), every trial; cache hit T01–T10 (P0, the cold miss, 7.55 s) |
+| drop | release (0.305, −0.021, 0.388), pre-release z 0.4684; drop map hit 9, cached drop targets 1 (T05) |
+| settled wall margin | 22.6–23.5 mm (≥ 10) |
+| smallest margin to the extension limits (every pose, every trial) | **x 83.8, y 59.3, z 6.6 mm** (≥ 5) |
+| table watch before grasp / drop | −1.32 … +0.25 mm (≤ 3) |
+| full-set refusals before motion | 0 |
+| end to end, grasp-cache hit (10) | **median 2.99 s, worst 3.18 s** (capture 0.27–0.33 s) |
+| grasp-cache miss | none among T01–T10; the preflight trial P0 was the cold miss: 7.55 s planning |
+| session cold start | planner 57.1 s, drop map 279 s, preflight 7.8 s |
+
+**Live gate (`pipeline.live_gate.check_live_gate` on this batch): PASSED.** 10/10, all ≥ 5 mm (z 6.6 mm is the
+tightest), same box key, preflight OK.
+
+**Live not started:**
+- The arm is not connected: `can0` and `can1` do not exist, and no MoveIt or controller process runs. Bringup
+  (`scripts/openarm_pick.zsh`) and a person at the e-stop are needed before the first live trial.
+- Open risks for the first live trial, unchanged: the table plane (proposal B, fingertip touch-off, not done); the
+  hand-eye is from CAD, not from an observed calibration; the robot-side hooks (MoveIt, CAN gripper reads) are
+  untested.
+- If it runs: one trial per run (`--live --live-session 1 --dry-gate docs/pick_place_trials/20261127_190646_closer10_final
+  --live-zone-1127`). After each trial the remote goes back to (0.295, 0.146): on the desk left of the box, about
+  3.6 cm from the desk's front edge, long side along the desk, buttons up, 8–9 cm from the box.

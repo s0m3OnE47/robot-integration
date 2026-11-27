@@ -1,0 +1,144 @@
+{
+ "live": true,
+ "init_ms": 2090.6,
+ "server_init": {
+  "ok": true,
+  "reason": "table 0.2355 m (config 0.2385, -3.0 mm), spread 0.7 mm over 5 captures, tilt 0.71 deg",
+  "captures": [
+   "20261127_190646",
+   "20261127_190646_2",
+   "20261127_190647",
+   "20261127_190647_2",
+   "20261127_190647_3"
+  ],
+  "capture_timing_ms": [
+   {
+    "frame_wait": 60.25,
+    "segment": 255.62,
+    "depth": 105.13,
+    "seg_and_depth": 255.77,
+    "parallel": true,
+    "save": 15.47,
+    "grasps": null,
+    "segment_detail": {
+     "image": 148.16,
+     "prompts": 104.25,
+     "total": 252.41
+    },
+    "depth_inference": 77.71,
+    "total": 331.7,
+    "wall": 331.99
+   },
+   {
+    "frame_wait": 0.0,
+    "segment": 0.0,
+    "depth": 43.17,
+    "seg_and_depth": 43.17,
+    "parallel": false,
+    "save": 14.66,
+    "grasps": null,
+    "segment_detail": {
+     "image": 148.16,
+     "prompts": 104.25,
+     "total": 252.41
+    },
+    "depth_inference": 35.41,
+    "total": 58.05,
+    "wall": 58.43
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 44.29,
+    "seg_and_depth": 44.3,
+    "parallel": false,
+    "save": 14.36,
+    "grasps": null,
+    "segment_detail": {
+     "image": 148.16,
+     "prompts": 104.25,
+     "total": 252.41
+    },
+    "depth_inference": 36.14,
+    "total": 58.87,
+    "wall": 59.17
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 43.98,
+    "seg_and_depth": 43.98,
+    "parallel": false,
+    "save": 14.09,
+    "grasps": null,
+    "segment_detail": {
+     "image": 148.16,
+     "prompts": 104.25,
+     "total": 252.41
+    },
+    "depth_inference": 36.31,
+    "total": 58.3,
+    "wall": 58.6
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 42.95,
+    "seg_and_depth": 42.95,
+    "parallel": false,
+    "save": 14.25,
+    "grasps": null,
+    "segment_detail": {
+     "image": 148.16,
+     "prompts": 104.25,
+     "total": 252.41
+    },
+    "depth_inference": 35.61,
+    "total": 57.45,
+    "wall": 57.75
+   }
+  ],
+  "timing_ms": {
+   "capture": 1660.6772560044192,
+   "table_init": 317.51845398684964,
+   "box_session": 112.30579897528514,
+   "total": 2090.501508966554
+  }
+ },
+ "init_captures": [
+  "20261127_190646",
+  "20261127_190646_2",
+  "20261127_190647",
+  "20261127_190647_2",
+  "20261127_190647_3"
+ ],
+ "harness_table_init_ms": 259.6,
+ "drop_map": {
+  "status": "built",
+  "map": "left_reach_map_auto_20261127_190648.json",
+  "build_ms": 279390.6,
+  "box_key": {
+   "x": 0.3488,
+   "y": -0.03,
+   "yaw_deg": -4.45,
+   "rim_z": 0.3522,
+   "inner_l": 0.3476,
+   "inner_w": 0.0906
+  }
+ },
+ "planner_cold_start_ms": 57120.2,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 34.4,
+  "load": 13829.5,
+  "grasp_planner_build": 26410.2,
+  "place_planner_build": 7996.3,
+  "warm_check_plan_cspace": 86.1,
+  "graspgen_load": 8520.4
+ },
+ "preflight": {
+  "verdict": "OK",
+  "reasons": [],
+  "moves": [],
+  "zone_used": "extension"
+ }
+}
