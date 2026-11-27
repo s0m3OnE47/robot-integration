@@ -1391,3 +1391,55 @@ Captures `20261126_213420`, `_213501`, `_213537` after the user moved the box "c
 * **What the user needs to do:** box centre ≈ (0.25, +0.10) — 25 cm out, 10 cm to the **robot's** left (the user's
   right when standing at the table), long side left-right. The remote stays at (0.383, 0.050), 2.5 cm clear.
   Annotated frame: `~/OpenBot/Shared/box_target_213537.png`.
+
+### 13.10 Warm perception session and the box at its current spot (2026-11-27)
+
+The user keeps the box and remote where they are; the remote is dropped from above the rim. Dry run: passive
+captures only. Code: `pipeline/perception_server.py` (warm process), `pipeline/perception_client.py`,
+`pipeline/perception_session.py` (`PerceptionSession.init()` / `.trial()`); commit `4d2b332`.
+
+**Timing (perception side, per trial).** Before: `perceive.capture` starts `compute_grasp` per capture,
+48.5 s wall each (interpreter, stream, both TensorRT engines, GraspGen-X 14 s), 3 per trial. After, warm
+(50 trials in 5 sessions, medians / max):
+
+| stage | warm median | max | cold, once per session |
+|---|---|---|---|
+| frame grab (fresh frame) | 50 ms | 81 ms | stream start, in the 22 s server load |
+| SAM 3.1 segmentation (2 prompts, TRT trunk + bf16) | 246 ms | 256 ms | in the 22 s load |
+| FFS depth (TRT FP16, 8 iterations), in parallel with segmentation | 88 ms | 91 ms | in the 22 s load |
+| run-dir write (lean; previews in a background thread) | 15 ms | 17 ms | — |
+| capture total, client side | 312 ms | 352 ms | — |
+| table watch | 43 ms | 55 ms | — |
+| box (session cache) | 2 ms | 3 ms | session box 118–137 ms |
+| **perception per trial** | **356 ms** | **401 ms** | — |
+| session init: 5 frames 0.4 s apart + table init + median box | — | — | 1.9–2.3 s |
+| grasp candidates (`perception_from_run`, GraspGen-X worker, in the harness) | 450 ms (226 ms with `skip_grasp_labels=("box",)`) | — | 10–15 s worker start |
+
+**Accuracy impact of each change.**
+* Lean writes, parallel segmentation + depth, no GraspGen pass in the capture: the same arrays (test
+  `test_lean_parallel_capture_writes_the_same_arrays`, bit-identical depth/disp/segmap/masks); the pick path
+  never read the capture's `grasps.json`.
+* Masks of the first frame reused on the other init frames (`seg_once`): table ≤ 0.04 mm and ≤ 0.013°, box
+  centre ≤ 0.33 mm, rim 0.04 mm (24 frames, own vs reused masks).
+* 2 prompts (`remote control. box.`) instead of 3: remote centre/size/top within 0.3 mm (medians, 15 vs 24
+  frames); segmentation 116 ms instead of 170 ms for the prompts.
+* Box once per session, median of the 5 init frames: single frames scatter by up to 6.6–11.7 mm across the
+  box and 1.6–6.1° in yaw; the session medians agree within 0.8 mm and 0.35° over 5 sessions. Reused only while
+  the trial's watch passes and the box mask IoU ≥ 0.85, else re-measured.
+* Table reference from 5 spaced frames (was 3): the FFS plane wobbles slowly (tilt std 0.08° within 1.3 s,
+  0.15–0.17° across seconds; height std 0.75 mm). False tilt aborts with nothing moved: 1.3 % per watch with a
+  3-frame reference, 0.4 % with 5. The 3 mm spread is applied to all 5 frames (estimated 4 % of sessions
+  refuse, none did in 7). Limits unchanged (3 mm, 0.5°, 15 mm). Drift check: 30 watches over 60 s all passed,
+  |dz| ≤ 2.4 mm, dtilt ≤ 0.28°, no trend (`docs/pickplace_drift_1127.json`).
+
+**Box at its current spot** (session medians; `docs/pickplace_captures_1127.json`): centre (0.389, −0.136) m,
+yaw 3.4–3.9°, opening 303–305 × 97 mm, outer 315 × 107 mm, rim 0.348–0.350 m, floor 0.241–0.242 m, table
+0.2364–0.2378 m. Opening corners (0.537, −0.077), (0.234, −0.098), (0.241, −0.195), (0.544, −0.174). Every rim,
+base and floor corner is inside the image; 74–78 % of the floor is seen (the hidden part: a ~20 mm strip along
+the long wall nearer the robot's centre line, and the first ~20 mm at the near end). The open fingers clear the
+walls by 0.1–0.5 mm across, so the release is above the rim only: object bottom ≈ 0.354 m, ≈ 112 mm drop. For
+≥ 10 mm to every wall the remote's centre may sit ±85 mm along the box axis and ±21 mm across (remote along
+the box); the nearest such point to the robot is ≈ (0.305, −0.142).
+
+**GPU.** Resident while the server runs: SAM 3.1 worker 3.0 GB, FFS worker 1.5 GB (4.5 GB, TensorRT engines
+and the SAM 3 heads; no PyTorch FFS weights). With 0.2 GB for the desktop, 4.9 GB remains of 9.6 GB.
