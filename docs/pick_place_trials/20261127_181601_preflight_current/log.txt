@@ -1,0 +1,1 @@
+drop map: hit (left_reach_map_auto_20261127_180351.json)

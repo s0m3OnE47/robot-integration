@@ -1,0 +1,148 @@
+{
+ "live": true,
+ "init_ms": 2065.9,
+ "server_init": {
+  "ok": true,
+  "reason": "table 0.2353 m (config 0.2385, -3.2 mm), spread 1.5 mm over 5 captures, tilt 1.04 deg",
+  "captures": [
+   "20261127_183026",
+   "20261127_183026_2",
+   "20261127_183027",
+   "20261127_183027_2",
+   "20261127_183028"
+  ],
+  "capture_timing_ms": [
+   {
+    "frame_wait": 40.18,
+    "segment": 254.16,
+    "depth": 92.01,
+    "seg_and_depth": 254.31,
+    "parallel": true,
+    "save": 12.81,
+    "grasps": null,
+    "segment_detail": {
+     "image": 134.83,
+     "prompts": 116.03,
+     "total": 250.86
+    },
+    "depth_inference": 76.93,
+    "total": 307.55,
+    "wall": 307.84
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 44.09,
+    "seg_and_depth": 44.09,
+    "parallel": false,
+    "save": 12.46,
+    "grasps": null,
+    "segment_detail": {
+     "image": 134.83,
+     "prompts": 116.03,
+     "total": 250.86
+    },
+    "depth_inference": 35.85,
+    "total": 56.77,
+    "wall": 57.13
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 44.27,
+    "seg_and_depth": 44.27,
+    "parallel": false,
+    "save": 13.52,
+    "grasps": null,
+    "segment_detail": {
+     "image": 134.83,
+     "prompts": 116.03,
+     "total": 250.86
+    },
+    "depth_inference": 36.4,
+    "total": 58.01,
+    "wall": 58.32
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 45.16,
+    "seg_and_depth": 45.16,
+    "parallel": false,
+    "save": 13.25,
+    "grasps": null,
+    "segment_detail": {
+     "image": 134.83,
+     "prompts": 116.03,
+     "total": 250.86
+    },
+    "depth_inference": 37.09,
+    "total": 58.64,
+    "wall": 58.94
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 44.67,
+    "seg_and_depth": 44.67,
+    "parallel": false,
+    "save": 13.96,
+    "grasps": null,
+    "segment_detail": {
+     "image": 134.83,
+     "prompts": 116.03,
+     "total": 250.86
+    },
+    "depth_inference": 36.35,
+    "total": 58.84,
+    "wall": 59.14
+   }
+  ],
+  "timing_ms": {
+   "capture": 1619.1800920059904,
+   "table_init": 335.31961403787136,
+   "box_session": 111.37792799854651,
+   "total": 2065.8776340424083
+  }
+ },
+ "init_captures": [
+  "20261127_183026",
+  "20261127_183026_2",
+  "20261127_183027",
+  "20261127_183027_2",
+  "20261127_183028"
+ ],
+ "harness_table_init_ms": 257.0,
+ "drop_map": {
+  "status": "built",
+  "map": "left_reach_map_auto_20261127_183029.json",
+  "build_ms": 20171.3,
+  "box_key": {
+   "x": 0.377,
+   "y": -0.0351,
+   "yaw_deg": 4.47,
+   "rim_z": 0.357,
+   "inner_l": 0.2954,
+   "inner_w": 0.0528
+  }
+ },
+ "planner_cold_start_ms": 59094.3,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 25.3,
+  "load": 14468.3,
+  "grasp_planner_build": 27531.3,
+  "place_planner_build": 8375.2,
+  "warm_check_plan_cspace": 88.9,
+  "graspgen_load": 8373.8
+ },
+ "preflight": {
+  "verdict": "NOT OK",
+  "reasons": [
+   "planning trial failed at grasp: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards"
+  ],
+  "moves": [
+   "the remote has no reachable grasp where it lies: turn it to lie along the desk edge, or move it ~2 cm toward the robot"
+  ],
+  "zone_used": null
+ }
+}

@@ -1,0 +1,34 @@
+drop map: miss -> built auto_20261127_181804 in 299.5 s (rc 0); now matches
+warm session: {'seed_pool': 46.1, 'load': 14719.0, 'grasp_planner_build': 26560.2, 'place_planner_build': 8273.9, 'warm_check_plan_cspace': 89.6, 'graspgen_load': 8548.7}
+  table init: top 0.2369 m (spread 1.6715234138661161 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2_badbox60
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3444 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3444 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2_badbox60
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2_badbox60
+  cuRobo grasp selection: 16 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 151 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 11 reachable grasp(s) (straight, elongation 3.52)
+  cuRobo reach seg 1: 26/27 feasible on the normal branch (449 ms)
+  table guard curobo_approach: min clearance +61.9 mm (need 29) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.7 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.7 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+    seg1#0 [perception] TCP [0.2973, 0.1642, 0.2499] width 33.6 mm: MotionGen ok in 209.6 ms; guards: approach ok (61.9 mm), grasp ok (4.7 mm), lift ok (4.7 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +4.1 mm from static_box_2_wall_w+ near waypoint 6 (need >= 7 mm, droop included)) in 5622 ms
+  FAIL place_in(container='box_2') -> unreachable: guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +4.1 mm from static_box_2_wall_w+ near waypoint 6 (need >= 7 mm, droop included)
+Layout preflight: NOT OK — planning trial failed at place_in: guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +4.1 mm from static_box_2_wall_w+ near waypoint 6 (need >= 7 mm, droop included) → the box is inside the zone but the arm cannot reach a drop there: move it ~3 cm toward the robot (estimate)

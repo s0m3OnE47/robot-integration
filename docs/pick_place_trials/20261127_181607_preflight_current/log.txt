@@ -1,0 +1,42 @@
+drop map: hit (left_reach_map_auto_20261127_180351.json)
+warm session: {'seed_pool': 33.2, 'load': 14929.0, 'grasp_planner_build': 26756.8, 'place_planner_build': 8008.5, 'warm_check_plan_cspace': 87.8, 'graspgen_load': 8408.8}
+  table init: top 0.2367 m (spread 2.424721124988871 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3454 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3454 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1688 px -> 31 candidates
+    16 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2
+  cuRobo grasp selection: 16 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 161 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 11 reachable grasp(s) (straight, elongation 3.52)
+  cuRobo reach seg 1: 26/26 feasible on the normal branch (294 ms)
+  table guard curobo_approach: min clearance +62.4 mm (need 29) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +5.7 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +5.7 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+    seg1#0 [perception] TCP [0.2973, 0.1642, 0.2497] width 33.6 mm: MotionGen ok in 206.4 ms; guards: approach ok (62.4 mm), grasp ok (5.7 mm), lift ok (5.7 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: OK (placed at yaw -8 deg, all phases guarded) in 2641 ms
+  dry run: carry_via = cuRobo carry_via leg (17 points), guarded, NOT executed
+  dry run: carry = cuRobo carry leg (13 points), guarded, NOT executed
+  dry run: place_descend = cuRobo descend leg (10 points), guarded, NOT executed
+  dry run: place_retreat = cuRobo retreat leg (10 points), guarded, NOT executed
+  dry run: place_exit = cuRobo exit leg (11 points), guarded, NOT executed
+  ok   place_in(container='box_2')
+  ok   verify_placed(object='remote_control_1', container='box_2')
+  dry run: home = cuRobo home_back leg (16 points), guarded, NOT executed
+  ok   home()
+Layout preflight: OK (inside the extension zone with >= 5 mm to every limit)

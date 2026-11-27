@@ -1,0 +1,2 @@
+session init refused: table height not stable: 5.7 mm spread over 5 captures (limit 3 mm); something is moving or the depth is bad
+Layout preflight: NOT OK — table check refused: table height not stable: 5.7 mm spread over 5 captures (limit 3 mm); something is moving or the depth is bad → keep the desk clear and still; if it repeats, a matte textured mat under the work area (the white desk gives the depth camera no texture) (estimate)

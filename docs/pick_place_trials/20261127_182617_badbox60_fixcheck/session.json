@@ -1,0 +1,38 @@
+{
+ "source": "/home/aniket/Projects/Work/robot-integration/docs/pickplace_captures_badbox60_fixcheck.json",
+ "init_captures": [
+  "20261127_180348_badbox60_fixcheck",
+  "20261127_180349_badbox60_fixcheck",
+  "20261127_180349_2_badbox60_fixcheck",
+  "20261127_180350_badbox60_fixcheck",
+  "20261127_180350_2_badbox60_fixcheck"
+ ],
+ "table_init_ms": 288.1,
+ "drop_map": {
+  "status": "hit",
+  "map": "left_reach_map_auto_20261127_180351.json",
+  "box_key": {
+   "x": 0.3474,
+   "y": -0.0173,
+   "yaw_deg": 5.3,
+   "rim_z": 0.3539,
+   "inner_l": 0.3428,
+   "inner_w": 0.1006
+  }
+ },
+ "planner_cold_start_ms": 57885.4,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 33.7,
+  "load": 14152.3,
+  "grasp_planner_build": 26426.8,
+  "place_planner_build": 8319.8,
+  "warm_check_plan_cspace": 87.0,
+  "graspgen_load": 8642.7
+ },
+ "preflight": {
+  "verdict": "OK",
+  "reasons": [],
+  "moves": [],
+  "zone_used": "extension"
+ }
+}

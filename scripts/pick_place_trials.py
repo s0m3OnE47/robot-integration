@@ -828,6 +828,42 @@ def ensure_drop_map(api: Any, args: Any, log: Callable[[str], None]) -> Dict[str
     return {"status": "built", "map": info.get("keyed_map"), "build_ms": ms, "box_key": DP.box_key(box)}
 
 
+def run_preflight(api: Any, args: Any, out: Path, log: Callable[[str], None], session: Any,
+                  live_ps: Any) -> Dict[str, Any]:
+    """Layout preflight (``pipeline.layout_preflight``): measure the session's last init capture, run ONE
+    planning-only trial on it through the existing planners, and give one verdict. Written to preflight.json."""
+    from pipeline import layout_preflight as LP
+    from pipeline.autonomy import DEFAULT_WORKSPACE, LIVE_ZONE_1127_REARRANGED
+    from pipeline.place_box import BoxGeometry
+
+    gr = ROOT / "outputs" / "grasp_runs"
+    init = [Path(d) if Path(d).is_absolute() else gr / d for d in (getattr(api, "init_dirs", None) or [])]
+    table = dict(getattr(api, "rt", {}) or {})
+    t = time.perf_counter()
+    meas = LP.measure(init, table, getattr(api, "box", None)) if init else {"dark": "no init capture"}
+    rec = None
+    box = None
+    if getattr(api, "box", None):
+        g = dict(api.box)
+        g.pop("collision_cuboids", None)
+        box = BoxGeometry.from_dict("box", g)
+    if not meas.get("dark") and meas.get("table_ok") and meas.get("remote") and meas.get("box"):
+        try:
+            rec = run_trial("P0", init[-1], api, args, out, log, init_dirs=[init[-1]], session=session)
+        except Exception as exc:  # noqa: BLE001
+            rec = {"trial": "P0", "ok": False, "stage": "harness", "reason": f"{type(exc).__name__}: {exc}"}
+        (out / "P0.json").write_text(json.dumps(rec, indent=1, default=str))
+    v = LP.verdict(meas, rec, {"stock": DEFAULT_WORKSPACE, "extension": LIVE_ZONE_1127_REARRANGED}, box=box)
+    v["measure"] = meas
+    v["ms"] = round((time.perf_counter() - t) * 1e3, 1)
+    (out / "preflight.json").write_text(json.dumps(v, indent=1, default=str))
+    if v["ok"] and not any("rendered" in str(x) for x in (getattr(api, "init_dirs", None) or []))\
+            and not any(k in out.name for k in ("bad", "moved")):
+        LP.record_ok(meas, out.name)              # real (not rendered) layouts only
+    log(LP.summary_line(v))
+    return v
+
+
 # --------------------------------------------------------------------------- batch
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -853,6 +889,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dryrun-zone-ext", action="store_true",
                     help="DRY RUN ONLY: plan the pick and place in the named 2026-11-27 workspace extensions "
                          "(autonomy.DRYRUN_PICK_ZONE_1127 / DRYRUN_PLACE_ZONE_1127); every record is flagged")
+    ap.add_argument("--preflight", action="store_true",
+                    help="layout preflight at session start (one planning-only trial + verdict); NOT OK stops the session")
+    ap.add_argument("--preflight-only", action="store_true", help="run the layout preflight and stop")
     ap.add_argument("--build-drop-map", action="store_true",
                     help="live session: build the keyed reachable-drop map once if none matches the session box")
     ap.add_argument("--diag-zmax", type=float, default=None,
@@ -895,6 +934,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         runs = [gr / t["capture"] for t in rec0["trials"]]
         api: Any = SessionPerception(init_dirs0)
         session_init = {"source": args.captures_json, "init_captures": api.init_dirs, "table_init_ms": api.init_ms}
+        if (getattr(args, "build_drop_map", False) or getattr(args, "preflight", False)) and api.box:
+            session_init["drop_map"] = ensure_drop_map(api, args, log)
     elif args.live_session:
         from pipeline.perception_client import server_available
         from pipeline.perception_session import PerceptionSession
@@ -905,21 +946,39 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
         live_ps = PerceptionSession(args.prompt)
         t = time.perf_counter()
-        ini = live_ps.init()
+        try:
+            ini = live_ps.init()
+        except LookupError as exc:          # nothing detected at all (lights off, view blocked)
+            ini = {"ok": False, "reason": f"nothing detected: {exc}", "nothing_seen": True}
         session_init = {"live": True, "init_ms": round((time.perf_counter() - t) * 1e3, 1),
                         "server_init": {k: v for k, v in ini.items() if k not in ("box", "table")}}
         if not ini.get("ok"):
             log(f"session init refused: {ini.get('reason')}")
+            if getattr(args, "preflight", False):
+                from pipeline import layout_preflight as LP
+
+                meas = ({"dark": "nothing detected (no remote, no box, no table): check the room lights and that "
+                                 "the camera sees the desk"} if ini.get("nothing_seen")
+                        else {"table_ok": False, "table_reason": ini.get("reason")})
+                caps = [ROOT / "outputs" / "grasp_runs" / c for c in (ini.get("captures") or [])]
+                if caps and not meas.get("dark"):
+                    m2 = LP.measure(caps, {"ok": False, "reason": ini.get("reason")}, None)
+                    if m2.get("dark"):                      # darkness first: it also breaks the table fit
+                        meas = m2
+                v = LP.verdict(meas, None, {})
+                v["measure"] = meas
+                (out / "preflight.json").write_text(json.dumps(v, indent=1, default=str))
+                log(LP.summary_line(v))
             return 1
         api = SessionPerception(live_ps.init_runs)
         session_init.update(init_captures=api.init_dirs, harness_table_init_ms=api.init_ms)
-        if getattr(args, "build_drop_map", False) and api.box:
+        if (getattr(args, "build_drop_map", False) or getattr(args, "preflight", False)) and api.box:
             session_init["drop_map"] = ensure_drop_map(api, args, log)
     else:
         api = load_api(args.perception_api, args.box_spec)
         if args.captures:
             runs = [Path(c) if Path(c).is_absolute() else gr / c for c in args.captures.split(",")]
-    n = len(runs) if runs else int(args.fresh or args.live_session)
+    n = len(runs) if runs else int(args.fresh or args.live_session or 0)
     if args.repeat > 1 and runs:
         runs = [r for r in runs for _ in range(args.repeat)]
         n = len(runs)
@@ -931,6 +990,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         session = WarmSession(log=log, seeds=args.seeds)
         session_init["planner_cold_start_ms"] = round((time.perf_counter() - t) * 1e3, 1)
         session_init["planner_cold_start_detail_ms"] = session.timing_ms
+    if getattr(args, "preflight", False):
+        pf = run_preflight(api, args, out, log, session, live_ps)
+        session_init["preflight"] = {k: pf.get(k) for k in ("verdict", "reasons", "moves", "zone_used")}
+        (out / "session.json").write_text(json.dumps(session_init, indent=1, default=str))
+        if not pf["ok"] or getattr(args, "preflight_only", False):
+            return 0 if pf["ok"] else 3
     zp, zl = zones(args)
     log(f"=== pick/place trials {batch}: {n} trial(s), DRY RUN, api {getattr(api, 'name', args.perception_api)}, "
         f"{'warm' if session else 'cold'} planner, zones pick={getattr(zp, 'name', 'approved')} "

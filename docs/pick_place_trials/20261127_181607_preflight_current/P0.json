@@ -1,0 +1,1578 @@
+{
+ "trial": "P0",
+ "capture": "20261127_180350_2",
+ "dry_run": true,
+ "ok": true,
+ "stage": "done",
+ "reason": "",
+ "phases": {
+  "verify_hold": {
+   "held": true,
+   "empty_certain": false,
+   "width_m": 0.0336,
+   "jaw_gap_m": 0.0336,
+   "source": "simulated (dry run): predicted finger stop at the object's width",
+   "samples": 15,
+   "gap_cmd_m": 0.0276,
+   "plateau_mm": 0.0,
+   "reason": "jaws stopped at 33.6 mm against 33.6 mm (command 27.6 mm)",
+   "close_command": {
+    "q_cmd": 0.0158,
+    "gap_cmd_m": 0.0276,
+    "object_width_m": 0.0336,
+    "width_source": "measured",
+    "predicted_torque_nm": 2.14
+   }
+  },
+  "verify_placed": {
+   "inside": true,
+   "kind": "drop",
+   "settled_margin_mm": 29.4,
+   "planned_margin_mm": 29.4,
+   "fall": {
+    "ok": true,
+    "margin_mm": 29.4,
+    "release_margin_mm": 29.8,
+    "settled_margin_mm": 29.4,
+    "lowest_above_rim_mm": 8.3,
+    "settled_centre_xy": [
+     0.3358,
+     -0.0067
+    ],
+    "settled_yaw_deg": 7.3,
+    "drop_mm": 121.0,
+    "reason": ""
+   },
+   "release_object_centre": [
+    0.3321,
+    -0.0208,
+    0.3921
+   ],
+   "landing_centre_xy": [
+    0.3358,
+    -0.0067
+   ],
+   "landing_yaw_deg": 7.3,
+   "box_centre_xy": [
+    0.3486,
+    -0.0174
+   ],
+   "place_error_xy_mm": [
+    -12.8,
+    10.7
+   ],
+   "drop_mm": 121.0,
+   "object_bottom_above_rim_mm": 8.3,
+   "held_offset_mm": -4.1,
+   "source": "simulated (dry run): settled release pose + fall model vs box opening"
+  }
+ },
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2367 m (config 0.2385, -1.8 mm), spread 2.4 mm over 5 captures, tilt 1.00 deg",
+   "top_z": 0.23674776301128447,
+   "tilt_deg": 0.9995496847657085,
+   "spread_mm": 2.424721124988871,
+   "config_top_z": 0.2385,
+   "delta_mm": -1.7522369887155165,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795783568.2878733,
+   "plane": [
+    0.00825323808858988,
+    0.013897053307973695,
+    0.23389482426388375
+   ],
+   "n_points": 8573,
+   "captures": [
+    "20261127_180348",
+    "20261127_180349",
+    "20261127_180349_2",
+    "20261127_180350",
+    "20261127_180350_2"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 326.0
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (-1.2 mm, 0.21 deg)",
+   "top_z": 0.23551735453950295,
+   "dz_mm": -1.230408471781519,
+   "dtilt_deg": 0.2148210606997072,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": -1.23
+  },
+  "watch_before_place_descend": {
+   "ok": true,
+   "stage": "place_descend",
+   "reason": "table unchanged (-1.2 mm, 0.21 deg)",
+   "top_z": 0.23551735453950295,
+   "dz_mm": -1.230408471781519,
+   "dtilt_deg": 0.2148210606997072,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": -1.23
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 4650.5,
+  "trial": 5184.7
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 0.0,
+ "report": {
+  "status": "succeeded",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "8 step(s) completed",
+  "replans": 0,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0813,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.288532016688065,
+         0.14507174918674148,
+         0.2511846235006562
+        ],
+        "yaw_rad": 0.0612,
+        "width_m": 0.0336,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2534,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.34857418848358246,
+         -0.017388796472722,
+         0.35388343421033785
+        ],
+        "yaw_rad": 0.048,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.35388343421033785,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "not_needed",
+     "detail": "remote_control_1: 87 mm to the obstacle (>= 60 mm); no push needed",
+     "duration_s": 0.0626,
+     "evidence": {
+      "nudge_plan": {
+       "ok": false,
+       "code": "not_needed",
+       "reason": "87 mm to the obstacle (>= 60 mm)",
+       "push": null,
+       "legs": {},
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.2945,
+          0.1459
+         ],
+         "length_m": 0.1236,
+         "width_m": 0.0366,
+         "height_m": 0.0146,
+         "yaw_deg": -175.8
+        },
+        "obstacle_gap_m": 0.0869
+       },
+       "tried": [],
+       "n_tried": 0,
+       "plan_ms": 17.4
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0563,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_180350_2"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.288532016688065,
+         0.14507174918674148,
+         0.2511846235006562
+        ],
+        "yaw_rad": 0.0612,
+        "width_m": 0.0336,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2534,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.34857418848358246,
+         -0.017388796472722,
+         0.35388343421033785
+        ],
+        "yaw_rad": 0.048,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.35388343421033785,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "grasp",
+     "code": "ok",
+     "detail": "dry run: grasp of remote_control_1 planned, not executed",
+     "duration_s": 1.8043,
+     "evidence": {
+      "object": "remote_control_1",
+      "planner": "curobo",
+      "selection": {
+       "planner": "curobo",
+       "tried": [
+        {
+         "key": "seg1#0",
+         "source": "perception",
+         "tcp_xyz": [
+          0.2973,
+          0.1642,
+          0.2497
+         ],
+         "width_mm": 33.6,
+         "branch": "normal",
+         "plan_ms": 206.4,
+         "plan_status": "Planning to lift pose succeeded.",
+         "guard": {
+          "approach": {
+           "ok": true,
+           "min_clearance_mm": 62.4
+          },
+          "grasp": {
+           "ok": true,
+           "min_clearance_mm": 5.7
+          },
+          "lift": {
+           "ok": true,
+           "min_clearance_mm": 5.7
+          }
+         }
+        }
+       ],
+       "chosen": {
+        "key": "seg1#0",
+        "source": "perception",
+        "tcp_xyz": [
+         0.2973,
+         0.1642,
+         0.2497
+        ],
+        "width_mm": 33.6,
+        "branch": "normal",
+        "plan_ms": 206.4,
+        "plan_status": "Planning to lift pose succeeded.",
+        "guard": {
+         "approach": {
+          "ok": true,
+          "min_clearance_mm": 62.4
+         },
+         "grasp": {
+          "ok": true,
+          "min_clearance_mm": 5.7
+         },
+         "lift": {
+          "ok": true,
+          "min_clearance_mm": 5.7
+         }
+        }
+       },
+       "q_cmd": [
+        0.3461,
+        -0.1398,
+        0.2021,
+        0.9503,
+        -0.2483,
+        0.1169,
+        1.2825
+       ],
+       "q_start": [
+        0.0378,
+        -0.8342,
+        1.0169,
+        0.9141,
+        -1.2116,
+        0.0369,
+        1.1234
+       ],
+       "select_ms": 1757.7
+      },
+      "grasp_tcp_xyz": [
+       0.2973,
+       0.1642,
+       0.2497
+      ],
+      "width_mm": 33.6
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "verify_hold",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "verify_hold",
+     "code": "ok",
+     "detail": "holding remote_control_1",
+     "duration_s": 0.0001,
+     "evidence": {
+      "held": true,
+      "empty_certain": false,
+      "width_m": 0.0336,
+      "jaw_gap_m": 0.0336,
+      "source": "simulated (dry run): predicted finger stop at the object's width",
+      "samples": 15,
+      "gap_cmd_m": 0.0276,
+      "plateau_mm": 0.0,
+      "reason": "jaws stopped at 33.6 mm against 33.6 mm (command 27.6 mm)",
+      "close_command": {
+       "q_cmd": 0.0158,
+       "gap_cmd_m": 0.0276,
+       "object_width_m": 0.0336,
+       "width_source": "measured",
+       "predicted_torque_nm": 2.14
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "place_in",
+     "args": {
+      "container": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "place_in",
+     "code": "ok",
+     "detail": "released in box_2",
+     "duration_s": 2.6442,
+     "evidence": {
+      "box": {
+       "box_id": "box_2",
+       "centre_xyz": [
+        0.3486,
+        -0.0174,
+        0.3539
+       ],
+       "yaw_rad": 0.0929,
+       "inner_l_m": 0.3452024692283796,
+       "inner_w_m": 0.1010712364029524,
+       "wall_m": 0.005,
+       "floor_z": 0.2412,
+       "rim_z": 0.3539,
+       "release_z": 0.35988343421033786,
+       "release_mode": "above_rim",
+       "source": "pickplace_perception session box (cached)",
+       "perception_cuboids": 111
+      },
+      "held": {
+       "label": "remote_control_1",
+       "dims_m": [
+        0.114,
+        0.034,
+        0.0146
+       ],
+       "dims_source": "known; middle -4 mm from the grasp, length axis 1 deg from tool X (segment)",
+       "centre_in_tcp_m": [
+        -0.0041,
+        0.0186,
+        0.0057
+       ],
+       "bottom_below_tcp_m": 0.013,
+       "offset": {
+        "applied": true,
+        "offset_m": -0.0041,
+        "raw_offset_m": -0.0041,
+        "middle_xy": [
+         0.29391534102801176,
+         0.1454018184832415
+        ],
+        "major_xy": [
+         0.9981256237065557,
+         0.06119836027541398
+        ],
+        "major_vs_tool_x_deg": 1.1839,
+        "extent_m": 0.1154,
+        "grasp_inside_end_m": 0.0532
+       }
+      },
+      "place_plan": {
+       "ok": true,
+       "code": "unreachable",
+       "reason": "placed at yaw -8 deg, all phases guarded",
+       "target": {
+        "kind": "drop",
+        "yaw_deg": -8.0,
+        "pre_tcp": [
+         0.3365,
+         -0.0033,
+         0.4636
+        ],
+        "release_tcp": [
+         0.3365,
+         -0.0033,
+         0.3836
+        ],
+        "release_object_bottom_z": 0.3621,
+        "release_source": "drop (reach_map): roll -45, pitch 20 deg, 121 mm fall",
+        "opening_margin_mm": 29.4,
+        "drop": {
+         "ok": true,
+         "margin_mm": 29.4,
+         "release_margin_mm": 29.8,
+         "settled_margin_mm": 29.4,
+         "lowest_above_rim_mm": 8.2,
+         "settled_centre_xy": [
+          0.3358,
+          -0.0067
+         ],
+         "settled_yaw_deg": 7.3,
+         "drop_mm": 120.9,
+         "reason": "",
+         "roll_deg": -45.0,
+         "pitch_deg": 20.0,
+         "source": "reach_map"
+        },
+        "via_tcp": [
+         0.3088,
+         0.1637,
+         0.4636
+        ]
+       },
+       "legs": {
+        "carry_via": {
+         "points": 17,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 64.5,
+          "worst": "hand_tcp(0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 67.3,
+           "required_mm": 22.7,
+           "worst_box": "static_box_2_wall_w+",
+           "worst_index": 8,
+           "reason": ""
+          }
+         }
+        },
+        "carry": {
+         "points": 13,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 74.5,
+          "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 90.7,
+           "required_mm": 34.6,
+           "worst_box": "static_box_2_wall_w+",
+           "worst_index": 6,
+           "reason": ""
+          }
+         }
+        },
+        "descend": {
+         "points": 10,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 9.8,
+          "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 41.4,
+           "required_mm": 4.0,
+           "worst_box": "static_box_2_wall_w+",
+           "worst_index": 9,
+           "reason": ""
+          }
+         }
+        },
+        "retreat": {
+         "points": 10,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 9.7,
+          "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+          "reused_descend": true
+         }
+        },
+        "exit": {
+         "points": 11,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 79.1,
+          "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+"
+         }
+        },
+        "home_back": {
+         "points": 16,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 72.8,
+          "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_table",
+          "sent": true
+         }
+        }
+       },
+       "tried": [
+        {
+         "refused": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)"
+        },
+        {
+         "target": {
+          "kind": "drop",
+          "yaw_deg": 12.0,
+          "pre_tcp": [
+           0.3373,
+           -0.0032,
+           0.4571
+          ],
+          "release_tcp": [
+           0.3373,
+           -0.0032,
+           0.3771
+          ],
+          "release_object_bottom_z": 0.3619,
+          "release_source": "drop (reach_map): roll -45, pitch -10 deg, 121 mm fall",
+          "opening_margin_mm": 30.7,
+          "drop": {
+           "ok": true,
+           "margin_mm": 30.7,
+           "release_margin_mm": 31.1,
+           "settled_margin_mm": 30.7,
+           "lowest_above_rim_mm": 8.0,
+           "settled_centre_xy": [
+            0.3315,
+            -0.0068
+           ],
+           "settled_yaw_deg": -174.3,
+           "drop_mm": 120.7,
+           "reason": "",
+           "roll_deg": -45.0,
+           "pitch_deg": -10.0,
+           "source": "reach_map"
+          }
+         },
+         "phases": {
+          "descend": {
+           "plan_ms": 132.2,
+           "success": true,
+           "guard": {
+            "ok": false,
+            "reason": "place_descend: hand_tcp(0.012, -0.04, 0.005) comes +8.6 mm from static_box_2_wall_w+ near waypoint 6 (need >= 9 mm, droop included)"
+           },
+           "duration_s": 3.0,
+           "refused": "guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +8.6 mm from static_box_2_wall_w+ near waypoint 6 (need >= 9 mm, droop included)"
+          }
+         },
+         "compensation": {
+          "pre": {
+           "residual_mm": 0.13,
+           "margin_rad": 0.116,
+           "sag_at_solution_mm": 68.7
+          },
+          "release": {
+           "residual_mm": 0.13,
+           "margin_rad": 0.133,
+           "sag_at_solution_mm": 79.6
+          }
+         },
+         "q_pre": [
+          -0.0179,
+          -0.2958,
+          0.5437,
+          1.2559,
+          -1.4544,
+          0.5635,
+          1.4317
+         ],
+         "q_release": [
+          0.0614,
+          -0.2115,
+          0.5621,
+          0.9785,
+          -1.4377,
+          0.2685,
+          1.287
+         ]
+        },
+        {
+         "target": {
+          "kind": "drop",
+          "yaw_deg": 12.0,
+          "pre_tcp": [
+           0.3573,
+           -0.0025,
+           0.4571
+          ],
+          "release_tcp": [
+           0.3573,
+           -0.0025,
+           0.3771
+          ],
+          "release_object_bottom_z": 0.3619,
+          "release_source": "drop (reach_map): roll -45, pitch -10 deg, 121 mm fall",
+          "opening_margin_mm": 29.9,
+          "drop": {
+           "ok": true,
+           "margin_mm": 29.9,
+           "release_margin_mm": 29.9,
+           "settled_margin_mm": 31.9,
+           "lowest_above_rim_mm": 8.0,
+           "settled_centre_xy": [
+            0.3515,
+            -0.0061
+           ],
+           "settled_yaw_deg": -174.3,
+           "drop_mm": 120.7,
+           "reason": "",
+           "roll_deg": -45.0,
+           "pitch_deg": -10.0,
+           "source": "reach_map"
+          }
+         },
+         "phases": {
+          "descend": {
+           "plan_ms": 132.9,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 10.2,
+            "worst": "hand_tcp(0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 40.5,
+             "required_mm": 4.0,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 10,
+             "reason": ""
+            }
+           },
+           "duration_s": 3.03
+          },
+          "carry": {
+           "plan_ms": 132.1,
+           "success": true,
+           "guard": {
+            "ok": false,
+            "reason": "place_carry: hand_tcp(0.012, 0.04, 0.005) comes +22.8 mm from static_box_2_wall_w+ near waypoint 5 (need >= 36 mm, droop included)"
+           },
+           "duration_s": 3.79,
+           "refused": "guard: place_carry: hand_tcp(0.012, 0.04, 0.005) comes +22.8 mm from static_box_2_wall_w+ near waypoint 5 (need >= 36 mm, droop included)"
+          }
+         },
+         "compensation": {
+          "pre": {
+           "residual_mm": 0.17,
+           "margin_rad": 0.123,
+           "sag_at_solution_mm": 75.0
+          },
+          "release": {
+           "residual_mm": 0.14,
+           "margin_rad": 0.137,
+           "sag_at_solution_mm": 86.1
+          }
+         },
+         "q_pre": [
+          -0.107,
+          -0.2477,
+          0.5487,
+          1.0936,
+          -1.4476,
+          0.489,
+          1.4389
+         ],
+         "q_release": [
+          -0.0531,
+          -0.1535,
+          0.5673,
+          0.7758,
+          -1.4337,
+          0.1809,
+          1.291
+         ]
+        },
+        {
+         "target": {
+          "kind": "drop",
+          "yaw_deg": -8.0,
+          "pre_tcp": [
+           0.3365,
+           -0.0033,
+           0.4636
+          ],
+          "release_tcp": [
+           0.3365,
+           -0.0033,
+           0.3836
+          ],
+          "release_object_bottom_z": 0.3621,
+          "release_source": "drop (reach_map): roll -45, pitch 20 deg, 121 mm fall",
+          "opening_margin_mm": 29.4,
+          "drop": {
+           "ok": true,
+           "margin_mm": 29.4,
+           "release_margin_mm": 29.8,
+           "settled_margin_mm": 29.4,
+           "lowest_above_rim_mm": 8.2,
+           "settled_centre_xy": [
+            0.3358,
+            -0.0067
+           ],
+           "settled_yaw_deg": 7.3,
+           "drop_mm": 120.9,
+           "reason": "",
+           "roll_deg": -45.0,
+           "pitch_deg": 20.0,
+           "source": "reach_map"
+          }
+         },
+         "phases": {
+          "descend": {
+           "plan_ms": 131.6,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 9.8,
+            "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 41.4,
+             "required_mm": 4.0,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 9,
+             "reason": ""
+            }
+           },
+           "duration_s": 2.94
+          },
+          "carry_via": {
+           "plan_ms": 133.3,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 64.5,
+            "worst": "hand_tcp(0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 67.3,
+             "required_mm": 22.7,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 8,
+             "reason": ""
+            }
+           },
+           "duration_s": 8.46
+          },
+          "carry": {
+           "plan_ms": 131.8,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 74.5,
+            "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 90.7,
+             "required_mm": 34.6,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 6,
+             "reason": ""
+            }
+           },
+           "duration_s": 4.76
+          },
+          "exit": {
+           "plan_ms": 128.2,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 79.1,
+            "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+"
+           },
+           "duration_s": 3.38
+          },
+          "home_back": {
+           "plan_ms": 127.4,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 72.8,
+            "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_table",
+            "sent": true
+           },
+           "duration_s": 7.39
+          }
+         },
+         "compensation": {
+          "pre": {
+           "residual_mm": 0.45,
+           "margin_rad": 0.18,
+           "sag_at_solution_mm": 64.0
+          },
+          "release": {
+           "residual_mm": 0.09,
+           "margin_rad": 0.215,
+           "sag_at_solution_mm": 74.2
+          }
+         },
+         "q_pre": [
+          0.1931,
+          -0.3945,
+          0.5223,
+          1.6116,
+          -1.3909,
+          0.4669,
+          1.1372
+         ],
+         "q_release": [
+          0.3046,
+          -0.3314,
+          0.5617,
+          1.3705,
+          -1.3563,
+          0.1832,
+          0.9741
+         ],
+         "via_tcp": [
+          0.3088,
+          0.1637,
+          0.4636
+         ],
+         "exit_tcp": [
+          0.347,
+          0.0983,
+          0.4636
+         ],
+         "detached": true
+        }
+       ],
+       "plan_ms": 2641.2,
+       "attach": {
+        "place_zone": {
+         "name": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)",
+         "dry_run_only": false,
+         "frame": "openarm_body_link0",
+         "x": [
+          0.16,
+          0.39
+         ],
+         "y": [
+          -0.08,
+          0.36
+         ],
+         "z": [
+          0.15,
+          0.475
+         ]
+        },
+        "drop_candidates": {
+         "n": 12,
+         "ms": 423.8,
+         "keyed_map": "left_reach_map_auto_20261127_180351.json",
+         "source": "reach_map"
+        },
+        "world": {
+         "table": 1,
+         "head_boxes": 2,
+         "scene_voxels": 119,
+         "voxel_m": 0.02,
+         "table_top_z": 0.23674776301128447,
+         "extra_cuboids": 112
+        },
+        "spheres": 48,
+        "sphere_bbox_tcp": [
+         [
+          -0.0612,
+          0.0008,
+          -0.0016
+         ],
+         [
+          0.053,
+          0.0365,
+          0.013
+         ]
+        ],
+        "finger_q": 0.018799999999999997
+       },
+       "merged_hold": false,
+       "merged_return": false
+      },
+      "release_z": 0.3836,
+      "release_object_bottom_z": 0.3621,
+      "clearance_m": 0.0294,
+      "box_id": "box_2",
+      "yaw_deg": -8.0,
+      "plan_ms": 2641.2
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "verify_placed",
+     "args": {
+      "object": "remote_control_1",
+      "container": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "verify_placed",
+     "code": "ok",
+     "detail": "remote_control_1 inside box_2",
+     "duration_s": 0.0005,
+     "evidence": {
+      "inside": true,
+      "kind": "drop",
+      "settled_margin_mm": 29.4,
+      "planned_margin_mm": 29.4,
+      "fall": {
+       "ok": true,
+       "margin_mm": 29.4,
+       "release_margin_mm": 29.8,
+       "settled_margin_mm": 29.4,
+       "lowest_above_rim_mm": 8.3,
+       "settled_centre_xy": [
+        0.3358,
+        -0.0067
+       ],
+       "settled_yaw_deg": 7.3,
+       "drop_mm": 121.0,
+       "reason": ""
+      },
+      "release_object_centre": [
+       0.3321,
+       -0.0208,
+       0.3921
+      ],
+      "landing_centre_xy": [
+       0.3358,
+       -0.0067
+      ],
+      "landing_yaw_deg": 7.3,
+      "box_centre_xy": [
+       0.3486,
+       -0.0174
+      ],
+      "place_error_xy_mm": [
+       -12.8,
+       10.7
+      ],
+      "drop_mm": 121.0,
+      "object_bottom_above_rim_mm": 8.3,
+      "held_offset_mm": -4.1,
+      "source": "simulated (dry run): settled release pose + fall model vs box opening"
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0002,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 81.3
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "not_needed",
+   "detail": "remote_control_1: 87 mm to the obstacle (>= 60 mm); no push needed",
+   "ms": 62.6
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 56.3
+  },
+  {
+   "skill": "grasp",
+   "ok": true,
+   "code": "ok",
+   "detail": "dry run: grasp of remote_control_1 planned, not executed",
+   "ms": 1804.3
+  },
+  {
+   "skill": "verify_hold",
+   "ok": true,
+   "code": "ok",
+   "detail": "holding remote_control_1",
+   "ms": 0.1
+  },
+  {
+   "skill": "place_in",
+   "ok": true,
+   "code": "ok",
+   "detail": "released in box_2",
+   "ms": 2644.2
+  },
+  {
+   "skill": "verify_placed",
+   "ok": true,
+   "code": "ok",
+   "detail": "remote_control_1 inside box_2",
+   "ms": 0.5
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.2
+  }
+ ],
+ "grasp": {
+  "tcp_xyz": [
+   0.2973,
+   0.1642,
+   0.2497
+  ],
+  "width_mm": 33.6,
+  "source": "perception",
+  "branch": "normal",
+  "plan_ms": 206.4,
+  "select_ms": 1757.7,
+  "candidates_tried": 1,
+  "settled_error_mm": [
+   -0.4,
+   -0.7,
+   -0.6
+  ]
+ },
+ "branches": [
+  "normal"
+ ],
+ "place": {
+  "ok": true,
+  "reason": "placed at yaw -8 deg, all phases guarded",
+  "plan_ms": 2641.2,
+  "target": {
+   "kind": "drop",
+   "yaw_deg": -8.0,
+   "pre_tcp": [
+    0.3365,
+    -0.0033,
+    0.4636
+   ],
+   "release_tcp": [
+    0.3365,
+    -0.0033,
+    0.3836
+   ],
+   "release_object_bottom_z": 0.3621,
+   "release_source": "drop (reach_map): roll -45, pitch 20 deg, 121 mm fall",
+   "opening_margin_mm": 29.4,
+   "drop": {
+    "ok": true,
+    "margin_mm": 29.4,
+    "release_margin_mm": 29.8,
+    "settled_margin_mm": 29.4,
+    "lowest_above_rim_mm": 8.2,
+    "settled_centre_xy": [
+     0.3358,
+     -0.0067
+    ],
+    "settled_yaw_deg": 7.3,
+    "drop_mm": 120.9,
+    "reason": "",
+    "roll_deg": -45.0,
+    "pitch_deg": 20.0,
+    "source": "reach_map"
+   },
+   "via_tcp": [
+    0.3088,
+    0.1637,
+    0.4636
+   ]
+  },
+  "phase_plan_ms": {
+   "descend": 131.6,
+   "carry_via": 133.3,
+   "carry": 131.8,
+   "exit": 128.2,
+   "home_back": 127.4
+  },
+  "orientations_tried": 4,
+  "attach": {
+   "place_zone": {
+    "name": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)",
+    "dry_run_only": false,
+    "frame": "openarm_body_link0",
+    "x": [
+     0.16,
+     0.39
+    ],
+    "y": [
+     -0.08,
+     0.36
+    ],
+    "z": [
+     0.15,
+     0.475
+    ]
+   },
+   "drop_candidates": {
+    "n": 12,
+    "ms": 423.8,
+    "keyed_map": "left_reach_map_auto_20261127_180351.json",
+    "source": "reach_map"
+   },
+   "world": {
+    "table": 1,
+    "head_boxes": 2,
+    "scene_voxels": 119,
+    "voxel_m": 0.02,
+    "table_top_z": 0.23674776301128447,
+    "extra_cuboids": 112
+   },
+   "spheres": 48,
+   "sphere_bbox_tcp": [
+    [
+     -0.0612,
+     0.0008,
+     -0.0016
+    ],
+    [
+     0.053,
+     0.0365,
+     0.013
+    ]
+   ],
+   "finger_q": 0.018799999999999997
+  },
+  "tried": [
+   {
+    "refused_at": "targets",
+    "reason": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)"
+   },
+   {
+    "release_tcp": [
+     0.3373,
+     -0.0032,
+     0.3771
+    ],
+    "pre_tcp": [
+     0.3373,
+     -0.0032,
+     0.4571
+    ],
+    "margin_mm": 30.7,
+    "refused_at": "descend",
+    "reason": "guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +8.6 mm from static_box_2_wall_w+ near waypoint 6 (need >= 9 mm, droop included)",
+    "compensation": {
+     "pre": {
+      "residual_mm": 0.13,
+      "margin_rad": 0.116,
+      "sag_at_solution_mm": 68.7
+     },
+     "release": {
+      "residual_mm": 0.13,
+      "margin_rad": 0.133,
+      "sag_at_solution_mm": 79.6
+     }
+    },
+    "via_tcp": null
+   },
+   {
+    "release_tcp": [
+     0.3573,
+     -0.0025,
+     0.3771
+    ],
+    "pre_tcp": [
+     0.3573,
+     -0.0025,
+     0.4571
+    ],
+    "margin_mm": 29.9,
+    "refused_at": "carry",
+    "reason": "guard: place_carry: hand_tcp(0.012, 0.04, 0.005) comes +22.8 mm from static_box_2_wall_w+ near waypoint 5 (need >= 36 mm, droop included)",
+    "compensation": {
+     "pre": {
+      "residual_mm": 0.17,
+      "margin_rad": 0.123,
+      "sag_at_solution_mm": 75.0
+     },
+     "release": {
+      "residual_mm": 0.14,
+      "margin_rad": 0.137,
+      "sag_at_solution_mm": 86.1
+     }
+    },
+    "via_tcp": null
+   },
+   {
+    "release_tcp": [
+     0.3365,
+     -0.0033,
+     0.3836
+    ],
+    "pre_tcp": [
+     0.3365,
+     -0.0033,
+     0.4636
+    ],
+    "margin_mm": 29.4,
+    "refused_at": null,
+    "reason": null,
+    "compensation": {
+     "pre": {
+      "residual_mm": 0.45,
+      "margin_rad": 0.18,
+      "sag_at_solution_mm": 64.0
+     },
+     "release": {
+      "residual_mm": 0.09,
+      "margin_rad": 0.215,
+      "sag_at_solution_mm": 74.2
+     }
+    },
+    "via_tcp": [
+     0.3088,
+     0.1637,
+     0.4636
+    ]
+   }
+  ],
+  "kind": "drop",
+  "settled_margin_mm": 29.4,
+  "planned_margin_mm": 29.4,
+  "fall": {
+   "ok": true,
+   "margin_mm": 29.4,
+   "release_margin_mm": 29.8,
+   "settled_margin_mm": 29.4,
+   "lowest_above_rim_mm": 8.3,
+   "settled_centre_xy": [
+    0.3358,
+    -0.0067
+   ],
+   "settled_yaw_deg": 7.3,
+   "drop_mm": 121.0,
+   "reason": ""
+  },
+  "release_object_centre": [
+   0.3321,
+   -0.0208,
+   0.3921
+  ],
+  "landing_centre_xy": [
+   0.3358,
+   -0.0067
+  ],
+  "landing_yaw_deg": 7.3,
+  "box_centre_xy": [
+   0.3486,
+   -0.0174
+  ],
+  "place_error_xy_mm": [
+   -12.8,
+   10.7
+  ],
+  "drop_mm": 121.0,
+  "object_bottom_above_rim_mm": 8.3,
+  "held_offset_mm": -4.1
+ },
+ "legs": {
+  "approach": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 62.4
+   },
+   "points": 13,
+   "exec_s": 3.98
+  },
+  "grasp": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 5.7
+   },
+   "points": 12,
+   "exec_s": 3.57
+  },
+  "lift": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 5.7
+   },
+   "points": 12,
+   "exec_s": 3.4
+  },
+  "place_carry_via": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 64.5,
+    "worst": "hand_tcp(0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 67.3,
+    "required_mm": 22.7,
+    "worst_box": "static_box_2_wall_w+",
+    "worst_index": 8,
+    "reason": ""
+   },
+   "points": 17,
+   "exec_s": 8.46
+  },
+  "place_carry": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 74.5,
+    "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 90.7,
+    "required_mm": 34.6,
+    "worst_box": "static_box_2_wall_w+",
+    "worst_index": 6,
+    "reason": ""
+   },
+   "points": 13,
+   "exec_s": 4.76
+  },
+  "place_descend": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 9.8,
+    "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 41.4,
+    "required_mm": 4.0,
+    "worst_box": "static_box_2_wall_w+",
+    "worst_index": 9,
+    "reason": ""
+   },
+   "points": 10,
+   "exec_s": 2.94
+  },
+  "place_retreat": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 9.7,
+    "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+",
+    "reused_descend": true
+   },
+   "held_object": null,
+   "points": 10,
+   "exec_s": 2.94
+  },
+  "place_exit": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 79.1,
+    "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": null,
+   "points": 11,
+   "exec_s": 3.38
+  },
+  "place_home_back": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 72.8,
+    "worst": "hand_tcp(-0.012, -0.04, 0.005) vs static_table",
+    "sent": true
+   },
+   "held_object": null,
+   "points": 16,
+   "exec_s": 7.39
+  }
+ },
+ "exec_s_total_at_speed": 40.8,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "pick": "inside approved workspace",
+  "place": "inside the user-approved live extension 2026-11-27 (rearranged layout)",
+  "any_outside": false,
+  "any_live_ext": true
+ },
+ "zones": {
+  "pick": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)",
+  "place": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)"
+ },
+ "cache": {
+  "grasp": null,
+  "drop": null,
+  "drop_map": "hit"
+ },
+ "stage_timings": {
+  "grasp_world_ms": 387.8,
+  "place_world_ms": 249.8,
+  "place_attach_ms": 7.7,
+  "place_compensate_ms": 661.6,
+  "place_guard_ms": 134.1
+ },
+ "grasp_sampler_cache_hits": 3
+}

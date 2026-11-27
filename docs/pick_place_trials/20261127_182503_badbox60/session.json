@@ -1,0 +1,42 @@
+{
+ "source": "/home/aniket/Projects/Work/robot-integration/docs/pickplace_captures_badbox60.json",
+ "init_captures": [
+  "20261127_180348_badbox60",
+  "20261127_180349_badbox60",
+  "20261127_180349_2_badbox60",
+  "20261127_180350_badbox60",
+  "20261127_180350_2_badbox60"
+ ],
+ "table_init_ms": 267.0,
+ "drop_map": {
+  "status": "hit",
+  "map": "left_reach_map_auto_20261127_181804.json",
+  "box_key": {
+   "x": 0.4072,
+   "y": -0.0173,
+   "yaw_deg": 5.3,
+   "rim_z": 0.3539,
+   "inner_l": 0.3425,
+   "inner_w": 0.1005
+  }
+ },
+ "planner_cold_start_ms": 57327.2,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 33.0,
+  "load": 14506.0,
+  "grasp_planner_build": 25908.1,
+  "place_planner_build": 8204.3,
+  "warm_check_plan_cspace": 88.9,
+  "graspgen_load": 8364.1
+ },
+ "preflight": {
+  "verdict": "NOT OK",
+  "reasons": [
+   "planning trial failed at place_in: guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +4.1 mm from static_box_2_wall_w+ near waypoint 6 (need >= 7 mm, droop included)"
+  ],
+  "moves": [
+   "move the box ~6 cm toward the robot (back to where it passed in session 20261127_181607_preflight_current)"
+  ],
+  "zone_used": null
+ }
+}

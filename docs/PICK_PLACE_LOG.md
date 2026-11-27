@@ -837,3 +837,51 @@ dropped (Bunty 9b12e45a).
 **Before live, unchanged:** the harness has no live path (`--live` refuses). The place must be planned before the
 grasp executes (the cached-grasp re-plan is dry-run only). Table-fit noise of up to 4 mm matters against the
 4 mm fingertip–table clearance.
+
+## 2026-11-27 (18:35) — layout preflight at every session start
+
+Dry run only; nothing moved; no limit added or changed.
+
+**What it does** (`pipeline/layout_preflight.py`; harness `--preflight`, `--preflight-only`): at the start of
+every session, on the session's own fresh init captures, before any trial:
+1. **Seen?** Image brightness (≥ 60 of 255) and the remote and box segmented. Nothing detected at all gives
+   "switch the room lights on".
+2. **Table?** The session table init, 3 mm unchanged. If it refuses, darkness is checked first.
+3. **Where?** Remote footprint, session box, remote → box gap (60 mm, the nudge threshold), desk edge, and false
+   depth points next to the remote.
+4. **Fits?** **One planning-only trial (P0)** through the existing planners and guards. Every planned pose (grasp
+   TCP, carry via, pre-release, release) must be inside the stock zone or the approved extension, **≥ 5 mm from
+   every limit**.
+
+Verdict: `OK`, or `NOT OK` + reasons + the smallest move in user terms. Moves come from the measured geometry
+and are marked **(estimate)** unless re-run on a rendered scene:
+- remote beyond reach → "move the remote ~N cm toward the robot";
+- too close to the box → "~N cm further from the box";
+- box outside the zone → x/y move of the box;
+- rim too high → "use a lower box";
+- reachable box whose drop still fails → back to the **nearest layout that passed** (`docs/layout_ok.json`;
+  real layouts only);
+- noisy depth next to the remote (> 500 false points; good frames 0–282) → "fix the lighting", not a move;
+- a box measured > 20 mm off the last passing box → "box misread".
+
+**Automatic rebuilds:**
+- The drop map is checked against the session box at every session (`ensure_drop_map`) and rebuilt on a miss.
+- The scene cache keys on the reported poses, so a moved box or remote misses on its own.
+- Shown below: built for the bad pose (300 s), reused when the box came back (hit).
+
+**Runs:**
+
+| run | scene | verdict | smallest margin to the extension limits x / y / z |
+|---|---|---|---|
+| `181607_preflight_current` | 18:03 captures (last lit before the dark; recorded) | **OK** (extension) | 53.5 / 76.7 / 11.4 mm (stock: x −6.5, z −13.6) |
+| `181804/182503_badbox60` | same, box rendered 6 cm away from the robot (0.409, −0.017) | **NOT OK**: drop descent 4.1 mm from the near wall (7 needed) → "move the box ~6 cm toward the robot" (estimate) | — |
+| `182617_badbox60_fixcheck` | box rendered at the suggested pose | **OK**, same margins: the suggestion is **checked** on a rendered scene | 53.5 / 76.7 / 11.4 mm |
+| `preflight_fresh_dark` (18:17) | fresh, after the lights came back with a lamp from the left | **NOT OK**: table check refused at 5.7 mm | — |
+| `183026_closer10_pf` (18:30) | fresh, same layout | **NOT OK**: no plannable grasp. **1 608** false depth points next to the remote (18:03: 7); box read as 295 × 53 mm (true about 345 × 101); table 2–3 mm lower | — |
+
+The 18:30 session printed the earlier wording ("move the remote ~2 cm"). Re-evaluated with the final code on
+the same captures and P0 (`preflight_reeval.json`), it says to **fix the lighting**. The layout did not change:
+the remote is at (0.296, 0.146) in both.
+
+**Not done:** the 10-trial run on the closer layout. The preflight stops it under the current light. Tests:
+`tests/test_layout_preflight.py` (10); suite 499 passed, 4 skipped.

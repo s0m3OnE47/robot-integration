@@ -1,0 +1,29 @@
+drop map: miss -> built auto_20261127_183029 in 20.2 s (rc 0); now matches
+warm session: {'seed_pool': 25.3, 'load': 14468.3, 'grasp_planner_build': 27531.3, 'place_planner_build': 8375.2, 'warm_check_plan_cspace': 88.9, 'graspgen_load': 8373.8}
+  table init: top 0.2353 m (spread 1.5303628262746394 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1718 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_183028
+  ok   scan()
+  vram: perception models closed, before cuRobo: 7972 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7972 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1718 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_183028
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1718 px -> 29 candidates
+    14 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_183028
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 174 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.42)
+  cuRobo reach seg 1: 0/14 feasible on the normal branch (170 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+Layout preflight: NOT OK — planning trial failed at grasp: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards → the remote has no reachable grasp where it lies: turn it to lie along the desk edge, or move it ~2 cm toward the robot (estimate)

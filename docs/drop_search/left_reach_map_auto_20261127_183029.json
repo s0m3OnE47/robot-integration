@@ -1,0 +1,32 @@
+{
+ "what": "reachable-drop map for one box pose (left arm); a prior only, every leg is re-planned online",
+ "arm": "left",
+ "box_key": {
+  "x": 0.377,
+  "y": -0.0351,
+  "yaw_deg": 4.47,
+  "rim_z": 0.357,
+  "inner_l": 0.2954,
+  "inner_w": 0.0528
+ },
+ "zone": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)",
+ "table_top_z": 0.2353,
+ "built_from": [
+  "20261127_183026",
+  "20261127_183026_2",
+  "20261127_183027",
+  "20261127_183027_2",
+  "20261127_183028"
+ ],
+ "grasp_offsets_m": "0.0204,-0.0204",
+ "held_z_m": 0.0057,
+ "step_m": 0.02,
+ "candidates": 0,
+ "feasible": 0,
+ "refusals": {},
+ "build_s": {
+  "geometry": 19.8,
+  "ik": 0.0
+ },
+ "entries": []
+}

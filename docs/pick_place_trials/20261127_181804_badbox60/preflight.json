@@ -1,0 +1,86 @@
+{
+ "ok": false,
+ "verdict": "NOT OK",
+ "zone_used": null,
+ "reasons": [
+  "planning trial failed at place_in: guard: place_descend: hand_tcp(0.012, -0.04, 0.005) comes +4.1 mm from static_box_2_wall_w+ near waypoint 6 (need >= 7 mm, droop included)"
+ ],
+ "moves": [
+  "the box is inside the zone but the arm cannot reach a drop there: move it ~3 cm toward the robot"
+ ],
+ "estimate": true,
+ "zones": {
+  "stock": {
+   "per_pose": {
+    "grasp": {
+     "x": 0.03270000000000001,
+     "y": 0.19579999999999997,
+     "z": 0.09990000000000002
+    }
+   },
+   "min": {
+    "x": 0.03270000000000001,
+    "y": 0.19579999999999997,
+    "z": 0.09990000000000002
+   },
+   "fits_with_margin": false,
+   "zone": "approved WorkspaceBox"
+  },
+  "extension": {
+   "per_pose": {
+    "grasp": {
+     "x": 0.0927,
+     "y": 0.19579999999999997,
+     "z": 0.09990000000000002
+    }
+   },
+   "min": {
+    "x": 0.0927,
+    "y": 0.19579999999999997,
+    "z": 0.09990000000000002
+   },
+   "fits_with_margin": false,
+   "zone": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)"
+  }
+ },
+ "measure": {
+  "capture": "20261127_180350_2_badbox60",
+  "brightness": 126.3,
+  "table_ok": true,
+  "table_reason": "table 0.2369 m (config 0.2385, -1.6 mm), spread 1.7 mm over 5 captures, tilt 0.93 deg",
+  "remote": {
+   "centre_xy": [
+    0.2945,
+    0.1459
+   ],
+   "yaw_deg": -175.8,
+   "length_width_mm": [
+    123.6,
+    36.6
+   ],
+   "x_extent": [
+    0.2315,
+    0.3575
+   ],
+   "y_extent": [
+    0.1231,
+    0.1686
+   ]
+  },
+  "box": {
+   "centre_xy": [
+    0.4072,
+    -0.0173
+   ],
+   "yaw_deg": 5.3,
+   "inner_lw_mm": [
+    342.5,
+    100.5
+   ],
+   "rim_z": 0.3539
+  },
+  "gap_remote_box_m": 0.0981,
+  "desk_edge_beyond_remote_m": 0.0358
+ },
+ "ms": 8486.1
+}
