@@ -217,18 +217,31 @@ class HeldObject:
     dims_source: str = "known"
 
     @property
+    def level_in_hand(self) -> bool:
+        """The object's axes are the tool's (a straight-down grasp)."""
+        return bool(np.allclose(self.T_obj_tcp[:3, :3], np.eye(3), atol=1e-6))
+
+    @property
     def bottom_below_tcp(self) -> float:
-        """Body-frame distance from the TCP down to the object's bottom face (tool +Z is down)."""
+        """Body-frame distance from the TCP down to the object's bottom face (tool +Z is down).
+
+        Valid for a vertical tool with the object level in the hand (the top-down targets use it)."""
         return float(self.T_obj_tcp[2, 3] + self.height / 2.0)
 
     @classmethod
     def from_grasp(cls, label: str, T_grasp: np.ndarray, table_top_z: float,
                    dims: Optional[Tuple[float, float, float]] = None,
                    width_m: Optional[float] = None) -> "HeldObject":
-        """The object as it was gripped: standing on the table under a top-down grasp."""
+        """The object as it was gripped: lying flat on the table under the grasp.
+
+        The object's frame is level (its length along the tool X axis projected on the table, its
+        height axis vertical), centred under the TCP at half its height above the table; its pose
+        in the TCP frame follows. For a straight-down grasp that is the identity rotation and a
+        pure offset along tool Z (as before); a grasp tilted about the jaw axis (up to 35 deg) holds
+        the object at that tilt relative to the hand."""
         T = np.asarray(T_grasp, dtype=np.float64).reshape(4, 4)
-        if float(T[2, 2]) > -0.97:
-            raise ValueError("place_in handles top-down grasps only (tool +Z within 14 deg of straight down)")
+        if float(T[2, 2]) > -math.cos(math.radians(35.0)):
+            raise ValueError("place_in handles grasps within 35 deg of straight down")
         src = "known"
         if dims is None:
             dims = known_dims(label)
@@ -237,10 +250,29 @@ class HeldObject:
                 raise ValueError(f"{label!r}: no known dimensions and no measured width")
             dims, src = (width_m, width_m, max(0.01, float(T[2, 3]) - table_top_z)), "measured_width_only"
         L, W, H = (float(v) for v in dims)
-        d = float(T[2, 3]) - (float(table_top_z) + H / 2.0)     # TCP above the object's centre
-        T_obj = np.eye(4)
-        T_obj[2, 3] = d                                           # +tool Z is down
+        T_obj_w = level_object_pose(T, float(table_top_z) + H / 2.0)
+        T_obj = np.linalg.inv(T) @ T_obj_w
+        T_obj[np.abs(T_obj) < 1e-12] = 0.0
         return cls(label=label, length=L, width=W, height=H, T_obj_tcp=T_obj, dims_source=src)
+
+    def reanchor(self, T_grasp: np.ndarray, middle_xy: Sequence[float], length_dir_xy: Sequence[float]) -> None:
+        """Put the object's middle at ``middle_xy`` with its length along ``length_dir_xy`` (both from its
+        segment at the grasp), level, at the height it had; its pose in the TCP frame follows."""
+        T = np.asarray(T_grasp, dtype=np.float64).reshape(4, 4)
+        z = float((T @ self.T_obj_tcp)[2, 3])
+        yaw = math.atan2(float(length_dir_xy[1]), float(length_dir_xy[0]))
+        Tw = np.eye(4)
+        Tw[:3, :3] = _Rz(yaw) @ np.diag([1.0, -1.0, -1.0])
+        Tw[:3, 3] = [float(middle_xy[0]), float(middle_xy[1]), z]
+        T_obj = np.linalg.inv(T) @ Tw
+        T_obj[np.abs(T_obj) < 1e-12] = 0.0
+        self.T_obj_tcp = T_obj
+
+    def shift_along_length(self, offset_m: float) -> None:
+        """Move the object's middle ``offset_m`` along its own length axis (from where the grasp was)."""
+        S = np.eye(4)
+        S[0, 3] = float(offset_m)
+        self.T_obj_tcp = self.T_obj_tcp @ S
 
     def corners_tcp(self) -> np.ndarray:
         L, W, H = self.length, self.width, self.height
@@ -262,14 +294,55 @@ class PlaceTarget:
     opening_margin_m: float
     release_bottom_z: float
     release_source: str
+    kind: str = "top_down"                  # "top_down" over the centre, or "drop" (pipeline.drop_place)
+    drop: Optional[Dict[str, Any]] = None   # drop: tilt, fall prediction (DropEval.to_dict())
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"yaw_deg": round(math.degrees(self.yaw), 1),
-                "pre_tcp": [round(float(v), 4) for v in self.T_pre[:3, 3]],
-                "release_tcp": [round(float(v), 4) for v in self.T_release[:3, 3]],
-                "release_object_bottom_z": round(self.release_bottom_z, 4),
-                "release_source": self.release_source,
-                "opening_margin_mm": round(self.opening_margin_m * 1e3, 1)}
+        d = {"kind": self.kind, "yaw_deg": round(math.degrees(self.yaw), 1),
+             "pre_tcp": [round(float(v), 4) for v in self.T_pre[:3, 3]],
+             "release_tcp": [round(float(v), 4) for v in self.T_release[:3, 3]],
+             "release_object_bottom_z": round(self.release_bottom_z, 4),
+             "release_source": self.release_source,
+             "opening_margin_mm": round(self.opening_margin_m * 1e3, 1)}
+        if self.drop is not None:
+            d["drop"] = self.drop
+        return d
+
+
+def level_object_pose(T_tcp: np.ndarray, centre_z: float) -> np.ndarray:
+    """A level object frame under a TCP: x = tool X projected on the table, z down (like a top-down tool)."""
+    T = np.asarray(T_tcp, dtype=np.float64).reshape(4, 4)
+    yaw = math.atan2(float(T[1, 0]), float(T[0, 0]))
+    out = np.eye(4)
+    out[:3, :3] = _Rz(yaw) @ np.diag([1.0, -1.0, -1.0])
+    out[:3, 3] = [float(T[0, 3]), float(T[1, 3]), float(centre_z)]
+    return out
+
+
+def held_offset_along_tool(T_grasp: np.ndarray, body_pts: np.ndarray, length: float) -> Dict[str, Any]:
+    """Where the held object's middle is, along tool X (projected on the table), from its segment points.
+
+    The middle is the midpoint of the 5th..95th percentile extent along the segment's major axis
+    (robust to stray depth), projected on the tool X axis and clipped to the object's half length
+    minus 5 mm. Also reports the angle between tool X and the major axis: the place model assumes
+    the object's length runs along tool X (jaws across its width)."""
+    T = np.asarray(T_grasp, dtype=np.float64).reshape(4, 4)
+    P = np.asarray(body_pts, dtype=np.float64).reshape(-1, 3)[:, :2]
+    c = np.median(P, axis=0)
+    w, v = np.linalg.eigh(np.cov((P - c).T))
+    major = v[:, int(np.argmax(w))]
+    t = (P - c) @ major
+    lo, hi = np.percentile(t, 5), np.percentile(t, 95)
+    mid = c + major * (lo + hi) / 2.0
+    tx = T[:2, 0] / max(1e-9, float(np.linalg.norm(T[:2, 0])))
+    off = float((mid - T[:2, 3]) @ tx)
+    lim = max(0.0, float(length) / 2.0 - 0.005)
+    ang = math.degrees(math.acos(min(1.0, abs(float(tx @ major)))))
+    major_s = major if float(major @ tx) >= 0 else -major       # the major axis' sense closest to tool X
+    return {"offset_m": float(np.clip(off, -lim, lim)), "raw_offset_m": off, "middle_xy": [float(v) for v in mid],
+            "major_xy": [float(v) for v in major_s], "major_vs_tool_x_deg": ang, "extent_m": float(hi - lo),
+            # how far inside the object's end the grasp point is, along its length
+            "grasp_inside_end_m": float(min(abs((T[:2, 3] - c) @ major - lo), abs(hi - (T[:2, 3] - c) @ major)))}
 
 
 class PlaceRefused(RuntimeError):
@@ -287,6 +360,9 @@ def place_targets(box: BoxGeometry, held: HeldObject, *, preplace_above_rim_m: f
 
     Raises :class:`PlaceRefused` ``opening_too_small`` when the object's footprint cannot clear the
     inner walls by ``min_margin_m`` in any orientation tried (along, and across the box)."""
+    if not held.level_in_hand:
+        raise PlaceRefused("unreachable", f"{held.label} is held tilted in the hand: no top-down release "
+                                          f"(drop targets handle a tilted hold)")
     cx, cy = box.centre_xyz[0], box.centre_xyz[1]
     above_rim = None
     if box.release_z is None:

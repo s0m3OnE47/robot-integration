@@ -159,6 +159,15 @@ class CuroboPickExecutor:
         # a warm session holds GraspGen-X and cuRobo together (both fit in the 10 GB card); otherwise
         # GraspGen-X is closed before cuRobo loads, so the two never share VRAM
         self.keep_perception_models = bool(keep_perception_models)
+        # place targets (pre-place, release, exit TCPs) must lie in this WorkspaceBox; None = the approved
+        # autonomy.DEFAULT_WORKSPACE. Anything else is a named extension: dry runs only (plan_place refuses
+        # it when motion could follow), and live use needs the user's approval of that extension.
+        self.place_zone: Any = None
+        self.place_zone_name: str = "approved WorkspaceBox"
+        self.allow_drop = True      # "drop from above if it doesn't reach": drop_place targets after top-down ones
+        # thin objects: keep reach-aware grasps tilted about the jaw axis up to this many degrees (0 = straighten
+        # them, the default); see perceive.raise_thin_grasps(max_jaw_pitch_deg=...)
+        self.jaw_pitch_thin_deg = 0.0
 
     # -- plumbing ------------------------------------------------------------------
     def __getattr__(self, item: str) -> Any:   # open_gripper, retreat, unfold_if_needed, ...
@@ -218,7 +227,7 @@ class CuroboPickExecutor:
     def _world_for(self, run_dir: Optional[Path], target_mask: Optional[np.ndarray]) -> Dict[str, Any]:
         top = float(self._scene().table_top_z)
         if run_dir is None or not (Path(run_dir) / "depth.npy").exists():
-            return self.reach().set_world(table_top_z=top)
+            return self.reach().set_world(table_top_z=top, solvers=("ik", "checker", "grasp"))
         from . import calib as calib_mod
         from . import obstacles as ob
         from .grasp_sampler import mask_points
@@ -234,7 +243,8 @@ class CuroboPickExecutor:
             import cv2
 
             excl = mask_points(depth, cv2.dilate(target_mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0]
-        return self.reach().set_world(table_top_z=top, points_body=pts, exclude_points=excl)
+        return self.reach().set_world(table_top_z=top, points_body=pts, exclude_points=excl,
+                                      solvers=("ik", "checker", "grasp"))
 
     def _reach_aware(self, run_dir: Path, seg_id: str, seg_info: Dict[str, Any], box: Any) -> List[Any]:
         """Reach-aware candidates for one long object, through the same guard chain as perception."""
@@ -252,14 +262,19 @@ class CuroboPickExecutor:
         T = load_T_body_cam(None)
         m = seg == int(seg_id)
         sc = self._scene()
+        from .table_guard import PAD_HALF_X
+
+        tilts = (0.0, 15.0) + ((25.0,) if self.jaw_pitch_thin_deg >= 25.0 else ())
+        # the whole pad on the object: no grasp station within a pad half-length of either end
         cands, info = sample_reachable_long(depth, m, K, T, self.reach(), self.gm, table_top_z=sc.table_top_z,
-                                            floor_z=box.zmin)
+                                            floor_z=box.zmin, tilts_deg=tilts, end_margin_m=PAD_HALF_X)
         self.log(f"  reach-aware sampler seg {seg_id}: {len(cands)} reachable grasp(s) "
                  f"({info.get('skipped') or info.get('stage_used')}, elongation {info.get('elongation')})")
         if not cands:
             return []
         payload = to_cgn_json(cands, seg_id=str(seg_id))
-        kept, _rej = raise_thin_grasps(payload, T, box, seg_info, sc.table_top_z, scene=sc)
+        kept, _rej = raise_thin_grasps(payload, T, box, seg_info, sc.table_top_z, scene=sc,
+                                       max_jaw_pitch_deg=float(self.jaw_pitch_thin_deg))
         kept, _jr = jaw_width_guard(kept, depth=depth, masks={str(seg_id): m}, K=K, T_body_cam=T)
         return [replace(c, seg_id=str(seg_id)) for c in kept]
 
@@ -382,14 +397,35 @@ class CuroboPickExecutor:
         from . import place_box as pb
         from .table_guard import TrajectoryGuard
 
+        from .autonomy import DEFAULT_WORKSPACE
+
         t0 = time.perf_counter()
         plan = pb.PlacePlan(ok=False)
         self.place_plan = plan
+        zone = self.place_zone if self.place_zone is not None else DEFAULT_WORKSPACE
+        plan.attach["place_zone"] = {"name": self.place_zone_name, **zone.to_dict()}
+        if self.place_zone is not None and not self.dry_run:
+            plan.code = "outside_workspace"
+            plan.reason = (f"place-zone extension {self.place_zone_name!r} is for dry runs only; live motion "
+                           f"there needs the user's approval")
+            return plan
+        refused: Optional[pb.PlaceRefused] = None
         try:
             targets = pb.place_targets(box, held)
         except pb.PlaceRefused as exc:
-            plan.code, plan.reason = exc.code, exc.detail
+            refused = exc
+            targets = []
             plan.tried.append({"refused": exc.detail, **exc.evidence})
+        if self.allow_drop:
+            from . import drop_place as dp
+
+            td = time.perf_counter()
+            drops = dp.drop_targets(box, held)
+            plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
+            targets = list(targets) + drops
+        if not targets:
+            plan.code = refused.code if refused is not None else "opening_too_small"
+            plan.reason = refused.detail if refused is not None else "no top-down or drop target fits the opening"
             return plan
         if q_from is None:
             lift = self.legs.get("lift")
@@ -425,7 +461,7 @@ class CuroboPickExecutor:
                     d, _ = cKDTree(excl).query(pts, distance_upper_bound=0.02)
                     pts = pts[~np.isfinite(d)]
         r = self.reach()
-        w = r.set_world(table_top_z=top, points_body=pts, extra_cuboids=box.curobo_cuboids())
+        w = r.set_world(table_top_z=top, points_body=pts, extra_cuboids=box.curobo_cuboids(), solvers=("place",))
         plan.attach["world"] = dict(w)
         scene_b = pb.scene_with_box(self.scene, box)
         guard_b = TrajectoryGuard(scene_b, self.arm, droop=True, log=lambda *_: None)
@@ -433,6 +469,13 @@ class CuroboPickExecutor:
         for tgt in targets:
             rec: Dict[str, Any] = {"target": tgt.to_dict(), "phases": {}}
             plan.tried.append(rec)
+            out_of_zone = [f"{nm} {zone.reject_reason(T[:3, 3])}" for nm, T in (("pre-place", tgt.T_pre),
+                                                                                 ("release", tgt.T_release))
+                           if not zone.contains(T[:3, 3])]
+            if out_of_zone:
+                rec["phases"]["zone"] = {"refused": "; ".join(out_of_zone)}
+                plan.reason, plan.code = f"{self.place_zone_name}: " + "; ".join(out_of_zone), "outside_workspace"
+                continue
             att = r.attach(q0, (held.length, held.width, held.height), held.T_obj_tcp, finger_q=finger_q)
             plan.attach.update({"spheres": att.get("spheres"), "sphere_bbox_tcp": att.get("sphere_bbox_tcp"),
                                 "finger_q": finger_q})
@@ -464,6 +507,9 @@ class CuroboPickExecutor:
             q_exit = T_exit = None
             i_exit: Dict[str, Any] = {}
             for T_try in pb.exit_poses(box, tgt.T_pre, self.gm.model.tcp_pose(q_home)[:3, 3]):
+                if not zone.contains(T_try[:3, 3]):
+                    i_exit = {"reason": f"exit {zone.reject_reason(T_try[:3, 3])}"}
+                    continue
                 q_exit, i_exit = self.gm.compensate(T_try, q0=q_pre, orient=True, continuity=True)
                 if q_exit is not None:
                     T_exit = T_try

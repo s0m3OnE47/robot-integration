@@ -136,14 +136,24 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
     return real, executor, guard
 
 
-def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD) -> S.WorldState:
+def _pick_box(scene, zone=None):
+    """The pick WorkspaceBox: the approved one (or a named dry-run extension), z floor from the table."""
+    from dataclasses import replace as _replace
+
+    from pipeline.autonomy import WorkspaceBox
+
+    base = zone if zone is not None else WorkspaceBox()
+    return _replace(base, zmin=max(base.zmin, workspace_zmin(scene)))
+
+
+def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD, pick_zone=None) -> S.WorldState:
     """World for the planner from one capture (what auto_session's A4 writes): the cell's regions plus
     every object seen, ``<label>_<seg>``, marked stale so the plan must start with scan()."""
     from pipeline.autonomy import WorkspaceBox
     from pipeline.obstacles import load_T_body_cam
     from pipeline.perceive import StereoPerceiver, perception_from_run, segment_labels
 
-    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene)))
+    box = _pick_box(scene, pick_zone)
     perc = perception_from_run(run_dir, load_T_body_cam(None), box=box, table_top_z=scene.table_top_z, scene=scene)
     sp = StereoPerceiver(load_T_body_cam(None), capture_fn=lambda p: run_dir)
     sp.last_labels = segment_labels(run_dir)
@@ -159,7 +169,8 @@ def world_from_capture(run_dir: Path, scene, base_world: Path = DEFAULT_WORLD) -
     return S.WorldState.from_dict(world)
 
 
-def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path, log, reach_factory=None):
+def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path, log, reach_factory=None,
+                      pick_zone=None, place_zone=None):
     """The real pick path without ROS or hardware: recorded capture, guards, cuRobo, nothing sent.
 
     ``reach_factory``: returns the cuRobo planner to use (a warm session's shared one); default: a new one."""
@@ -172,7 +183,7 @@ def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path
     from pipeline.table_guard import TrajectoryGuard
     from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
 
-    box = WorkspaceBox(zmin=max(WorkspaceBox().zmin, workspace_zmin(scene.get())))
+    box = _pick_box(scene.get(), pick_zone)
     guard = TrajectoryGuard(scene, args.arm, droop=not args.no_droop, log=log)
     home = world.regions.get("home")
     home_xyz = home.xyz if home is not None else DEFAULT_HOME_XYZ
@@ -185,6 +196,8 @@ def build_dry_backend(args, world: S.WorldState, scene: LiveScene, run_dir: Path
         executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, dry_run=True, log=log,
                                       q_home=q_home, home_xyz=home_xyz, reach_factory=reach_factory,
                                       keep_perception_models=reach_factory is not None)
+        if place_zone is not None:
+            executor.place_zone, executor.place_zone_name = place_zone, getattr(place_zone, "name", "extension")
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, log=log, scene=scene, scan_prompt=args.prompt,
                                 capture_fn=lambda p: run_dir)
     real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None), world=world,

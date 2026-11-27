@@ -179,6 +179,65 @@ class TaraPerception:
         return g
 
 
+class SessionPerception:
+    """Tara's session model (``pipeline.perception_session``) on recorded or live captures.
+
+    Table init ONCE per session from the init frames (5 spaced frames), reused by every trial while
+    that trial's table watch passes (the watch runs on the trial's own fresh capture, before each
+    descent). The box is measured once (median over the init frames) and reused while the watch passes
+    and its mask overlaps the session's (IoU >= 0.85); otherwise it is re-measured on the trial's frame."""
+
+    name = "session"
+    min_captures = 1
+
+    def __init__(self, init_dirs: List[Path], container_id: str = "box", held_offset_m: float = 0.0125) -> None:
+        from pipeline import pickplace_perception as PP
+
+        self.PP = PP
+        self.container_id = container_id
+        self.held_offset_m = held_offset_m
+        t = time.perf_counter()
+        self.rt = PP.table_init([str(d) for d in init_dirs], log=lambda *_a: None)
+        self.init_ms = round((time.perf_counter() - t) * 1e3, 1)
+        self.box = None
+        if self.rt.get("ok"):
+            t = time.perf_counter()
+            self.box = PP.box_geometry_session([str(d) for d in init_dirs], container_id, table_z=self.rt["top_z"],
+                                               held_offset_m=held_offset_m)
+            self.box_ms = round((time.perf_counter() - t) * 1e3, 1)
+        self.init_dirs = [Path(d).name for d in init_dirs]
+        self._watch: Dict[str, Dict[str, Any]] = {}
+
+    def table_init(self, _run_dirs: Any) -> Dict[str, Any]:
+        rt = {k: v for k, v in self.rt.items() if k != "fits"}
+        rt.update(captures=self.init_dirs, source="session table_init (once per session; reused while the watch passes)",
+                  session_init_ms=self.init_ms)
+        return rt
+
+    def table_watch(self, run_dir: Path, phase: str) -> Dict[str, Any]:
+        key = str(run_dir)
+        if key not in self._watch:           # one fresh frame per trial: both descents are watched on it
+            self._watch = {key: self.PP.table_watch(str(run_dir), phase, self.rt)}
+        w = dict(self._watch[key])
+        w["stage"] = phase
+        w["note"] = "dry run: watched on the trial's fresh capture (no new frame without motion)"
+        return w
+
+    def height_at(self, x: float, y: float) -> float:
+        return float(self.PP.table_height_at(self.rt, x, y))
+
+    def box_geometry(self, run_dir: Path, container_id: str, table_top_z: float) -> Optional[Dict[str, Any]]:
+        w = self.table_watch(run_dir, "place")
+        if self.box is None:
+            return None
+        g = self.PP.box_geometry_cached(str(run_dir), self.box, w, self.container_id, held_offset_m=self.held_offset_m)
+        if not g.get("ok"):
+            return None
+        g = dict(g)
+        g["source"] = "pickplace_perception session box" + (" (cached)" if g.get("cached") else " (re-measured)")
+        return g
+
+
 def load_api(spec: Optional[str], box_spec: Optional[str]) -> Any:
     if not spec:
         return LocalPerception(box_spec)
@@ -213,7 +272,8 @@ class WarmSession:
     guard are the same as a cold trial; only the load and the compile move to session start.
     The world is replaced by every trial (``set_world``), so nothing carries over between trials."""
 
-    def __init__(self, arm: str = "left", log: Callable[[str], None] = print, held_width_m: Optional[float] = None) -> None:
+    def __init__(self, arm: str = "left", log: Callable[[str], None] = print, held_width_m: Optional[float] = None,
+                 seeds: int = 32) -> None:
         from pipeline.curobo_reach import BranchFirstReach
         from pipeline.droop import BIMANUAL_URDF, ChainModel
         from pipeline.gripper_check import q_from_gap
@@ -221,9 +281,18 @@ class WarmSession:
         from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
 
         self.timing_ms: Dict[str, float] = {}
+        from pipeline.droop import GravityModel, SeedPool
+
+        # CPU workers for the droop compensation's DLS seeds: forked first, before any GPU worker exists
         t = time.perf_counter()
-        self.reach = BranchFirstReach(arm, allow_folded=False)
+        self.gm_ref = GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm))
+        self.seed_pool = SeedPool(self.gm_ref)
+        self.timing_ms["seed_pool"] = round((time.perf_counter() - t) * 1e3, 1)
+        t = time.perf_counter()
+        self.seeds = int(seeds)
+        self.reach = BranchFirstReach(arm, allow_folded=False, seeds=self.seeds)
         self.timing_ms["load"] = round((time.perf_counter() - t) * 1e3, 1)
+        self.reach.normal.label_failures = False      # failure labels only: skip the world-free re-solve
         q_home = np.asarray(home_joints(ChainModel(BIMANUAL_URDF, arm=arm), DEFAULT_HOME_XYZ), dtype=np.float64)
         r = self.reach.normal
         t = time.perf_counter()
@@ -259,8 +328,16 @@ class WarmSession:
     def factory(self) -> Any:
         return _SharedReach(self.reach)
 
+    def attach_pool(self, gm: Any) -> bool:
+        """Let ``gm.compensate`` use the session's seed workers (only for the same model and gains)."""
+        if np.array_equal(np.asarray(gm.kp), np.asarray(self.gm_ref.kp)) and gm.model.arm == self.gm_ref.model.arm:
+            gm.seed_pool = self.seed_pool
+            return True
+        return False
+
     def close(self) -> None:
         self.reach.close()
+        self.seed_pool.close()
         try:
             from pipeline import graspgen
 
@@ -365,11 +442,17 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     log(f"  table init: top {top:.4f} m (spread {ti.get('spread_mm')} mm, delta {ti.get('delta_vs_config_mm')} mm)")
 
     # 2. backend, exactly the run_instruction dry stack, plus the hooks
-    world = RI.world_from_capture(run_dir, live.get())
+    pick_zone, place_zone = zones(args)
+    world = RI.world_from_capture(run_dir, live.get(), pick_zone=pick_zone)
     bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt)
     real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log,
-                                                 reach_factory=None if session is None else session.factory)
+                                                 reach_factory=None if session is None else session.factory,
+                                                 pick_zone=pick_zone, place_zone=place_zone)
     real.dry_full = True
+    if session is not None:
+        rec["seed_pool"] = session.attach_pool(executor.gm)
+    executor.jaw_pitch_thin_deg = float(getattr(args, "jaw_pitch_thin", 0.0) or 0.0)
+    rec["jaw_pitch_thin_deg"] = executor.jaw_pitch_thin_deg
     box_holder: Dict[str, Any] = {}
 
     orig_scan = real.scan
@@ -487,6 +570,9 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         rec.update(ok=False, stage="table_watch", reason=f"table watched only before {watched}")
     if rec["ok"] and rec.get("branches") and any(b != "normal" for b in rec["branches"]):
         rec.update(ok=False, stage="branch", reason=f"non-normal branch used: {rec['branches']}")
+    rec["workspace"] = workspace_flags(rec)
+    rec["zones"] = {"pick": "approved WorkspaceBox" if pick_zone is None else pick_zone.name,
+                    "place": "approved WorkspaceBox" if place_zone is None else place_zone.name}
     rec["timing_ms"]["trial"] = round((time.perf_counter() - t_trial) * 1e3, 1)
     close = getattr(executor, "close", None)
     if callable(close):
@@ -494,8 +580,39 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     return rec
 
 
+def zones(args: Any) -> tuple:
+    """(pick zone, place zone): None = the approved WorkspaceBox; with --dryrun-zone-ext the named extensions."""
+    if not getattr(args, "dryrun_zone_ext", False):
+        return None, None
+    from pipeline.autonomy import DRYRUN_PICK_ZONE_1127, DRYRUN_PLACE_ZONE_1127
+
+    return DRYRUN_PICK_ZONE_1127, DRYRUN_PLACE_ZONE_1127
+
+
+WORKSPACE_FLAG = "outside approved workspace, dry-run extension"
+
+
+def workspace_flags(rec: Dict[str, Any]) -> Dict[str, Any]:
+    """Which planned TCP targets are outside the approved WorkspaceBox (they then rely on the dry-run extension)."""
+    from pipeline.autonomy import DEFAULT_WORKSPACE as W
+
+    out: Dict[str, Any] = {}
+    g = (rec.get("grasp") or {}).get("tcp_xyz")
+    if g is not None:
+        out["pick"] = WORKSPACE_FLAG if not W.contains(g) else "inside approved workspace"
+    t = (rec.get("place") or {}).get("target") or {}
+    pts = [t.get("pre_tcp"), t.get("release_tcp")]
+    if all(p is not None for p in pts):
+        out["place"] = WORKSPACE_FLAG if not all(W.contains(p) for p in pts) else "inside approved workspace"
+    out["any_outside"] = any(v == WORKSPACE_FLAG for v in out.values())
+    return out
+
+
 def predicted_placement(executor: Any, real: Any) -> Dict[str, Any]:
-    """Where the remote would come to rest at release: settled TCP (droop) against the box."""
+    """Where the remote would come to rest at release: settled TCP (droop) against the box.
+
+    A drop target uses the fall model (``drop_place.evaluate_drop`` on the settled release pose):
+    release projection and settled footprint against the inner walls, lowest point over the rim."""
     pp = getattr(executor, "place_plan", None)
     placed = getattr(real, "_placed", None)
     if pp is None or not pp.ok or placed is None:
@@ -505,6 +622,21 @@ def predicted_placement(executor: Any, real: Any) -> Dict[str, Any]:
     gm = executor.gm
     Ts = gm.model.tcp_pose(q - gm.predict(q).dq)
     T_obj = Ts @ held.T_obj_tcp
+    if getattr(tgt, "kind", "top_down") == "drop":
+        from pipeline import drop_place as dp
+
+        ev = dp.evaluate_drop(box, T_obj, (held.length, held.width, held.height))
+        return {"inside": bool(ev.ok), "kind": "drop", "settled_margin_mm": round(ev.margin_m * 1e3, 1),
+                "planned_margin_mm": round(tgt.opening_margin_m * 1e3, 1), "fall": ev.to_dict(),
+                "release_object_centre": [round(float(v), 4) for v in T_obj[:3, 3]],
+                "landing_centre_xy": [round(float(v), 4) for v in ev.settled_centre_xy],
+                "landing_yaw_deg": round(math.degrees(ev.settled_yaw), 1),
+                "box_centre_xy": [round(v, 4) for v in box.centre_xyz[:2]],
+                "place_error_xy_mm": [round((ev.settled_centre_xy[i] - box.centre_xyz[i]) * 1e3, 1) for i in (0, 1)],
+                "drop_mm": round(ev.drop_m * 1e3, 1),
+                "object_bottom_above_rim_mm": round(ev.lowest_above_rim_m * 1e3, 1),
+                "held_offset_mm": round(float(held.T_obj_tcp[0, 3]) * 1e3, 1),
+                "source": "simulated (dry run): settled release pose + fall model vs box opening"}
     yaw = math.atan2(T_obj[1, 0], T_obj[0, 0])
     margin = box.opening_margin(T_obj[:3, 3], yaw, held.length, held.width)
     bottom = float(T_obj[2, 3] - held.height / 2.0)
@@ -563,7 +695,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--captures", help="comma-separated run dirs (names under outputs/grasp_runs or paths)")
-    src.add_argument("--fresh", type=int, help="take this many fresh passive captures, one per trial")
+    src.add_argument("--fresh", type=int, help="take this many fresh passive captures, one per trial (cold compute_grasp)")
+    src.add_argument("--captures-json", help="a perception session record (init + trial captures), e.g. "
+                                             "docs/pickplace_captures_1127.json: session table/box, one fresh capture per trial")
+    src.add_argument("--live-session", type=int, help="this many trials on fresh passive captures from the warm "
+                                                       "perception server (pipeline.perception_session)")
     ap.add_argument("--instruction", default=DEFAULT_INSTRUCTION)
     ap.add_argument("--prompt", default=DEFAULT_PROMPT)
     ap.add_argument("--perception-api", default=None, help="module[:factory] with table_init/table_watch/box_geometry")
@@ -574,13 +710,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--repeat", type=int, default=1, help="recorded captures: run each this many times (planning variance)")
     ap.add_argument("--table-advisory", action="store_true",
                     help="development: a failed table init still fails the trial, but the later stages run")
+    ap.add_argument("--warm", action="store_true", help="one warm planner session for all trials")
+    ap.add_argument("--seeds", type=int, default=16, help="warm session: cuRobo IK seeds per pose")
+    ap.add_argument("--dryrun-zone-ext", action="store_true",
+                    help="DRY RUN ONLY: plan the pick and place in the named 2026-11-27 workspace extensions "
+                         "(autonomy.DRYRUN_PICK_ZONE_1127 / DRYRUN_PLACE_ZONE_1127); every record is flagged")
+    ap.add_argument("--jaw-pitch-thin", type=float, default=0.0,
+                    help="thin objects: keep reach-aware grasps tilted about the jaw axis up to this (deg); 0 = off")
+    ap.add_argument("--max-trials", type=int, default=0, help="run only the first N trials")
     ap.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.live:
         print("REFUSING: live trials are not enabled in this harness (dry run only until the live gate is given).")
         return 2
 
-    api = load_api(args.perception_api, args.box_spec)
     batch = datetime.now().strftime("%Y%m%d_%H%M%S") + (f"_{args.tag}" if args.tag else "")
     out = OUT_ROOT / batch
     out.mkdir(parents=True, exist_ok=True)
@@ -591,20 +734,71 @@ def main(argv: Optional[List[str]] = None) -> int:
         logf.write(msg + "\n")
         logf.flush()
 
-    if args.captures:
-        runs = [Path(c) if Path(c).is_absolute() else ROOT / "outputs" / "grasp_runs" / c for c in args.captures.split(",")]
+    runs: List[Path] = []
+    live_ps = None
+    session_init: Dict[str, Any] = {}
+    gr = ROOT / "outputs" / "grasp_runs"
+    if args.captures_json:
+        rec0 = json.loads(Path(args.captures_json).read_text())
+        init_dirs0 = [gr / c for c in rec0["init"]["captures"]]
+        runs = [gr / t["capture"] for t in rec0["trials"]]
+        api: Any = SessionPerception(init_dirs0)
+        session_init = {"source": args.captures_json, "init_captures": api.init_dirs, "table_init_ms": api.init_ms}
+    elif args.live_session:
+        from pipeline.perception_client import server_available
+        from pipeline.perception_session import PerceptionSession
+
+        if not server_available():
+            log("REFUSING: no perception server (start: setsid nohup Grounded-SAM-2/.venv/bin/python -m "
+                "pipeline.perception_server >outputs/perception_server.log 2>&1 &)")
+            return 2
+        live_ps = PerceptionSession(args.prompt)
+        t = time.perf_counter()
+        ini = live_ps.init()
+        session_init = {"live": True, "init_ms": round((time.perf_counter() - t) * 1e3, 1),
+                        "server_init": {k: v for k, v in ini.items() if k not in ("box", "table")}}
+        if not ini.get("ok"):
+            log(f"session init refused: {ini.get('reason')}")
+            return 1
+        api = SessionPerception(live_ps.init_runs)
+        session_init.update(init_captures=api.init_dirs, harness_table_init_ms=api.init_ms)
     else:
-        runs = []
-    n = len(runs) if runs else int(args.fresh)
+        api = load_api(args.perception_api, args.box_spec)
+        if args.captures:
+            runs = [Path(c) if Path(c).is_absolute() else gr / c for c in args.captures.split(",")]
+    n = len(runs) if runs else int(args.fresh or args.live_session)
     if args.repeat > 1 and runs:
         runs = [r for r in runs for _ in range(args.repeat)]
         n = len(runs)
-    log(f"=== pick/place trials {batch}: {n} trial(s), DRY RUN, api {getattr(api, 'name', args.perception_api)} ===")
+    if args.max_trials:
+        n = min(n, int(args.max_trials))
+    session = None
+    if args.warm:
+        t = time.perf_counter()
+        session = WarmSession(log=log, seeds=args.seeds)
+        session_init["planner_cold_start_ms"] = round((time.perf_counter() - t) * 1e3, 1)
+        session_init["planner_cold_start_detail_ms"] = session.timing_ms
+    zp, zl = zones(args)
+    log(f"=== pick/place trials {batch}: {n} trial(s), DRY RUN, api {getattr(api, 'name', args.perception_api)}, "
+        f"{'warm' if session else 'cold'} planner, zones pick={getattr(zp, 'name', 'approved')} "
+        f"place={getattr(zl, 'name', 'approved')} ===")
+    if session_init:
+        log(f"session: {json.dumps(session_init, default=str)[:600]}")
+    (out / "session.json").write_text(json.dumps(session_init, indent=1, default=str))
     results: List[Dict[str, Any]] = []
     for i in range(n):
         tid = f"T{i + 1:02d}"
         init_dirs: List[Path] = []
-        if args.fresh:
+        cap_detail = None
+        if args.live_session:
+            from pipeline.perception_client import warm_capture_detail
+
+            t = time.perf_counter()
+            r = warm_capture_detail(args.prompt, n=1)
+            run_dir = Path(r["run_dirs"][0])
+            cap_ms = round((time.perf_counter() - t) * 1e3, 1)
+            cap_detail = r["timing_ms"][0]
+        elif args.fresh:
             from pipeline.perceive import capture, detector_prompt
 
             t = time.perf_counter()
@@ -619,15 +813,24 @@ def main(argv: Optional[List[str]] = None) -> int:
             init_dirs = [run_dir] + [r for r in uniq if r != run_dir][: max(0, getattr(api, "min_captures", 1) - 1)]
         log(f"\n--- {tid} capture {run_dir.name}")
         try:
-            rec = run_trial(tid, run_dir, api, args, out, log, init_dirs=init_dirs)
+            rec = run_trial(tid, run_dir, api, args, out, log, init_dirs=init_dirs, session=session)
         except Exception as exc:  # noqa: BLE001
             rec = {"trial": tid, "capture": run_dir.name, "ok": False, "stage": "harness",
                    "reason": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
         rec.setdefault("timing_ms", {})["capture"] = cap_ms
+        if cap_detail is not None:
+            rec["capture_timing_ms"] = cap_detail
+        if cap_ms is not None and rec["timing_ms"].get("trial") is not None:
+            rec["timing_ms"]["end_to_end"] = round(cap_ms + rec["timing_ms"]["trial"], 1)
         (out / f"{tid}.json").write_text(json.dumps(rec, indent=1, default=str))
         results.append(rec)
-        log(f"--- {tid}: {'PASS' if rec['ok'] else 'FAIL at ' + str(rec['stage'])} {rec.get('reason', '')[:200]}")
+        log(f"--- {tid}: {'PASS' if rec['ok'] else 'FAIL at ' + str(rec['stage'])} {rec.get('reason', '')[:200]}"
+            f"  [{rec['timing_ms'].get('trial')} ms planning"
+            + (f", {rec['timing_ms'].get('end_to_end')} ms end to end" if rec['timing_ms'].get('end_to_end') else "") + "]"
+            + (f"  [{WORKSPACE_FLAG}]" if (rec.get("workspace") or {}).get("any_outside") else ""))
     summarise(results, out, log)
+    if session is not None:
+        session.close()
     return 0 if results and all(r["ok"] for r in results) else 1
 
 
@@ -649,12 +852,21 @@ def summarise(results: List[Dict[str, Any]], out: Path, log: Callable[[str], Non
                      "place_error_xy_mm": pl.get("place_error_xy_mm"), "drop_mm": pl.get("drop_mm"),
                      "grasp_settled_err_mm": g.get("settled_error_mm"),
                      "exec_s_at_speed": r.get("exec_s_total_at_speed"), "trial_ms": (r.get("timing_ms") or {}).get("trial"),
+                     "capture_ms": (r.get("timing_ms") or {}).get("capture"),
+                     "end_to_end_ms": (r.get("timing_ms") or {}).get("end_to_end"),
+                     "place_kind": (pl.get("target") or {}).get("kind"),
+                     "release_tcp": (pl.get("target") or {}).get("release_tcp"),
+                     "landing_centre_xy": pl.get("landing_centre_xy"),
+                     "watch_dz_mm": ((r.get("table") or {}).get("watch_before_grasp") or {}).get("delta_vs_init_mm"),
+                     "workspace": "; ".join(f"{k}: {v}" for k, v in (r.get("workspace") or {}).items() if k != "any_outside"),
                      "motion_sent": r.get("motion_sent")})
     summary = {"n": len(results), "passed": sum(1 for r in results if r["ok"]),
                "consecutive_pass_from_end": next((i for i, r in enumerate(reversed(results)) if not r["ok"]), len(results)),
                "median_grasp_select_ms": med([x["grasp_select_ms"] for x in rows]),
                "median_place_plan_ms": med([x["place_plan_ms"] for x in rows]),
                "median_trial_ms": med([x["trial_ms"] for x in rows]),
+               "median_end_to_end_ms": med([x["end_to_end_ms"] for x in rows]),
+               "max_trial_ms": max([x["trial_ms"] for x in rows if x["trial_ms"] is not None], default=None),
                "median_exec_s_at_speed": med([x["exec_s_at_speed"] for x in rows]),
                "min_place_margin_mm": min([x["place_margin_mm"] for x in rows if x["place_margin_mm"] is not None], default=None),
                "failures_by_stage": {}, "rows": rows}
@@ -669,7 +881,8 @@ def summarise(results: List[Dict[str, Any]], out: Path, log: Callable[[str], Non
             w.writerow(x)
     log(f"\n=== {summary['passed']}/{summary['n']} passed; failures by stage {summary['failures_by_stage']}; "
         f"median select {summary['median_grasp_select_ms']} ms, place plan {summary['median_place_plan_ms']} ms, "
-        f"trial {summary['median_trial_ms']} ms; min settled place margin {summary['min_place_margin_mm']} mm")
+        f"trial {summary['median_trial_ms']} ms (max {summary['max_trial_ms']}), end to end {summary['median_end_to_end_ms']} ms; "
+        f"min settled place margin {summary['min_place_margin_mm']} mm")
     log(f"wrote {out}")
 
 

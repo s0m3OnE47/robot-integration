@@ -1019,6 +1019,9 @@ class RealBackend(SkillBackend):
         # dry run: grasp() chooses and plans the pick (cuRobo + guards with a CuroboPickExecutor),
         # records it and stops the plan there; nothing is sent to the arm
         self.plan_only = bool(plan_only)
+        if box is not None and getattr(box, "dry_run_only", False) and not self.plan_only:
+            raise ValueError(f"workspace {getattr(box, 'name', box)!r} is a dry-run extension: it needs the user's "
+                             f"approval before any motion (use the approved WorkspaceBox)")
         # callable -> table top z (m); needed to know how far above its bottom an
         # object was gripped, which sets the release height for place_on
         self.support_z = support_z
@@ -1305,12 +1308,13 @@ class RealBackend(SkillBackend):
             held = HeldObject.from_grasp(label, plan.grasp, top, width_m=None if cand is None else cand.width_m)
         except ValueError as exc:
             raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
+        held_info = self._held_middle_offset(plan.grasp, cand, held)
         from .gripper_check import q_from_gap
 
         widths = [w for w in (held.width, None if cand is None else cand.width_m) if w]
         pp = planner(box, held, run_dir=getattr(self.perceive, "last_run", None),
                      finger_q=q_from_gap(min(widths)) if widths else None)
-        evidence = {"box": box.to_dict(), "held": held.to_dict(), "place_plan": pp.to_dict()}
+        evidence = {"box": box.to_dict(), "held": {**held.to_dict(), "offset": held_info}, "place_plan": pp.to_dict()}
         if not pp.ok:
             raise SkillFailure("place_in", pp.code or "unreachable", pp.reason, evidence=evidence,
                                object_id=container)
@@ -1331,6 +1335,47 @@ class RealBackend(SkillBackend):
         self._grasp_plan = None
         self._placed = {"box": box, "held": held, "target": tgt, "plan": pp}
         return SkillResult(True, "place_in", "ok", f"released in {container}", evidence)
+
+    def _held_middle_offset(self, T_grasp: Any, cand: Any, held: Any) -> Dict[str, Any]:
+        """Move the held object's middle off the TCP to where it was gripped (along tool X).
+
+        A long object is often gripped near one end (the remote at its near end, ~55 mm from the
+        middle); a centred model would put the dropped object that far from where it really lands.
+        From the grasped segment's points in the capture; no change if they are not available."""
+        import numpy as np
+
+        run_dir = getattr(self.perceive, "last_run", None)
+        sid = getattr(cand, "seg_id", None)
+        if run_dir is None or sid is None:
+            return {"applied": False, "reason": "no capture or segment for the grasp"}
+        try:
+            import json as _json
+            from pathlib import Path as _P
+
+            from . import calib as calib_mod
+            from .grasp_sampler import mask_points
+            from .obstacles import load_T_body_cam
+            from .place_box import held_offset_along_tool
+
+            rd = _P(run_dir)
+            depth = np.load(rd / "depth.npy").astype(np.float64)
+            K = calib_mod.get_rectified_K(_json.loads((rd / "params.json").read_text()))
+            seg = np.load(rd / "sam2" / "segmap.npy")
+            body = mask_points(depth, seg == int(sid), K, load_T_body_cam(None), stride=2)[0]
+            if len(body) < 30:
+                return {"applied": False, "reason": f"only {len(body)} segment points"}
+            info = held_offset_along_tool(T_grasp, body, held.length)
+        except Exception as exc:  # noqa: BLE001 - the centred model stays; say so
+            return {"applied": False, "reason": f"{type(exc).__name__}: {exc}"}
+        # the middle, clipped to the object (a grasp is never past its end), and its length along the segment axis
+        tx = np.asarray(T_grasp, dtype=np.float64)[:2, 0]
+        tx = tx / max(1e-9, float(np.linalg.norm(tx)))
+        mid = np.asarray(T_grasp, dtype=np.float64)[:2, 3] + np.asarray(info["major_xy"]) * info["offset_m"] \
+            if abs(info["raw_offset_m"] - info["offset_m"]) > 1e-9 else np.asarray(info["middle_xy"])
+        held.reanchor(T_grasp, mid, info["major_xy"])
+        held.dims_source += (f"; middle {info['offset_m'] * 1e3:+.0f} mm from the grasp, length axis "
+                             f"{info['major_vs_tool_x_deg']:.0f} deg from tool X (segment)")
+        return {"applied": True, **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in info.items()}}
 
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
         if self.hold_check is None:

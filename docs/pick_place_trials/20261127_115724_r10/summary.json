@@ -1,0 +1,95 @@
+{
+ "n": 2,
+ "passed": 2,
+ "consecutive_pass_from_end": 2,
+ "median_grasp_select_ms": 5319.4,
+ "median_place_plan_ms": 5267.6,
+ "median_trial_ms": 11431.6,
+ "median_end_to_end_ms": null,
+ "max_trial_ms": 13185.8,
+ "median_exec_s_at_speed": 35.1,
+ "min_place_margin_mm": 20.6,
+ "failures_by_stage": {},
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_111024",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 7052.7,
+   "grasp_motiongen_ms": 201.6,
+   "place_plan_ms": 5236.8,
+   "place_margin_mm": 20.6,
+   "place_error_xy_mm": [
+    -61.9,
+    -4.3
+   ],
+   "drop_mm": 127.7,
+   "grasp_settled_err_mm": [
+    -0.3,
+    -0.1,
+    -1.1
+   ],
+   "exec_s_at_speed": 35.0,
+   "trial_ms": 13185.8,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3614,
+    -0.124,
+    0.4306
+   ],
+   "landing_centre_xy": [
+    0.3272,
+    -0.1402
+   ],
+   "watch_dz_mm": 0.94,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261127_111025",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3586.0,
+   "grasp_motiongen_ms": 203.0,
+   "place_plan_ms": 5298.4,
+   "place_margin_mm": 20.6,
+   "place_error_xy_mm": [
+    -61.9,
+    -4.3
+   ],
+   "drop_mm": 127.7,
+   "grasp_settled_err_mm": [
+    0.1,
+    1.6,
+    -0.2
+   ],
+   "exec_s_at_speed": 35.2,
+   "trial_ms": 9677.5,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3614,
+    -0.124,
+    0.4306
+   ],
+   "landing_centre_xy": [
+    0.3272,
+    -0.1402
+   ],
+   "watch_dz_mm": 0.68,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

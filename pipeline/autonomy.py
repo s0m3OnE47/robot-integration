@@ -119,6 +119,9 @@ class WorkspaceBox:
     zmin: float = 0.15
     zmax: float = 0.45
     frame: str = "openarm_body_link0"
+    name: str = "approved WorkspaceBox"
+    # a named extension for plan-only runs: RealBackend and CuroboPickExecutor refuse it when motion could follow
+    dry_run_only: bool = False
 
     def contains(self, xyz: Sequence[float]) -> bool:
         x, y, z = (float(v) for v in np.asarray(xyz, dtype=np.float64).reshape(3))
@@ -141,6 +144,8 @@ class WorkspaceBox:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "name": self.name,
+            "dry_run_only": self.dry_run_only,
             "frame": self.frame,
             "x": [self.xmin, self.xmax],
             "y": [self.ymin, self.ymax],
@@ -149,6 +154,16 @@ class WorkspaceBox:
 
 
 DEFAULT_WORKSPACE = WorkspaceBox()
+
+# Dry-run extensions for the 2026-11-27 scene (the user will not move the box or the remote): the
+# remote's grasps are at x 0.335-0.39 and the box (centre 0.39, -0.135) is on the robot's right.
+# Approved by Bunty for DRY RUNS ONLY (2026-11-27); live motion inside them needs the user's approval.
+# Every record that uses them says "outside approved workspace, dry-run extension".
+DRYRUN_PICK_ZONE_1127 = WorkspaceBox(xmax=0.40, name="dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+                                     dry_run_only=True)
+DRYRUN_PLACE_ZONE_1127 = WorkspaceBox(xmin=0.16, xmax=0.40, ymin=-0.16, ymax=0.36, zmin=0.15, zmax=0.55,
+                                      name="dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)",
+                                      dry_run_only=True)
 
 
 # --- gripper geometry -------------------------------------------------------

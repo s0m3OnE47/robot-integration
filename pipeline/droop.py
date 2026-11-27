@@ -516,9 +516,15 @@ class GravityModel:
                 "stop_riding": 0, "rejected": 0, "ok": 0, "best_residual_mm": None})
             # an external solver is a service call per iteration: a few seeds only
             use = seeds if solver_name == "dls" else seeds[:1] if solver_name == "ik" else seeds[:4]
-            for seed in use:
+            pool = getattr(self, "seed_pool", None)
+            # the local DLS fixed points are independent per seed: a SeedPool runs them in parallel processes
+            # (the same deterministic computation, so the same results in the same order)
+            pre = (pool.fixed_points(T_des, use, max_iters, tol_m, orient)
+                   if (pool is not None and solver_name == "dls") else None)
+            for k_seed, seed in enumerate(use):
                 row["seeds"] += 1
-                q_s, residual = self._fixed_point(T_des, solve, seed, max_iters, tol_m, orient=orient)
+                q_s, residual = (pre[k_seed] if pre is not None
+                                 else self._fixed_point(T_des, solve, seed, max_iters, tol_m, orient=orient))
                 if q_s is None:
                     row["unreachable"] += 1
                     continue
@@ -806,6 +812,50 @@ def solve_ik(
         if np.any(q <= lo + 2 * limit_margin) or np.any(q >= hi - 2 * limit_margin):
             return None
     return q if ok else None
+
+
+_POOL_GM: Optional["GravityModel"] = None
+
+
+def _pool_init(gm: "GravityModel") -> None:
+    global _POOL_GM
+    gm.seed_pool = None
+    _POOL_GM = gm
+
+
+def _pool_fixed_point(job: Tuple[np.ndarray, np.ndarray, int, float, bool]) -> Tuple[Optional[np.ndarray], float]:
+    T_des, seed, max_iters, tol_m, orient = job
+    gm = _POOL_GM
+    return gm._fixed_point(T_des, lambda T, s: solve_ik(gm.model, T, q0=s), seed, max_iters, tol_m, orient=orient)
+
+
+class SeedPool:
+    """Worker processes that run :meth:`GravityModel._fixed_point` for many seeds at once.
+
+    ``gm.seed_pool = SeedPool(gm)`` makes ``gm.compensate`` use it for the local DLS solver. Each
+    worker holds a copy of ``gm`` (same model and kp), so the results equal the serial ones."""
+
+    def __init__(self, gm: "GravityModel", workers: Optional[int] = None) -> None:
+        import multiprocessing as mp
+        import os
+
+        n = workers or max(1, min(13, (os.cpu_count() or 2) - 2))
+        saved, gm.seed_pool = getattr(gm, "seed_pool", None), None
+        try:
+            self.pool = mp.get_context("fork").Pool(n, initializer=_pool_init, initargs=(gm,))
+        finally:
+            gm.seed_pool = saved
+        self.workers = n
+
+    def fixed_points(self, T_des: np.ndarray, seeds: Sequence[np.ndarray], max_iters: int, tol_m: float,
+                     orient: bool) -> List[Tuple[Optional[np.ndarray], float]]:
+        T = np.asarray(T_des, dtype=np.float64)
+        return self.pool.map(_pool_fixed_point, [(T, np.asarray(s, dtype=np.float64), max_iters, tol_m, orient)
+                                                 for s in seeds], chunksize=1)
+
+    def close(self) -> None:
+        self.pool.terminate()
+        self.pool.join()
 
 
 def _fd_jacobian6(model: Any, q: np.ndarray, eps: float = 1e-5) -> np.ndarray:

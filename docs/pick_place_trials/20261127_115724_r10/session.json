@@ -1,0 +1,19 @@
+{
+ "source": "docs/pickplace_captures_1127.json",
+ "init_captures": [
+  "20261127_111022",
+  "20261127_111022_2",
+  "20261127_111023",
+  "20261127_111023_2",
+  "20261127_111023_3"
+ ],
+ "table_init_ms": 367.1,
+ "planner_cold_start_ms": 58279.2,
+ "planner_cold_start_detail_ms": {
+  "load": 14292.3,
+  "grasp_planner_build": 26764.0,
+  "place_planner_build": 8222.5,
+  "warm_check_plan_cspace": 88.2,
+  "graspgen_load": 8682.7
+ }
+}

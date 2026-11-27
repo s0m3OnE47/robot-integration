@@ -106,26 +106,39 @@ class Runner:
         quat = torch.tensor(np.stack([R_to_quat_wxyz(t[:3, :3]) for t in T]), dtype=torch.float32, device="cuda")
         return Pose(position=pos, quaternion=quat)
 
-    def world(self, cuboids, meshes):
+    def world(self, cuboids, meshes, solvers=None):
+        """Replace the world. ``solvers``: which to update now ("ik", "checker", "grasp", "place"; None = all).
+        A solver left out is marked stale and updated before its next use, so none ever plans in an old world."""
         from curobo.scene import Cuboid, Mesh, Scene
 
         cub = [Cuboid(name=c["name"], dims=[float(v) for v in c["dims"]], pose=[float(v) for v in c["pose"]])
                for c in cuboids]
         msh = [Mesh(name=m["name"], file_path=m["file"], pose=[float(v) for v in m["pose"]]) for m in meshes]
         self.scene = Scene(cuboid=cub, mesh=msh)
-        self.ik_world.update_world(self.scene)
-        if self.checker is not None:
-            self.checker.update_world(self.scene) if hasattr(self.checker, "update_world") else None
-        if self.planner is not None:
-            self.planner.update_world(self.scene)
-        if getattr(self, "place_planner", None) is not None:
-            self.place_planner.update_world(self.scene)
+        self.stale = set(("ik", "checker", "grasp", "place"))
+        self.sync(set(solvers) if solvers else None)
         return len(cub) + len(msh)
+
+    def sync(self, which=None):
+        """Bring the named solvers (default: all stale ones) up to the current world."""
+        stale = getattr(self, "stale", set())
+        todo = stale if which is None else (stale & set(which))
+        if self.scene is None:
+            return
+        for name in sorted(todo):
+            obj = {"ik": self.ik_world, "checker": self.checker, "grasp": self.planner,
+                   "place": getattr(self, "place_planner", None)}[name]
+            if obj is not None and hasattr(obj, "update_world"):
+                obj.update_world(self.scene)
+            stale.discard(name)
+        self.stale = stale
 
     def ik(self, T: np.ndarray, world: bool, seeds=None):
         from curobo.types import GoalToolPose
 
         torch = self.torch
+        if world:
+            self.sync({"ik"})
         solver = self.ik_world if world else self.ik_free
         n = len(T)
         q = np.zeros((n, self.dof), np.float32)
@@ -161,6 +174,8 @@ class Runner:
             self.checker = RobotCollisionChecker(cfg)
             if self.scene is not None:
                 self.checker.update_world(self.scene)
+                getattr(self, "stale", set()).discard("checker")
+        self.sync({"checker"})
         qs = torch.tensor(q, dtype=torch.float32, device="cuda").reshape(-1, 1, self.dof)
         sd, cd = self.checker.get_scene_self_collision_distance_from_joints(qs)
         return (sd.detach().reshape(len(q), -1).max(1).values.cpu().numpy().astype(np.float32),
@@ -198,6 +213,8 @@ class Runner:
                 self.planner.update_world(self.scene)
             self._planner_goalset = k
             self.planner.warmup(enable_graph=True, num_warmup_iterations=3)
+            getattr(self, "stale", set()).discard("grasp")
+        self.sync({"grasp"})
         pose = self._pose(G)  # flat [k, 3/4]: from_poses splits it into batch 1 x goalset k
         goal = GoalToolPose.from_poses({self.link: pose}, num_goalset=k)
         start = JointState.from_position(torch.tensor(q0[None], dtype=torch.float32, device="cuda"),
@@ -306,6 +323,8 @@ def _place_planner(r: "Runner", finger_q: Optional[float] = None):
         if r.scene is not None:
             r.place_planner.update_world(r.scene)
         r.place_planner.warmup(enable_graph=True, num_warmup_iterations=3)
+        getattr(r, "stale", set()).discard("place")
+    r.sync({"place"})
     return r.place_planner
 
 
@@ -387,6 +406,12 @@ def serve() -> int:
     proto_in = sys.stdin.buffer
     try:
         hdr, _ = read_msg(proto_in)
+        cap = float(hdr.get("vram_cap_mib") or 0)
+        if cap > 0:       # shared card: this process may not grow past the cap (an allocation beyond it fails here)
+            import torch
+
+            total = torch.cuda.get_device_properties(0).total_memory / 2 ** 20
+            torch.cuda.set_per_process_memory_fraction(min(1.0, cap / total))
         r = Runner(hdr["robot"], int(hdr.get("batch", 64)), int(hdr.get("seeds", 32)),
                    float(hdr.get("activation", 0.0025)))
         r.ik(np.tile(np.eye(4, dtype=np.float32), (1, 1, 1)) + np.array([[0, 0, 0, 0.3], [0, 0, 0, 0.2],
@@ -412,7 +437,7 @@ def serve() -> int:
             if cmd == "quit":
                 return 0
             if cmd == "world":
-                n = r.world(hdr.get("cuboids", []), hdr.get("meshes", []))
+                n = r.world(hdr.get("cuboids", []), hdr.get("meshes", []), hdr.get("solvers"))
                 write_msg(proto_out, {"ok": True, "n": n})
             elif cmd == "ik":
                 n = int(hdr["n"])

@@ -39,7 +39,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -125,7 +125,7 @@ def _head_cuboids() -> List[Dict[str, Any]]:
 
 def voxel_cuboids(points_body: np.ndarray, *, table_top_z: float, voxel: float = 0.02,
                   min_points: int = 4, clearance: float = 0.008,
-                  region=((0.10, 0.80), (-0.60, 0.60))) -> List[Dict[str, Any]]:
+                  region=((0.10, 0.80), (-0.60, 0.60)), merge: bool = True) -> List[Dict[str, Any]]:
     """Occupied voxels of a body-frame cloud above the table, as cuRobo cuboids."""
     P = np.asarray(points_body, dtype=np.float64).reshape(-1, 3)
     P = P[np.isfinite(P).all(1)]
@@ -136,11 +136,57 @@ def voxel_cuboids(points_body: np.ndarray, *, table_top_z: float, voxel: float =
         return []
     key = np.floor(P / voxel).astype(np.int64)
     uniq, cnt = np.unique(key, axis=0, return_counts=True)
+    occ = uniq[cnt >= min_points]
+    if merge:
+        return merge_voxels(occ, voxel)
     out = []
-    for k in uniq[cnt >= min_points]:
+    for k in occ:
         c = (k + 0.5) * voxel
         out.append({"name": f"vox_{k[0]}_{k[1]}_{k[2]}", "dims": [voxel] * 3,
                     "pose": [float(c[0]), float(c[1]), float(c[2]), 1.0, 0.0, 0.0, 0.0]})
+    return out
+
+
+def merge_voxels(occ: np.ndarray, voxel: float) -> List[Dict[str, Any]]:
+    """Occupied voxel indices (N x 3) -> axis-aligned cuboids covering EXACTLY the same cells.
+
+    Greedy: runs along x, then runs of identical x-runs stacked along y. Every cuboid is a union of
+    occupied cells and every occupied cell is in exactly one cuboid, so the collision world is the same
+    solid; cuRobo just has fewer objects to load and test (set_world time scales with the count)."""
+    occ = np.asarray(occ, dtype=np.int64).reshape(-1, 3)
+    if len(occ) == 0:
+        return []
+    cells = {tuple(k) for k in occ.tolist()}
+    # 1) x runs per (y, z)
+    runs: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
+    for (y, z) in sorted({(k[1], k[2]) for k in cells}):
+        xs = sorted(k[0] for k in cells if k[1] == y and k[2] == z)
+        start = prev = xs[0]
+        for x in xs[1:]:
+            if x == prev + 1:
+                prev = x
+                continue
+            runs.setdefault((y, z), []).append((start, prev))
+            start = prev = x
+        runs.setdefault((y, z), []).append((start, prev))
+    # 2) stack identical runs along y
+    out = []
+    used = set()
+    for (y, z) in sorted(runs):
+        for run in runs[(y, z)]:
+            if (y, z, run) in used:
+                continue
+            y1 = y
+            while run in runs.get((y1 + 1, z), []) and (y1 + 1, z, run) not in used:
+                y1 += 1
+                used.add((y1, z, run))
+            used.add((y, z, run))
+            x0, x1 = run
+            lo = np.array([x0, y, z], dtype=np.float64) * voxel
+            hi = (np.array([x1, y1, z], dtype=np.float64) + 1.0) * voxel
+            c = (lo + hi) / 2.0
+            out.append({"name": f"vox_{x0}_{x1}_{y}_{y1}_{z}", "dims": [float(v) for v in hi - lo],
+                        "pose": [float(c[0]), float(c[1]), float(c[2]), 1.0, 0.0, 0.0, 0.0]})
     return out
 
 
@@ -183,7 +229,9 @@ class CuroboReach:
         self._proc = subprocess.Popen([str(CUROBO_PY), "-I", str(WORKER)], stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, stderr=sys.stderr, cwd=str(CUROBO_HOME), env=env)
         self._lock = threading.Lock()
-        self._send({"robot": str(yml), "batch": batch, "seeds": seeds, "activation": activation})
+        cap = os.environ.get("OPENARM_CUROBO_VRAM_MIB")      # shared-GPU budget for the worker's torch allocations
+        self._send({"robot": str(yml), "batch": batch, "seeds": seeds, "activation": activation,
+                    "vram_cap_mib": float(cap) if cap else 0.0})
         box: Dict[str, Any] = {}
 
         def _w() -> None:
@@ -203,6 +251,8 @@ class CuroboReach:
         self.peak_mib = float(h.get("peak_mib", float("nan")))
         self.dof = len(self.joint_names)
         self.last_ms = 0.0
+        # re-solve world-IK failures without the world, only to say "unreachable" vs "in collision"
+        self.label_failures = True
 
     # -- framing ---------------------------------------------------------------
     def _recv_exact(self, n: int) -> bytes:
@@ -255,7 +305,8 @@ class CuroboReach:
     def set_world(self, *, table_top_z: float, points_body: Optional[np.ndarray] = None,
                   exclude_points: Optional[np.ndarray] = None, exclude_radius: float = 0.02,
                   table: Optional[Dict[str, float]] = None, head: bool = True, voxel: float = 0.02,
-                  extra_cuboids: Optional[List[Dict[str, Any]]] = None) -> Dict[str, int]:
+                  extra_cuboids: Optional[List[Dict[str, Any]]] = None,
+                  solvers: Optional[Sequence[str]] = None) -> Dict[str, int]:
         """Table cuboid (top at ``table_top_z``), camera head boxes, scene voxels minus the target,
         and ``extra_cuboids`` (exact solids such as a box's walls; ``{"name", "dims", "pose"}``)."""
         t = dict(x_near=0.161, x_far=1.00, y_min=-0.70, y_max=0.70, thickness=0.15)
@@ -281,7 +332,8 @@ class CuroboReach:
             n_vox = len(vc)
         extra = list(extra_cuboids or [])
         cub += extra
-        self._call({"cmd": "world", "cuboids": cub, "meshes": []})
+        # solvers left out are updated lazily in the worker, before their next use
+        self._call({"cmd": "world", "cuboids": cub, "meshes": [], **({"solvers": list(solvers)} if solvers else {})})
         self.world_info = {"table": 1, "head_boxes": n_head, "scene_voxels": n_vox, "voxel_m": voxel,
                            "table_top_z": table_top_z, "extra_cuboids": len(extra)}
         return self.world_info
@@ -394,10 +446,17 @@ class CuroboReach:
         n = len(T)
         tm: Dict[str, float] = {}
         t0 = time.perf_counter()
-        _, ok_free, _, _ = self.ik(T, world=False)
-        tm["ik_free_ms"] = self.last_ms
         q, ok_w, _, _ = self.ik(T, world=True)
         tm["ik_world_ms"] = self.last_ms
+        # the world-free solve only labels a failure ("unreachable" vs "in collision"): a pose the
+        # world-aware IK solves is kinematically reachable, so only the failures are re-solved
+        ok_free = ok_w.copy()
+        miss = np.nonzero(~ok_w)[0]
+        tm["ik_free_ms"] = 0.0
+        if len(miss) and self.label_failures:
+            _, okf, _, _ = self.ik(T[miss], world=False)
+            ok_free[miss] = okf
+            tm["ik_free_ms"] = self.last_ms
         model = gm.model
         lo, hi = model.joint_limits()
         best_q = [None] * n
@@ -444,6 +503,9 @@ class CuroboReach:
         reason = [""] * n
         settled_q = np.zeros((n, self.dof))
         for i in range(n):
+            if not ok_w[i] and not self.label_failures:
+                reason[i] = "no IK with the world (unreachable or in collision; not labelled)"
+                continue
             if not ok_free[i]:
                 reason[i] = "unreachable (no IK even without the world)"
                 continue

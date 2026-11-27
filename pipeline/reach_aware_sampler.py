@@ -75,8 +75,12 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
                           gm: Any, *, table_top_z: float, floor_z: float, min_elongation: float = 2.5,
                           step_m: float = 0.010, jaw_offsets_deg: Sequence[float] = (0.0, -15.0, 15.0),
                           tilts_deg: Sequence[float] = (0.0, 15.0), max_width_m: Optional[float] = None,
-                          thin_object_m: float = 0.030, top_k: int = 20) -> Tuple[List[Any], Dict[str, Any]]:
-    """Reachable grasps across a long object, best first, plus a report of what was tried."""
+                          thin_object_m: float = 0.030, top_k: int = 20,
+                          end_margin_m: float = 0.0) -> Tuple[List[Any], Dict[str, Any]]:
+    """Reachable grasps across a long object, best first, plus a report of what was tried.
+
+    ``end_margin_m``: no station closer than this to either end of the object (e.g. the pad half
+    length, so the whole pad is on the object)."""
     from .grasp_guards import max_opening
     from .grasp_sampler import FINGER_MIN_GAP_M, Candidate, mask_points
     from .grasp_select import R_CGN_TO_TCP
@@ -95,6 +99,11 @@ def sample_reachable_long(depth: np.ndarray, mask: np.ndarray, K: np.ndarray, T_
         info["skipped"] = f"not elongated (length/width {elong:.1f} < {min_elongation})"
         return [], info
     poses, meta = [], []
+    if end_margin_m > 0 and st:
+        u_lo, u_hi = min(x["u"] for x in st) - step_m / 2, max(x["u"] for x in st) + step_m / 2
+        n0 = len(st)
+        st = [x for x in st if u_lo + end_margin_m <= x["u"] <= u_hi - end_margin_m]
+        info["end_margin"] = {"m": end_margin_m, "stations_dropped": n0 - len(st)}
     for s in st:
         if not (FINGER_MIN_GAP_M <= s["width"] <= max_w):
             continue

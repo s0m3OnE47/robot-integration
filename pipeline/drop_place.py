@@ -233,3 +233,60 @@ def candidate_drops(box: Any, held: Any, *, yaws_deg: Iterable[float] = (-20, -1
 
 __all__ = ["tilted_tool", "object_corners", "settled_footprint", "evaluate_drop", "candidate_drops", "DropEval",
            "DropTarget", "opening_margin_points", "RIM_CLEAR_M", "MAX_ROLL_DEG", "MAX_PITCH_DEG"]
+
+
+# --------------------------------------------------------------------------- reach map + targets
+REACH_MAP = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "drop_search" / "left_reach_map_1127.json"
+
+
+def load_reach_map(path: Any = None) -> List[Dict[str, Any]]:
+    """Release TCP orientations/positions the offline search found reachable (droop-compensated IK,
+    release guard, held-object clearance, pre-release). A prior only: every entry is re-checked online."""
+    import json
+    from pathlib import Path
+
+    p = Path(path) if path is not None else REACH_MAP
+    if not p.exists():
+        return []
+    return list(json.loads(p.read_text()).get("entries", []))
+
+
+def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]]] = None,
+                 min_margin_m: float = 0.010, pre_above_m: float = 0.08, limit: int = 12) -> List[Any]:
+    """Drop ``place_box.PlaceTarget`` s for THIS box and THIS held object, best first.
+
+    Candidates are the reach map's release TCP poses (orientation + position). For each, the held
+    object's pose follows from this grasp (``held.T_obj_tcp``) and the drop is evaluated against this
+    box (``evaluate_drop``); the geometry-valid ones are ranked by wall margin (5 mm bins), then the
+    shortest drop, then the least tilt. If the map is empty or none fits this box, candidates come
+    from the full geometric search (``candidate_drops``), ranked the same way: reach is then decided
+    by the planner's own checks."""
+    from .place_box import PlaceTarget
+
+    dims = (held.length, held.width, held.height)
+    T_obj_tcp = np.asarray(held.T_obj_tcp, dtype=np.float64)
+    rows = []
+    for e in (load_reach_map() if reach_map is None else reach_map):
+        T = np.asarray(e["T_release"], dtype=np.float64).reshape(4, 4)
+        To = T @ T_obj_tcp
+        ev = evaluate_drop(box, To, dims, min_margin_m=min_margin_m)
+        if ev.ok:
+            rows.append((T, To, ev, float(e.get("yaw", 0.0)), float(e.get("roll", 0.0)), float(e.get("pitch", 0.0)), "reach_map"))
+    if not rows:
+        for d in candidate_drops(box, held, min_margin_m=min_margin_m, pre_above_m=pre_above_m)[: 50 * limit]:
+            rows.append((d.T_release, d.T_obj, d.drop, d.yaw, d.roll, d.pitch, "geometric_search"))
+    rows.sort(key=lambda r: (-round(r[2].margin_m / 0.005), r[2].drop_m, abs(r[4]) + abs(r[5])))
+    out = []
+    for T, To, ev, yaw, roll, pitch, src in rows[:limit]:
+        Tp = T.copy()
+        Tp[2, 3] += pre_above_m
+        low = float(object_corners(To, dims)[:, 2].min())
+        out.append(PlaceTarget(yaw, Tp, T, ev.margin_m, low,
+                               f"drop ({src}): roll {math.degrees(roll):.0f}, pitch {math.degrees(pitch):.0f} deg, "
+                               f"{ev.drop_m * 1e3:.0f} mm fall", kind="drop",
+                               drop={**ev.to_dict(), "roll_deg": round(math.degrees(roll), 1),
+                                     "pitch_deg": round(math.degrees(pitch), 1), "source": src}))
+    return out
+
+
+__all__ += ["load_reach_map", "drop_targets", "REACH_MAP"]

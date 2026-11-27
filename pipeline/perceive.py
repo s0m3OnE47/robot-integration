@@ -21,6 +21,7 @@ detector wants ``"package."``. :func:`detector_prompt` converts.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -158,7 +159,7 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
                       seg_info: Dict[str, Dict[str, Any]], table_top_z: float, *,
                       min_object_height_m: float = 0.008, max_tilt_cos: float = 0.90,
                       scene: Any = None, min_overlap_m: float = 0.003,
-                      thin_object_m: float = 0.030) -> tuple:
+                      thin_object_m: float = 0.030, max_jaw_pitch_deg: float = 0.0) -> tuple:
     """Rank grasps, lifting too-low straight-down grasps on thin objects to ``box.zmin``.
 
     The sampler puts the TCP at the object's mid-height. For an 11 mm remote
@@ -173,6 +174,12 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
     Objects lower than ``thin_object_m`` are always grasped AT the floor (also
     lowered to it from a higher mid-height guess): stereo depth over-reads thin
     objects, and the lowest table-safe height maximises finger overlap.
+
+    ``max_jaw_pitch_deg`` (default 0: off, every thin grasp is straightened): a thin-object grasp tilted
+    only about its jaw axis (the closing line stays horizontal, so both jaws stay level) and by at most
+    this much keeps its tilt. Such a tilt reaches further from the robot. Its TCP is set at the lowest
+    height where every pad sample, pad ends included (``table_guard.PAD_HALF_X``), keeps the table
+    clearance, and the finger overlap is measured at the pad centre, as for a straight grasp.
     """
     from dataclasses import replace as dc_replace
 
@@ -187,6 +194,11 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
         height = float((seg_info.get(str(c.seg_id)) or {}).get("top_z", table_top_z)) - table_top_z
         entry = {"seg_id": c.seg_id, "index": c.index, "score": c.score}
         thin = height < thin_object_m and -float(approach[2]) >= max_tilt_cos
+        jaw = c.T_base[:3, 1]
+        tilt_deg = math.degrees(math.acos(min(1.0, max(-1.0, -float(approach[2])))))
+        keep_pitch = (thin and scene is not None and max_jaw_pitch_deg > 0
+                      and abs(float(jaw[2])) < math.sin(math.radians(3.0))
+                      and tilt_deg <= max_jaw_pitch_deg)
         if z >= floor and not thin:
             kept.append(c)
             continue
@@ -199,7 +211,7 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
             continue
         # Pads on a thin object: a tilted tool puts one jaw lower and loses overlap.
         # Same closing line, straight down; reachable_candidate picks the wrist.
-        T = top_down_same_closing(c.T_base) if thin else c.T_base.copy()
+        T = top_down_same_closing(c.T_base) if (thin and not keep_pitch) else c.T_base.copy()
         T[2, 3] = floor + GRASP_ABOVE_FLOOR_M
         if scene is not None:
             # tilted grasps dip one fingertip lower: raise until the table guard
@@ -212,7 +224,7 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
                     break
                 T[2, 3] += (rep.required_m - rep.min_clearance_m) + 0.0005
         top = table_top_z + height
-        pad_bottom = float(T[2, 3]) - 0.0085          # FINGERTIP_Z + TIP_RADIUS
+        pad_bottom = float(T[2, 3]) - 0.0085 * (-float(T[2, 2]))   # (FINGERTIP_Z + TIP_RADIUS) along the tool
         if top - pad_bottom < min_overlap_m:
             rejected.append({**entry, "reason": f"raised grasp leaves only {(top - pad_bottom) * 1000:.0f} mm "
                                                 f"of finger overlap on the object"})

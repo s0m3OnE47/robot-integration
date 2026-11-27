@@ -57,6 +57,10 @@ FINGERTIP_Z = 0.0055
 FINGER_SPREAD_Y = 0.040          # half-opening used for the check (open: ~0.049)
 PALM_BACK_Z = 0.090              # hand link origin is 90 mm behind the TCP
 TIP_RADIUS = 0.003               # fingertip pad half-thickness
+# Pad ends along tool X: the finger collision mesh's lowest 12 mm spans x -12..+12 mm in the TCP frame
+# (openarm_v1.0 finger STL, measured 2026-11-27). A tool tilted about its jaw axis (Y) puts one pad end
+# 12 mm * sin(tilt) lower than the pad centre, so both ends are sampled.
+PAD_HALF_X = 0.012
 
 
 class GuardError(RuntimeError):
@@ -196,6 +200,11 @@ ARM_SAMPLE_POINTS: Tuple[Tuple[str, Tuple[float, float, float], float, str], ...
     ("hand_tcp", (0.0, 0.0, 0.0), FINGERTIP_Z + TIP_RADIUS, "tip"),
     ("hand_tcp", (0.0, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
     ("hand_tcp", (0.0, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+    # pad ends (see PAD_HALF_X): equal to the pad centre for a vertical tool, lower when it is tilted
+    ("hand_tcp", (PAD_HALF_X, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+    ("hand_tcp", (-PAD_HALF_X, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+    ("hand_tcp", (PAD_HALF_X, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+    ("hand_tcp", (-PAD_HALF_X, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
 )
 
 
@@ -222,6 +231,10 @@ def target_points(T_tcp: np.ndarray) -> Tuple[np.ndarray, np.ndarray, List[str]]
         ((0.0, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
         ((0.0, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
         ((0.0, 0.0, FINGERTIP_Z), TIP_RADIUS, "tip"),
+        ((PAD_HALF_X, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+        ((-PAD_HALF_X, FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+        ((PAD_HALF_X, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
+        ((-PAD_HALF_X, -FINGER_SPREAD_Y, FINGERTIP_Z), TIP_RADIUS, "tip"),
         ((0.0, 0.03, -PALM_BACK_Z + 0.03), 0.015, "palm"),
         ((0.0, -0.03, -PALM_BACK_Z + 0.03), 0.015, "palm"),
         ((0.0, 0.0, -PALM_BACK_Z), 0.030, "palm"),
