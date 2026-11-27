@@ -1,0 +1,275 @@
+{
+ "near_z260": {
+  "ok": false,
+  "code": "collision",
+  "reason": "boxpush_descend: cuRobo penetration +1.6 mm",
+  "contact": [
+   0.3,
+   0.062,
+   0.26
+  ],
+  "legs": {
+   "boxpush_approach": [
+    213,
+    null
+   ],
+   "boxpush_in": [
+    43,
+    null
+   ]
+  },
+  "checks": {
+   "compensation": {
+    "start": 0.38,
+    "end": "ok",
+    "lift": "ok"
+   },
+   "boxpush_approach": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 213,
+    "worst_tcp": [
+     0.3002,
+     0.2998,
+     0.3
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 46.1,
+    "guard_required_mm": 37.5,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 134.9
+   },
+   "boxpush_in": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 43,
+    "worst_tcp": [
+     0.3025,
+     0.2046,
+     0.2813
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 25.5,
+    "guard_required_mm": 22.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 108.3
+   },
+   "boxpush_descend": {
+    "collision_free": false,
+    "penetration_mm": 1.61,
+    "scene_pen_mm": 1.61,
+    "self_pen_mm": 0.0,
+    "worst_index": 22,
+    "points": 23,
+    "worst_tcp": [
+     0.3026,
+     0.1046,
+     0.2573
+    ],
+    "diagnostic_pen_mm": {
+     "table_points": 0.0,
+     "remote_points": 0.0,
+     "box_points": 0.0,
+     "rest_points": 1.6,
+     "wall_cuboids": 0.0
+    }
+   }
+  }
+ },
+ "near_z276": {
+  "ok": false,
+  "code": "collision",
+  "reason": "boxpush_push: cuRobo penetration +30.0 mm",
+  "contact": [
+   0.3,
+   0.062,
+   0.276
+  ],
+  "legs": {
+   "boxpush_approach": [
+    209,
+    null
+   ],
+   "boxpush_in": [
+    41,
+    null
+   ],
+   "boxpush_descend": [
+    21,
+    null
+   ]
+  },
+  "checks": {
+   "compensation": {
+    "start": 0.37,
+    "end": "ok",
+    "lift": "ok"
+   },
+   "boxpush_approach": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 209,
+    "worst_tcp": [
+     0.3002,
+     0.2998,
+     0.3
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 47.1,
+    "guard_required_mm": 34.5,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 134.9
+   },
+   "boxpush_in": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 41,
+    "worst_tcp": [
+     0.3025,
+     0.2047,
+     0.2973
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 41.6,
+    "guard_required_mm": 22.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 108.3
+   },
+   "boxpush_descend": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 21,
+    "worst_tcp": [
+     0.3025,
+     0.1047,
+     0.2975
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 17.7,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 8.3
+   },
+   "boxpush_push": {
+    "collision_free": false,
+    "penetration_mm": 29.95,
+    "scene_pen_mm": 29.95,
+    "self_pen_mm": 0.0,
+    "worst_index": 26,
+    "points": 27,
+    "worst_tcp": [
+     0.3026,
+     0.0395,
+     0.2735
+    ],
+    "diagnostic_pen_mm": {
+     "table_points": 0.0,
+     "remote_points": 11.9,
+     "box_points": 92.5,
+     "rest_points": 30.0,
+     "wall_cuboids": 19.3
+    }
+   }
+  }
+ },
+ "near_z290": {
+  "ok": false,
+  "code": "collision",
+  "reason": "boxpush_in: cuRobo penetration +1.9 mm",
+  "contact": [
+   0.3,
+   0.062,
+   0.29
+  ],
+  "legs": {
+   "boxpush_approach": [
+    204,
+    null
+   ]
+  },
+  "checks": {
+   "compensation": {
+    "start": 0.37,
+    "end": "ok",
+    "lift": "ok"
+   },
+   "boxpush_approach": {
+    "collision_free": true,
+    "penetration_mm": 0.0,
+    "scene_pen_mm": 0.0,
+    "self_pen_mm": 0.0,
+    "worst_index": 0,
+    "points": 204,
+    "worst_tcp": [
+     0.3002,
+     0.2998,
+     0.3
+    ],
+    "guard_ok": true,
+    "guard_clearance_mm": 48.0,
+    "guard_required_mm": 32.1,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table",
+    "box_clearance_mm": 134.9
+   },
+   "boxpush_in": {
+    "collision_free": false,
+    "penetration_mm": 1.92,
+    "scene_pen_mm": 1.92,
+    "self_pen_mm": 0.0,
+    "worst_index": 39,
+    "points": 40,
+    "worst_tcp": [
+     0.3025,
+     0.1047,
+     0.3115
+    ],
+    "diagnostic_pen_mm": {
+     "table_points": 0.0,
+     "remote_points": 1.9,
+     "box_points": 1.9,
+     "rest_points": 0.0,
+     "wall_cuboids": 0.0
+    }
+   }
+  }
+ },
+ "inside_x350_z276": {
+  "ok": false,
+  "code": "outside_workspace",
+  "reason": "outside dry-run pick-zone extension 2026-11-27 (x <= 0.40): ['end outside workspace openarm_body_link0: x=0.352 in [0.16,0.40], y=-0.066 in [-0.06,0.36], z=0.273 in [0.15,0.45]', 'lift outside workspace openarm_body_link0: x=0.352 in [0.16,0.40], y=-0.066 in [-0.06,0.36], z=0.333 in [0.15,0.45]']",
+  "contact": [
+   0.35,
+   -0.0434,
+   0.276
+  ],
+  "legs": {},
+  "checks": {}
+ },
+ "inside_x350_z290": {
+  "ok": false,
+  "code": "outside_workspace",
+  "reason": "outside dry-run pick-zone extension 2026-11-27 (x <= 0.40): ['end outside workspace openarm_body_link0: x=0.352 in [0.16,0.40], y=-0.066 in [-0.06,0.36], z=0.287 in [0.15,0.45]', 'lift outside workspace openarm_body_link0: x=0.352 in [0.16,0.40], y=-0.066 in [-0.06,0.36], z=0.347 in [0.15,0.45]']",
+  "contact": [
+   0.35,
+   -0.0434,
+   0.29
+  ],
+  "legs": {},
+  "checks": {}
+ }
+}

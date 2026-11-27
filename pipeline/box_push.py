@@ -53,7 +53,7 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
                   q_home: np.ndarray, *, zone: Any, table_z: float, joint_names: Sequence[str],
                   push_m: float = 0.035, contact_x: float = 0.30, contact_z: float = 0.276,
                   contact_gap_m: float = PUSH_GAP_M, lean: float = PUSH_LEAN_DEG,
-                  side: float = PUSH_SIDE_DEG, log: Any = print) -> BoxPushPlan:
+                  side: float = PUSH_SIDE_DEG, mode: str = "near", log: Any = print) -> BoxPushPlan:
     """Plan the push of the box's +y wall in -y. ``box`` is a place_box.BoxGeometry."""
     import time
 
@@ -62,12 +62,16 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
 
     t0 = time.perf_counter()
     plan = BoxPushPlan(ok=False)
-    # the wall's outer face at the contact height, in the box frame (yaw only)
-    half = box.inner_w_m / 2 + box.wall_m
+    # the wall face at the contact height, in the box frame (yaw only). "near": the +y outer face,
+    # hand at +y. "inside": the far wall's inner face, hand inside the open box (the flaps are outside).
     yaw = float(box.yaw_rad)
     dirv = np.array([math.cos(yaw), math.sin(yaw)])
     normal = np.array([-math.sin(yaw), math.cos(yaw)])
-    base = np.array([box.centre_xyz[0], box.centre_xyz[1]]) + normal * half
+    cxy = np.array([box.centre_xyz[0], box.centre_xyz[1]])
+    if mode == "inside":
+        base = cxy - normal * (box.inner_w_m / 2)
+    else:
+        base = cxy + normal * (box.inner_w_m / 2 + box.wall_m)
     contact = np.array([*(base + dirv * ((contact_x - base[0]) / dirv[0])), contact_z])
     n = np.array([0.0, -1.0])
     n3 = np.array([0.0, -1.0, 0.0])
@@ -77,14 +81,19 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
     T_start = push_tool(n, lean, tcp, "+X", side)
     T_end = T_start.copy(); T_end[:3, 3] += n3 * (contact_gap_m + push_m)
     T_lift = T_end.copy(); T_lift[2, 3] += HOVER_M
-    T_pre = T_start.copy(); T_pre[1, 3] += 0.100; T_pre[2, 3] += 0.024   # out in +y, 24 mm up
-    T_mid = T_start.copy(); T_mid[2, 3] += 0.024                          # above the start
+    if mode == "inside":
+        T_pre = T_start.copy(); T_pre[2, 3] += 0.120                      # straight above, inside the opening
+        T_mid = T_pre.copy()
+    else:
+        T_pre = T_start.copy(); T_pre[1, 3] += 0.100; T_pre[2, 3] += 0.024   # out in +y, 24 mm up
+        T_mid = T_start.copy(); T_mid[2, 3] += 0.024                      # above the start
     plan.contact_xyz, plan.tcp_start = contact, T_start[:3, 3]
-    plan.checks.update(face="+X", lean=lean, side=side, gap_m=contact_gap_m, push_m=push_m,
+    plan.checks.update(face="+X", lean=lean, side=side, gap_m=contact_gap_m, push_m=push_m, mode=mode,
                        contact_xyz=[round(float(v), 4) for v in contact],
                        tcp_start=[round(float(v), 4) for v in T_start[:3, 3]],
                        tcp_end=[round(float(v), 4) for v in T_end[:3, 3]])
-    out = [nm for nm, T in (("pre", T_pre), ("mid", T_mid), ("start", T_start), ("end", T_end), ("lift", T_lift))
+    out = [f"{nm} {zone.reject_reason(T[:3, 3])}" for nm, T in
+           (("pre", T_pre), ("mid", T_mid), ("start", T_start), ("end", T_end), ("lift", T_lift))
            if not zone.contains(T[:3, 3])]
     if out:
         plan.code, plan.reason = "outside_workspace", f"outside {getattr(zone, 'name', 'workspace')}: {out}"
@@ -138,7 +147,7 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
     def coll(qs: np.ndarray) -> tuple:
         sd, cd = reach.collide(_settled(gm, qs), finger_q=CLOSED_FINGER_Q)
         per = np.maximum(sd, cd)
-        return bool(np.all(per <= 0.0)), float(np.max(per)), per
+        return bool(np.all(per <= 0.0)), float(np.max(per)), per, float(np.max(sd)), float(np.max(cd))
 
     def box_clear(qs: np.ndarray) -> float:
         """Min hand/arm clearance to the box's walls and flaps (the fingertips are excluded: they push)."""
@@ -169,13 +178,15 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
     set_world(True, False)
     pre = free_leg(np.asarray(q_home), q_pre)
     if pre is None:
-        plan.code, plan.reason = "unreachable", "no free-space move from home to the +y pre-contact pose"
+        plan.code, plan.reason = "unreachable", "no free-space move from home to the pre-contact pose"
         plan.plan_ms = (time.perf_counter() - t0) * 1e3
         return plan
-    # 100 mm in at +y, horizontal at 46 mm over the table (the 40 mm transit rule), then a 24 mm drop
-    # at the contact station. The drop stays below the flap's lower edge.
-    lin = _cart_line(gm, T_pre, T_mid, q_pre, 0.02)
-    drop = _cart_line(gm, T_mid, T_start, q_mid, 0.005)
+    if mode == "inside":
+        lin = np.asarray([q_pre])
+        drop = _cart_line(gm, T_pre, T_start, q_pre, 0.005)
+    else:
+        lin = _cart_line(gm, T_pre, T_mid, q_pre, 0.02)
+        drop = _cart_line(gm, T_mid, T_start, q_mid, 0.005)
     if lin is None or drop is None:
         plan.code, plan.reason = "unreachable", "the in/drop segments have no compensable IK"
         plan.plan_ms = (time.perf_counter() - t0) * 1e3
@@ -208,9 +219,10 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
     for name, qs in legs_q.items():
         with_box, shifted = world_of[name]
         set_world(with_box, shifted)
-        ok, pen, per = coll(qs)
+        ok, pen, per, sdmax, cdmax = coll(qs)
         j = int(np.argmax(per))
         plan.checks[name] = {"collision_free": ok, "penetration_mm": round(pen * 1e3, 2),
+                             "scene_pen_mm": round(sdmax * 1e3, 2), "self_pen_mm": round(cdmax * 1e3, 2),
                              "worst_index": j, "points": int(len(qs)),
                              "worst_tcp": [round(float(v), 4) for v in gm.model.tcp_pose(_settled(gm, qs)[j])[:3, 3]]}
         if not ok:

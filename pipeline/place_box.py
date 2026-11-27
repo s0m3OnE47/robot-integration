@@ -470,12 +470,15 @@ class PlacePlan:
     tried: List[Dict[str, Any]] = field(default_factory=list)
     plan_ms: float = 0.0
     attach: Dict[str, Any] = field(default_factory=dict)
+    merged_hold: bool = False       # one leg home->release instead of carry_via/carry/descend
+    merged_return: bool = False     # one leg release->home instead of retreat/exit/home
 
     def to_dict(self) -> Dict[str, Any]:
         return {"ok": self.ok, "code": self.code, "reason": self.reason,
                 "target": None if self.target is None else self.target.to_dict(),
                 "legs": {k: {"points": int(len(v.q)), "dt": v.dt, "guard": v.guard} for k, v in self.legs.items()},
-                "tried": self.tried, "plan_ms": round(self.plan_ms, 1), "attach": self.attach}
+                "tried": self.tried, "plan_ms": round(self.plan_ms, 1), "attach": self.attach,
+                "merged_hold": self.merged_hold, "merged_return": self.merged_return}
 
 
 EXIT_BEYOND_OUTER_M = 0.06       # exit point: this far past the box's outer edge, toward home

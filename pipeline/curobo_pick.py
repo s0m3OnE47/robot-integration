@@ -439,6 +439,7 @@ class CuroboPickExecutor:
         t0 = time.perf_counter()
         plan = pb.PlacePlan(ok=False)
         self.place_plan = plan
+        batch = bool(getattr(self, "batch_place", False))
         zone = self.place_zone if self.place_zone is not None else DEFAULT_WORKSPACE
         plan.attach["place_zone"] = {"name": self.place_zone_name, **zone.to_dict()}
         if self.place_zone is not None and not self.dry_run:
@@ -590,8 +591,18 @@ class CuroboPickExecutor:
 
             planned: Dict[str, Leg] = {}
             ok = False
-            leg_d = plan_leg("descend", q_pre, q_rel, True)
-            if leg_d is not None:
+            leg_d = None
+            merged_hold = False
+            if batch:
+                # one guarded leg home -> release instead of carry_via -> carry -> descend
+                lg_all = plan_leg("carry_merged", q0, q_rel, True)
+                if lg_all is not None:
+                    planned["carry"] = lg_all
+                    merged_hold = True
+                    ok = True
+            if not merged_hold:
+                leg_d = plan_leg("descend", q_pre, q_rel, True)
+            if not merged_hold and leg_d is not None:
                 q = q0
                 ok = True
                 for name, _kind, goal, holding in carry_steps + (("carry", "cspace", q_pre, True),):
@@ -625,13 +636,16 @@ class CuroboPickExecutor:
                 else:
                     rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
             if ok:
-                planned["descend"] = leg_d
+                if not merged_hold:
+                    planned["descend"] = leg_d
                 r.detach()
                 rec["detached"] = True
-                q = leg_d.q[-1]
+                q = q_rel if merged_hold else leg_d.q[-1]
                 # the retreat is the descent retraced (same configurations, reversed): reuse it instead of
                 # planning the same path again. The guard is evaluated on the reversed leg, as for any leg.
-                if leg_d.guard.get("ok"):
+                if merged_hold:
+                    pass                     # no separate descent leg; the merged return starts at the release
+                elif leg_d.guard.get("ok"):
                     lg = Leg("retreat", names, np.asarray(leg_d.q, dtype=np.float64)[::-1], leg_d.dt)
                     try:
                         rep = guard_b("place_retreat", lg.as_trajectory())
@@ -646,15 +660,22 @@ class CuroboPickExecutor:
                         ok = False
                 else:
                     ok = False
-                for name, goal in (("exit", q_exit), ("home_back", q_home)):
-                    if not ok:
-                        break
-                    lg = plan_leg(name, q, goal, False)
-                    if lg is None:
-                        ok = False
-                        break
-                    planned[name] = lg
-                    q = lg.q[-1]
+                merged_return = False
+                if batch:
+                    lg_home = plan_leg("home_merged", q, q_home, False)
+                    if lg_home is not None:
+                        planned["home_back"] = lg_home
+                        merged_return = True
+                if not merged_return:
+                    for name, goal in (("exit", q_exit), ("home_back", q_home)):
+                        if not ok:
+                            break
+                        lg = plan_leg(name, q, goal, False)
+                        if lg is None:
+                            ok = False
+                            break
+                        planned[name] = lg
+                        q = lg.q[-1]
             if ok:
                 legs = {k: planned[k] for k in ("carry_via", "carry", "descend", "retreat", "exit", "home_back")
                         if k in planned}
@@ -663,7 +684,9 @@ class CuroboPickExecutor:
             self._note_place(tgt, ok)
             if ok:
                 plan.ok, plan.target, plan.legs = True, tgt, legs
-                plan.reason = f"placed at yaw {math.degrees(tgt.yaw):.0f} deg, all phases guarded"
+                plan.merged_hold, plan.merged_return = merged_hold, merged_return
+                plan.reason = (f"placed at yaw {math.degrees(tgt.yaw):.0f} deg, all phases guarded"
+                               + ("; merged hold/return" if (merged_hold or merged_return) else ""))
                 break
             first = next((v["refused"] for v in rec["phases"].values() if v.get("refused")), "refused")
             plan.reason, plan.code = first, "unreachable"

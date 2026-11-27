@@ -490,3 +490,43 @@ times: T01 15.1 s (cold), T02 5.17, T03 5.44, T04 5.24, T05 5.63, T06 8.39, T07 
 T09 5.41, T10 5.03. Median **5.38 s** planning; with the 312 ms capture ~5.69 s; worst **15.1 s**.
 The six-phase batching is not done; the only speed change is the retreat = reversed descent (place
 2.09 -> 1.90 s, trial 5.96 -> 5.38 s).
+
+---
+
+## 2026-11-27 (15:45) — current state: the grasp/drop scene is 10/10 but the push that makes it cannot be planned
+
+**One-paragraph summary.** The post-push pick/drop is **10/10** on a box moved 35 mm in -y, but that
+scene is **rendered** from the box's known solids and is **not an approved scene**. The push that would
+produce it **cannot be planned** on this layout, so there is currently **no valid end-to-end run, dry or
+live**. The physical change that would unblock it is to **move the remote +35 mm in +y (away from the
+box)**, or the box -35 mm in -y; the derivation is below. Current speed: **median 5.38 s planning,
+5.69 s with the 312 ms capture, worst 15.1 s** — not under 5 s.
+
+**The push, last attempts (dry run; no threshold relaxed; no -x/+x extension):**
+- *Near wall below the flap* (z 0.260): approach and in clean; descend grazes the scene by **1.6 mm**
+  at TCP (0.3026, 0.1046, 0.2573); push not reached.
+- *Near wall at the flap's lower edge* (z 0.290): approach clean; in grazes the scene by **1.9 mm**
+  at TCP (0.3025, 0.1047, 0.3115).
+- *Near wall at z 0.276*: approach/in/descend clean (guards 47.1 / 41.6 / 17.7 mm; box 134.9 / 108.3 /
+  8.3 mm); the **push fails by 29.95 mm** at TCP (0.3026, 0.0395, 0.2735): 11.9 mm of it the remote,
+  19.3 mm the box's wall solids, the rest other scene points; self-collision 0.0.
+- *Above the flap*: there is no rigid wall (rim 0.3447 m; the flap rises above it), so contacts above
+  0.355 m are in air.
+- *Far side, from -y, hand inside the open box*: the contact is reachable and inside the zone; the
+  push end and lift are at y -0.066, **6 mm past the pick zone's y min -0.06** (zone refusal).
+- Verdict: **the robot cannot move this box from this layout** within the approved workspace.
+
+**The physical change, with the number.** The 35 mm push passes the grasp because it puts the box's
+near flap at y 0.076, giving the remote's near side (y 0.126) a **50 mm** gap. Without the push the flap
+is at 0.111 and the gap is only 15 mm. To reach 50 mm by moving the remote instead: 0.111 + 50 mm -
+0.126 = **+35 mm** (the remote's near side must reach y 0.161). So: **move the remote 35 mm in +y**, or
+the box 35 mm in -y. The box move is the one the arm cannot plan; the remote move is the actionable one.
+
+**Speed.** Median 5.38 s planning (5.69 s with capture), worst 15.1 s (first trial, cold). The six-phase
+batching attempt (one merged holding leg, one merged empty leg) is **refused by the wall guard**:
+`carry_merged` -4.9 mm into the box wall (need 31 mm), `home_merged` 38.5 mm (need 40). The six phases
+remain; the median did not move below 5 s. The only speed change kept is retreat = reversed descent.
+
+**Constraints.** The rendered scene is flagged `box_push_rendered` and is never approved; the live path
+still refuses both extensions; no threshold was relaxed. Re-perceive stands: capture 123614 is a fail
+for the 5 s budget; the retry costs ~312 ms capture + ~5.2 s grasp select.

@@ -486,6 +486,7 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         executor.nudge_hover_prior = session.nudge_hover_prior
         executor.grasp_prior = session.grasp_prior
     executor.jaw_pitch_thin_deg = float(getattr(args, "jaw_pitch_thin", 0.0) or 0.0)
+    executor.batch_place = bool(getattr(args, "batch_place", False))
     rec["jaw_pitch_thin_deg"] = executor.jaw_pitch_thin_deg
     box_holder: Dict[str, Any] = {}
 
@@ -533,6 +534,8 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     orig_move = executor.move
 
     def move(name: str, T: Any) -> None:
+        if name == "carry" and getattr(getattr(executor, "place_plan", None), "merged_hold", False):
+            name = "place_descend"
         if name in ("grasp", "place_descend"):
             w = api.table_watch(cur_run[0], name)
             ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
@@ -757,6 +760,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--jaw-pitch-thin", type=float, default=0.0,
                     help="thin objects: keep reach-aware grasps tilted about the jaw axis up to this (deg); 0 = off")
     ap.add_argument("--max-trials", type=int, default=0, help="run only the first N trials")
+    ap.add_argument("--batch-place", action="store_true",
+                    help="dry run: plan the holding and the empty return as one guarded leg each (fewer planner calls)")
     ap.add_argument("--retry-grasp", action="store_true",
                     help="dry run: after a grasp no_plan, re-perceive on the next capture once (closed loop)")
     ap.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
