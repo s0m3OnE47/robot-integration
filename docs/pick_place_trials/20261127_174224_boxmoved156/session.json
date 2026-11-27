@@ -1,0 +1,20 @@
+{
+ "source": "/home/aniket/Projects/Work/robot-integration/docs/pickplace_captures_boxmoved156.json",
+ "init_captures": [
+  "20261127_171828_boxmoved156",
+  "20261127_171828_2_boxmoved156",
+  "20261127_171829_boxmoved156",
+  "20261127_171829_2_boxmoved156",
+  "20261127_171830_boxmoved156"
+ ],
+ "table_init_ms": 254.7,
+ "planner_cold_start_ms": 58858.6,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 35.6,
+  "load": 15154.2,
+  "grasp_planner_build": 26661.9,
+  "place_planner_build": 8202.1,
+  "warm_check_plan_cspace": 88.4,
+  "graspgen_load": 8438.6
+ }
+}

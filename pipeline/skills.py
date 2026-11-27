@@ -1384,19 +1384,37 @@ class RealBackend(SkillBackend):
         if not callable(planner):
             raise SkillFailure("place_in", "unreachable", "place_in needs the cuRobo planner (--planner curobo)",
                                object_id=container)
-        cand = getattr(self, "_grasp_cand", None)
-        label = self._prompt_for(getattr(self, "_grasp_object", "") or "")
-        top = float(self.support_z()) if self.support_z is not None else float(plan.grasp[2, 3])
-        try:
-            held = HeldObject.from_grasp(label, plan.grasp, top, width_m=None if cand is None else cand.width_m)
-        except ValueError as exc:
-            raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
-        held_info = self._held_middle_offset(plan.grasp, cand, held)
         from .gripper_check import q_from_gap
 
-        widths = [w for w in (held.width, None if cand is None else cand.width_m) if w]
-        pp = planner(box, held, run_dir=getattr(self.perceive, "last_run", None),
-                     finger_q=q_from_gap(min(widths)) if widths else None)
+        def plan_for_current_grasp() -> Tuple[Any, Any, Any]:
+            plan_ = self._grasp_plan
+            cand = getattr(self, "_grasp_cand", None)
+            label = self._prompt_for(getattr(self, "_grasp_object", "") or "")
+            top = float(self.support_z()) if self.support_z is not None else float(plan_.grasp[2, 3])
+            try:
+                held_ = HeldObject.from_grasp(label, plan_.grasp, top, width_m=None if cand is None else cand.width_m)
+            except ValueError as exc:
+                raise SkillFailure("place_in", "unreachable", str(exc), object_id=container) from exc
+            info_ = self._held_middle_offset(plan_.grasp, cand, held_)
+            widths = [w for w in (held_.width, None if cand is None else cand.width_m) if w]
+            pp_ = planner(box, held_, run_dir=getattr(self.perceive, "last_run", None),
+                          finger_q=q_from_gap(min(widths)) if widths else None)
+            return held_, info_, pp_
+
+        held, held_info, pp = plan_for_current_grasp()
+        # A grasp reused from the scene cache passed collision and every guard on this capture, but its lift
+        # end decides where the carry starts. If no place plans from it, re-plan the grasp on this capture
+        # once (cache bypassed) and plan the place again. Planning only: in a dry run nothing has moved; on
+        # the robot this is only valid while the grasp has not been executed (see PICK_PLACE_LOG 17:55).
+        sel = getattr(self.executor, "last_selection", None) or {}
+        if (not pp.ok and self.plan_only and sel.get("cache") == "hit"
+                and getattr(self, "_grasp_object", None) and hasattr(self.executor, "_cache_store")):
+            self.log(f"  place refused after a cached grasp ({pp.code}); re-planning the grasp on this capture once")
+            first = {"code": pp.code, "reason": pp.reason}
+            self.executor._cache_store["grasp"] = None
+            self.grasp(self._grasp_object)
+            held, held_info, pp = plan_for_current_grasp()
+            self._replanned_after_cache = {"first_place": first, "second_place_ok": bool(pp.ok)}
         evidence = {"box": box.to_dict(), "held": {**held.to_dict(), "offset": held_info}, "place_plan": pp.to_dict()}
         if not pp.ok:
             raise SkillFailure("place_in", pp.code or "unreachable", pp.reason, evidence=evidence,

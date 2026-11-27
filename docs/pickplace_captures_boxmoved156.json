@@ -1,0 +1,68 @@
+{
+ "what": "box rendered at (0.156, 0.060), yaw 90 deg from its known solids (dry run, not an approved scene)",
+ "rearrange": {
+  "kind": "box_moved_rendered",
+  "target_xy": [
+   0.156,
+   0.06
+  ],
+  "target_yaw_deg": 90.0,
+  "from_xy": [
+   0.3856,
+   -0.0747
+  ],
+  "from_yaw_deg": 3.59,
+  "note": "rendered geometry, dry run only; not an approved scene"
+ },
+ "init": {
+  "captures": [
+   "20261127_171828_boxmoved156",
+   "20261127_171828_2_boxmoved156",
+   "20261127_171829_boxmoved156",
+   "20261127_171829_2_boxmoved156",
+   "20261127_171830_boxmoved156"
+  ]
+ },
+ "trials": [
+  {
+   "capture": "20261127_171932_boxmoved156",
+   "from": "20261127_171932"
+  },
+  {
+   "capture": "20261127_171955_boxmoved156",
+   "from": "20261127_171955"
+  },
+  {
+   "capture": "20261127_172018_boxmoved156",
+   "from": "20261127_172018"
+  },
+  {
+   "capture": "20261127_172042_boxmoved156",
+   "from": "20261127_172042"
+  },
+  {
+   "capture": "20261127_172046_boxmoved156",
+   "from": "20261127_172046"
+  },
+  {
+   "capture": "20261127_172108_boxmoved156",
+   "from": "20261127_172108"
+  },
+  {
+   "capture": "20261127_172132_boxmoved156",
+   "from": "20261127_172132"
+  },
+  {
+   "capture": "20261127_172155_boxmoved156",
+   "from": "20261127_172155"
+  },
+  {
+   "capture": "20261127_172218_boxmoved156",
+   "from": "20261127_172218"
+  },
+  {
+   "capture": "20261127_172223_boxmoved156",
+   "from": "20261127_172223"
+  }
+ ]
+}

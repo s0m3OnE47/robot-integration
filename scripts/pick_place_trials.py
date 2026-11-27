@@ -626,6 +626,12 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         if r["call"]["skill"] == "place_in":
             pp = ev.get("place_plan") or {}
             cache["drop"] = (((pp.get("attach") or {}).get("drop_candidates") or {}) or {}).get("cached")
+            dcand = ((pp.get("attach") or {}).get("drop_candidates") or {}) or {}
+            cache["drop_map"] = "hit" if dcand.get("source") == "reach_map" and dcand.get("keyed_map") else (
+                "miss" if dcand else None)
+    rp = getattr(real, "_replanned_after_cache", None)
+    if rp:
+        cache["grasp_replanned_after_place_refusal"] = rp
     if cache:
         rec["cache"] = cache
     if hasattr(executor, "timings"):
@@ -638,6 +644,14 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
 def zones(args: Any) -> tuple:
     """(pick zone, place zone): None = the approved WorkspaceBox; with --dryrun-zone-ext the named dry-run
     extensions; with --live-zone-1127 the user-approved live extension for the rearranged layout (both)."""
+    if getattr(args, "diag_zmax", None):
+        from dataclasses import replace as _rep
+
+        from pipeline.autonomy import LIVE_ZONE_1127_REARRANGED as Z
+
+        zd = _rep(Z, zmax=float(args.diag_zmax), dry_run_only=True,
+                  name=f"DIAGNOSTIC dry-run zone: live extension with z <= {float(args.diag_zmax):.3f} (not approved)")
+        return zd, zd
     if getattr(args, "live_zone_1127", False):
         if getattr(args, "dryrun_zone_ext", False):
             raise SystemExit("--live-zone-1127 and --dryrun-zone-ext are exclusive")
@@ -682,6 +696,21 @@ def workspace_flags(rec: Dict[str, Any]) -> Dict[str, Any]:
         out["place"] = verdict(pts)
     out["any_outside"] = any(v == WORKSPACE_FLAG for v in out.values())
     out["any_live_ext"] = any(v == LIVE_EXT_FLAG for v in out.values())
+    return out
+
+
+def tried_summary(tried: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """One line per place target the planner tried: where, and the first phase that refused it (or ok)."""
+    out = []
+    for e in tried or []:
+        tg = e.get("target") or {}
+        ph = e.get("phases") or {}
+        ref = next(((k, v.get("refused")) for k, v in ph.items() if isinstance(v, dict) and v.get("refused")), None)
+        out.append({"release_tcp": tg.get("release_tcp"), "pre_tcp": tg.get("pre_tcp"),
+                    "margin_mm": tg.get("opening_margin_mm"),
+                    "refused_at": None if ref is None else ref[0], "reason": None if ref is None else str(ref[1])[:240],
+                    "compensation": e.get("compensation"), "via_tcp": e.get("via_tcp")}
+                   if tg else {"refused_at": "targets", "reason": str(e.get("refused"))[:240]})
     return out
 
 
@@ -756,7 +785,8 @@ def collect_metrics(rec: Dict[str, Any], executor: Any, real: Any, args: Any) ->
         rec["place"] = {"ok": pp.ok, "reason": pp.reason, "plan_ms": round(pp.plan_ms, 1),
                         "target": None if pp.target is None else pp.target.to_dict(),
                         "phase_plan_ms": {k: v.get("plan_ms") for t in pp.tried[-1:] for k, v in t.get("phases", {}).items()},
-                        "orientations_tried": len(pp.tried), "attach": pp.attach}
+                        "orientations_tried": len(pp.tried), "attach": pp.attach,
+                        "tried": tried_summary(pp.tried)}
         if pp.ok:
             rec["place"].update({k: v for k, v in predicted_placement(executor, real).items()
                                  if k not in ("inside", "source")})
@@ -792,6 +822,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--dryrun-zone-ext", action="store_true",
                     help="DRY RUN ONLY: plan the pick and place in the named 2026-11-27 workspace extensions "
                          "(autonomy.DRYRUN_PICK_ZONE_1127 / DRYRUN_PLACE_ZONE_1127); every record is flagged")
+    ap.add_argument("--diag-zmax", type=float, default=None,
+                    help="DRY RUN ONLY diagnostic: the live extension with this z max (flagged, dry_run_only)")
     ap.add_argument("--live-zone-1127", action="store_true",
                     help="pick and place in the user-approved live extension for the rearranged 2026-11-27 layout "
                          "(autonomy.LIVE_ZONE_1127_REARRANGED: x <= 0.39, y >= -0.08, z <= 0.475); logged per record")

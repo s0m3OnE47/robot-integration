@@ -1,0 +1,719 @@
+{
+ "trial": "T06",
+ "capture": "20261127_172108_boxmoved156",
+ "dry_run": true,
+ "ok": false,
+ "stage": "place_in",
+ "reason": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)",
+ "phases": {
+  "verify_hold": {
+   "held": true,
+   "empty_certain": false,
+   "width_m": 0.034,
+   "jaw_gap_m": 0.034,
+   "source": "simulated (dry run): predicted finger stop at the object's width",
+   "samples": 15,
+   "gap_cmd_m": 0.028,
+   "plateau_mm": 0.0,
+   "reason": "jaws stopped at 34.0 mm against 34.0 mm (command 28.0 mm)",
+   "close_command": {
+    "q_cmd": 0.016,
+    "gap_cmd_m": 0.028,
+    "object_width_m": 0.034,
+    "width_source": "known",
+    "predicted_torque_nm": 2.14
+   }
+  }
+ },
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2389 m (config 0.2385, +0.4 mm), spread 1.4 mm over 5 captures, tilt 1.23 deg",
+   "top_z": 0.23891866568924255,
+   "tilt_deg": 1.2320795258081516,
+   "spread_mm": 1.4388604257014048,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.4186656892425644,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795781544.2818215,
+   "plane": [
+    0.0036831060514150786,
+    0.02118944647449522,
+    0.23781373387381802
+   ],
+   "n_points": 17380,
+   "captures": [
+    "20261127_171828_boxmoved156",
+    "20261127_171828_2_boxmoved156",
+    "20261127_171829_boxmoved156",
+    "20261127_171829_2_boxmoved156",
+    "20261127_171830_boxmoved156"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 254.7
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (+1.2 mm, 0.18 deg)",
+   "top_z": 0.24012829864933097,
+   "dz_mm": 1.2096329600884137,
+   "dtilt_deg": 0.17649895920863345,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": 1.21
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 13818.5,
+  "trial": 14306.4,
+  "capture": null
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 0.0,
+ "report": {
+  "status": "aborted",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "abort() executed: place_in failed (unreachable) while holding 'remote_control_1': stop, no second place and no auto-release; robot is still holding 'remote_control_1' (no safe auto-release)",
+  "replans": 1,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   },
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "place_in failed (unreachable) while holding 'remote_control_1': stop, no second place and no auto-release",
+    "attempt": 2,
+    "replan_of": "place_in",
+    "continues": false,
+    "steps": 1,
+    "plan": [
+     {
+      "skill": "abort",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0854,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_172108_boxmoved156"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.346290332710378,
+         0.14302577003064787,
+         0.24910494399374794
+        ],
+        "yaw_rad": 0.1539,
+        "width_m": 0.0427,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2514,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.15999230857796298,
+         0.060005210977237766,
+         0.36393677533890195
+        ],
+        "yaw_rad": -1.5611,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.36393677533890195,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "not_needed",
+     "detail": "remote_control_1: inf mm to the obstacle (>= 60 mm); no push needed",
+     "duration_s": 0.0636,
+     "evidence": {
+      "nudge_plan": {
+       "ok": false,
+       "code": "not_needed",
+       "reason": "inf mm to the obstacle (>= 60 mm)",
+       "push": null,
+       "legs": {},
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.3519,
+          0.1438
+         ],
+         "length_m": 0.1237,
+         "width_m": 0.0373,
+         "height_m": 0.0146,
+         "yaw_deg": -170.8
+        },
+        "obstacle_gap_m": Infinity
+       },
+       "tried": [],
+       "n_tried": 0,
+       "plan_ms": 16.8
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0538,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_172108_boxmoved156"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.346290332710378,
+         0.14302577003064787,
+         0.24910494399374794
+        ],
+        "yaw_rad": 0.1539,
+        "width_m": 0.0427,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2514,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.15999230857796298,
+         0.060005210977237766,
+         0.36393677533890195
+        ],
+        "yaw_rad": -1.5611,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.36393677533890195,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "grasp",
+     "code": "ok",
+     "detail": "dry run: grasp of remote_control_1 planned, not executed",
+     "duration_s": 0.4147,
+     "evidence": {
+      "object": "remote_control_1",
+      "planner": "curobo",
+      "selection": {
+       "planner": "curobo",
+       "tried": [
+        {
+         "key": "seg1#10",
+         "source": "perception",
+         "tcp_xyz": [
+          0.3289,
+          0.1374,
+          0.2519
+         ],
+         "width_mm": 46.2,
+         "branch": "normal",
+         "plan_ms": 188.0,
+         "plan_status": "Planning to lift pose succeeded.",
+         "guard": {
+          "approach": {
+           "ok": true,
+           "min_clearance_mm": 58.8
+          },
+          "grasp": {
+           "ok": true,
+           "min_clearance_mm": 6.2
+          },
+          "lift": {
+           "ok": true,
+           "min_clearance_mm": 6.2
+          }
+         }
+        }
+       ],
+       "chosen": {
+        "key": "seg1#10",
+        "source": "perception",
+        "tcp_xyz": [
+         0.3289,
+         0.1374,
+         0.2519
+        ],
+        "width_mm": 46.2,
+        "branch": "normal",
+        "plan_ms": 188.0,
+        "plan_status": "Planning to lift pose succeeded.",
+        "guard": {
+         "approach": {
+          "ok": true,
+          "min_clearance_mm": 58.8
+         },
+         "grasp": {
+          "ok": true,
+          "min_clearance_mm": 6.2
+         },
+         "lift": {
+          "ok": true,
+          "min_clearance_mm": 6.2
+         }
+        }
+       },
+       "q_cmd": [
+        0.1388,
+        0.0349,
+        0.03,
+        0.655,
+        -0.1133,
+        0.3017,
+        1.182
+       ],
+       "q_start": [
+        0.0378,
+        -0.8342,
+        1.0169,
+        0.9141,
+        -1.2116,
+        0.0369,
+        1.1234
+       ],
+       "select_ms": 378.8,
+       "cache": "hit"
+      },
+      "grasp_tcp_xyz": [
+       0.3289,
+       0.1374,
+       0.2519
+      ],
+      "width_mm": 46.2
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "verify_hold",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "verify_hold",
+     "code": "ok",
+     "detail": "holding remote_control_1",
+     "duration_s": 0.0001,
+     "evidence": {
+      "held": true,
+      "empty_certain": false,
+      "width_m": 0.034,
+      "jaw_gap_m": 0.034,
+      "source": "simulated (dry run): predicted finger stop at the object's width",
+      "samples": 15,
+      "gap_cmd_m": 0.028,
+      "plateau_mm": 0.0,
+      "reason": "jaws stopped at 34.0 mm against 34.0 mm (command 28.0 mm)",
+      "close_command": {
+       "q_cmd": 0.016,
+       "gap_cmd_m": 0.028,
+       "object_width_m": 0.034,
+       "width_source": "known",
+       "predicted_torque_nm": 2.14
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "place_in",
+     "args": {
+      "container": "box_2"
+     }
+    },
+    "result": {
+     "ok": false,
+     "skill": "place_in",
+     "code": "unreachable",
+     "detail": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)",
+     "duration_s": 13.1999,
+     "evidence": {
+      "box": {
+       "box_id": "box_2",
+       "centre_xyz": [
+        0.16,
+        0.06,
+        0.3639
+       ],
+       "yaw_rad": -1.5708,
+       "inner_l_m": 0.32398936623069957,
+       "inner_w_m": 0.0677225989741803,
+       "wall_m": 0.005,
+       "floor_z": 0.2389,
+       "rim_z": 0.3639,
+       "release_z": 0.36993677533890196,
+       "release_mode": "above_rim",
+       "source": "pickplace_perception session box (cached)",
+       "perception_cuboids": 180
+      },
+      "held": {
+       "label": "remote_control_1",
+       "dims_m": [
+        0.114,
+        0.034,
+        0.0146
+       ],
+       "dims_source": "known; middle +24 mm from the grasp, length axis 8 deg from tool X (segment)",
+       "centre_in_tcp_m": [
+        0.0235,
+        0.0001,
+        0.0057
+       ],
+       "bottom_below_tcp_m": 0.013,
+       "offset": {
+        "applied": true,
+        "offset_m": 0.0235,
+        "raw_offset_m": 0.0235,
+        "middle_xy": [
+         0.3514730141128171,
+         0.14382973791645173
+        ],
+        "major_xy": [
+         0.988180873669348,
+         0.1532924033149849
+        ],
+        "major_vs_tool_x_deg": 7.5051,
+        "extent_m": 0.1163,
+        "grasp_inside_end_m": 0.0348
+       }
+      },
+      "place_plan": {
+       "ok": false,
+       "code": "unreachable",
+       "reason": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)",
+       "target": null,
+       "legs": {},
+       "tried": [
+        {
+         "refused": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)"
+        }
+       ],
+       "plan_ms": 0.0,
+       "attach": {
+        "place_zone": {
+         "name": "approved WorkspaceBox",
+         "dry_run_only": false,
+         "frame": "openarm_body_link0",
+         "x": [
+          0.16,
+          0.33
+         ],
+         "y": [
+          -0.06,
+          0.36
+         ],
+         "z": [
+          0.15,
+          0.45
+         ]
+        },
+        "drop_candidates": {
+         "n": 0,
+         "ms": 13196.2,
+         "keyed_map": null,
+         "source": null
+        }
+       },
+       "merged_hold": false,
+       "merged_return": false
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "abort",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "abort",
+     "code": "ok",
+     "detail": "stopped",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 85.4
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "not_needed",
+   "detail": "remote_control_1: inf mm to the obstacle (>= 60 mm); no push needed",
+   "ms": 63.6
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 53.8
+  },
+  {
+   "skill": "grasp",
+   "ok": true,
+   "code": "ok",
+   "detail": "dry run: grasp of remote_control_1 planned, not executed",
+   "ms": 414.7
+  },
+  {
+   "skill": "verify_hold",
+   "ok": true,
+   "code": "ok",
+   "detail": "holding remote_control_1",
+   "ms": 0.1
+  },
+  {
+   "skill": "place_in",
+   "ok": false,
+   "code": "unreachable",
+   "detail": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)",
+   "ms": 13199.9
+  },
+  {
+   "skill": "abort",
+   "ok": true,
+   "code": "ok",
+   "detail": "stopped",
+   "ms": 0.0
+  }
+ ],
+ "grasp": {
+  "tcp_xyz": [
+   0.3289,
+   0.1374,
+   0.2519
+  ],
+  "width_mm": 46.2,
+  "source": "perception",
+  "branch": "normal",
+  "plan_ms": 188.0,
+  "select_ms": 378.8,
+  "candidates_tried": 1,
+  "settled_error_mm": [
+   -0.0,
+   -1.6,
+   -0.6
+  ]
+ },
+ "branches": [
+  "normal"
+ ],
+ "place": {
+  "ok": false,
+  "reason": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)",
+  "plan_ms": 0.0,
+  "target": null,
+  "phase_plan_ms": {},
+  "orientations_tried": 1,
+  "attach": {
+   "place_zone": {
+    "name": "approved WorkspaceBox",
+    "dry_run_only": false,
+    "frame": "openarm_body_link0",
+    "x": [
+     0.16,
+     0.33
+    ],
+    "y": [
+     -0.06,
+     0.36
+    ],
+    "z": [
+     0.15,
+     0.45
+    ]
+   },
+   "drop_candidates": {
+    "n": 0,
+    "ms": 13196.2,
+    "keyed_map": null,
+    "source": null
+   }
+  },
+  "tried": [
+   {
+    "refused_at": "targets",
+    "reason": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)"
+   }
+  ]
+ },
+ "legs": {
+  "approach": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 58.8
+   },
+   "points": 14,
+   "exec_s": 4.29
+  },
+  "grasp": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 6.2
+   },
+   "points": 13,
+   "exec_s": 4.03
+  },
+  "lift": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 6.2
+   },
+   "points": 12,
+   "exec_s": 3.43
+  }
+ },
+ "exec_s_total_at_speed": 11.8,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "pick": "inside approved workspace",
+  "any_outside": false,
+  "any_live_ext": false
+ },
+ "zones": {
+  "pick": "approved WorkspaceBox",
+  "place": "approved WorkspaceBox"
+ },
+ "cache": {
+  "grasp": "hit",
+  "drop": null
+ },
+ "stage_timings": {
+  "grasp_world_ms": 305.6
+ },
+ "grasp_sampler_cache_hits": 3
+}

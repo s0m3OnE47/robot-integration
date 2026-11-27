@@ -23,20 +23,36 @@ def _Rz(yaw: float) -> np.ndarray:
     return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
 
 
-def _cuboid_arrays(box: dict, delta_xy) -> list:
+def move_cuboid(c: dict, delta_xy, rot_rad: float = 0.0, pivot_xy=None) -> dict:
+    """A box cuboid rotated by ``rot_rad`` about ``pivot_xy`` (the box centre), then moved by ``delta_xy``."""
+    import copy
+    c = copy.deepcopy(c)
+    p = c['pose']
+    if rot_rad:
+        px, py = (float(v) for v in pivot_xy)
+        dx, dy = p[0] - px, p[1] - py
+        cr, sr = np.cos(rot_rad), np.sin(rot_rad)
+        p[0], p[1] = px + cr * dx - sr * dy, py + sr * dx + cr * dy
+        yaw = 2.0 * np.arctan2(float(p[6]), float(p[3])) + rot_rad
+        p[3], p[4], p[5], p[6] = float(np.cos(yaw / 2)), 0.0, 0.0, float(np.sin(yaw / 2))
+    p[0] += float(delta_xy[0]); p[1] += float(delta_xy[1])
+    return c
+
+
+def _cuboid_arrays(box: dict, delta_xy, rot_rad: float = 0.0, pivot_xy=None) -> list:
     out = []
     for c in box.get('collision_cuboids') or []:
         if str(c.get('name', '')).startswith('box_flap'):
             continue
-        p = list(c['pose'])
-        p[0] += float(delta_xy[0]); p[1] += float(delta_xy[1])
+        p = list(move_cuboid(c, delta_xy, rot_rad, pivot_xy)['pose'])
         qw, qz = float(p[3]), float(p[6])
         yaw = 2.0 * np.arctan2(qz, qw)
         out.append((np.asarray(p[:3], float), _Rz(yaw), np.asarray(c['dims'], float) / 2.0))
     return out
 
 
-def render(run_dir: Path, box: dict, delta_xy, table_z: float, out_dir: Path) -> Path:
+def render(run_dir: Path, box: dict, delta_xy, table_z: float, out_dir: Path, rot_rad: float = 0.0,
+           pivot_xy=None) -> Path:
     run_dir, out_dir = Path(run_dir), Path(out_dir)
     if out_dir.exists():
         shutil.rmtree(out_dir)
@@ -59,7 +75,7 @@ def render(run_dir: Path, box: dict, delta_xy, table_z: float, out_dir: Path) ->
     d_new[boxmask] = t_table[boxmask]
     s_new[boxmask] = 0
     # ray-cast the known solids at the pushed pose
-    for centre, R, half in _cuboid_arrays(box, delta_xy):
+    for centre, R, half in _cuboid_arrays(box, delta_xy, rot_rad, pivot_xy):
         ol = (o - centre) @ R
         dl = dirs @ R
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -76,7 +92,7 @@ def render(run_dir: Path, box: dict, delta_xy, table_z: float, out_dir: Path) ->
     meta_p = out_dir / 'meta.json'
     meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
     meta.update(box_push_rendered=True, box_push_source=run_dir.name,
-                box_push_delta_xy=[float(v) for v in delta_xy],
+                box_push_delta_xy=[float(v) for v in delta_xy], box_push_rot_deg=float(np.degrees(rot_rad)),
                 box_push_geometry_source=box.get('source', ''))
     meta_p.write_text(json.dumps(meta, indent=1))
     return out_dir

@@ -726,3 +726,68 @@ closed-finger cuRobo, every guard, no push or nudge).
 every trial that drops the remote, a person takes it out of the box and puts it back where it lies now. That is
 left of the box, about 4.5 cm from the desk's front edge, centre near (0.352, 0.144) in the body frame, the
 long axis along the desk, buttons up. Then the next trial re-captures (a grasp-cache miss).
+
+## 2026-11-27 (18:00) — the four failure kinds explained; keyed drop map; table check cause
+
+Dry run only; nothing moved; no limit changed. Same ten captures as the 17:19 batch, replayed
+(`docs/pickplace_captures_1127_rearranged10.json`), with the user-approved live zone unless stated.
+
+**Per failure (17:19 batch):**
+
+| trial(s) | what blocked it | measured fix | higher z? | box move? |
+|---|---|---|---|---|
+| T01, T02, T05: no drop pose | Search order, not a limit. The 12 drops tried were the widest-margin ones (22.7 mm), all at y −0.077 … −0.080, where the arm has no droop-compensated pose. The reachable drops (18 mm margin, y −0.072/−0.073) ranked below the 12-target cut. | Keyed reachable-drop map (below): **all three pass** (`rearr10_map3`). | not needed: passing pre-release z 0.4745 ≤ 0.475 | not needed |
+| T03 (carry 14.8 mm), T10 (carry 6.0 mm in `rearr10_map2`) | The grasp was reused from T01's capture (cache hit; collision and guards passed). Its lift end leaves no droop-compensated straight rise to the drop height, so the carry is a direct joint move past the near wall, 6–25 mm from it (40 mm needed). | Re-plan the grasp on the trial's own capture once when the place refuses after a cached grasp: **both pass** (`rearr10_map3`; also `t03t10_livezone`). | **0 mm**: a dry-run zone with z ≤ 0.525 passes them at pre-release z 0.4745, inside 0.475 (`DIAG_z525`) | not needed |
+| T04, T09: no grasp | The capture shows 915–960 depth points 8–11.5 mm above the table within 3 cm of the remote that are not the remote. Most passing frames show 0–282; T07 shows 615 and passed only because its cached grasp still cleared. The cached grasp collides with them and reach finds 0/14 grasps. This is table-depth error (see the table check below), not geometry. | Not fixed by z or by a box move. Fix the depth exposure on the desk; not measured, the camera is not changed here. | no | no |
+
+**Box moved, stock zone (`run_box_moved.py`, `20261127_174224_boxmoved156`): 0/10.**
+- At the requested (0.214, 0.06), turned 90°, the box's flap solids come **2.8 mm** from the remote (walls alone
+  33 mm). The nearest pose with ≥ 60 mm is **(0.156, 0.06)** (58 mm in −x). The box is rendered there from its
+  known walls, with the flap solids in the collision world. Perceived back at (0.160, 0.060), yaw −90°, rim 0.364 m,
+  outer width 78 mm (the measured box is 93 mm).
+- 5/10 fail at the scan: the remote's candidates are past x 0.33, as before. 1/10: no grasp. 4/10: **no drop target in the stock zone**.
+- Every geometric drop over this box has pre-release z ≥ **0.4619 m**: **11.9 mm over the stock 0.45**. No drop
+  margin exists to report, because no drop is in the zone. This box's height (rim 125 mm above the table) rules out
+  the stock zone anywhere. The approved live extension (z 0.475) would admit 98 geometric drops (not IK-checked).
+
+**Result with both fixes, approved live zone, same ten captures (`20261127_175223_rearr10_map3`): 8/10.**
+- T01–T03 and T05–T08, T10 pass; T04 and T09 fail at the grasp (depth).
+- Settled drop margin 18.0–19.0 mm. Pre-release z 0.4745: **0.5 mm** under 0.475. Grasp TCP inside the approved
+  WorkspaceBox from T03 on. The place uses the live extension (x 0.353–0.372, y −0.072/−0.073).
+
+**Speed: keyed reachable-drop map** (`scripts/build_drop_map.py`, `drop_place.load_reach_map(box=)`).
+- Built once from the session box: 506 in-zone drops, **64 reachable**, 67 s (geometry 39 s, IK 25 s), stored as
+  `docs/drop_search/left_reach_map_1127_rearranged.json`.
+- Used only when the box matches its key (3 mm, 2°, 3 mm rim, the scene-cache tolerances). Every leg is
+  re-planned and re-guarded.
+- Hold model: the object's centre is 5.7 mm below the TCP (as measured in the trials). A 3 mm model put the
+  borderline drops under the 5 mm rim rule and the map contributed nothing (`rearr10_map`).
+
+| same ten captures, planning only | drop search | trial (grasp-cache hit) median / worst | cold first trial |
+|---|---|---|---|
+| map miss (`rearr10_map`, geometric search) | 18.4–20.3 s | 21.1 s / 23.4 s | 22.2 s |
+| **map hit** (`rearr10_map3`) | **0.31–0.41 s** | **2.94 s / 3.14 s** (T03 re-plan: 9.1 s) | 4.1 s |
+
+**Fresh captures, end to end with the camera (`20261127_175547_rearr10_fresh_map`): 7/10, but on a moved scene.**
+Between 17:22 and 17:55 the box was moved. The session box is now (0.347, −0.033), yaw −3.5°, rim 0.353 m (it
+was (0.386, −0.075), 3.6°, 0.364), and the room door is open. The keyed map correctly **missed** (57 mm away).
+The older unkeyed 12:34-scene maps fit the new box, so the drop search still took 0.31–0.36 s.
+- Passing trials, grasp-cache hit, end to end: median **3.68 s**, worst **3.93 s** (capture 0.28–0.64 s).
+- Grasp-cache miss T04: 4.78 s (pass). Cold first trial T01: 7.73 s (fail).
+- Failures: T01 and T02, descend guard −3.2 mm into the near wall; T03, no grasp after the re-plan.
+- Pre-release z 0.4647 (10 mm under 0.475), margins 16.8–18.3 mm.
+
+**Table check (3.2–4.2 mm spread against 3 mm): depth on a clipped white desk, not a real table change and not
+sensor noise.**
+- In the left image, **20–23 % of the desk pixels are at ≥ 250 of 255** (right image 14–19 %); the desk patch reads 253.
+- Clipped pixels have no texture to match, so the stereo depth there is interpolated.
+- The clipped share rose from 19.6–21.2 % (16:51–16:59) to 21.0–23.3 % (17:05–17:22). The table-top scatter rose
+  with it: sd 0.25–0.65 mm before, 0.7–1.6 mm after, range up to 4.4 mm within one second of frames.
+- Mean brightness stayed at 128–129.5, and frame-to-frame noise on the unclipped wall stayed 2.1–2.4 grey levels,
+  so the sensor got no noisier. The images show the desk unchanged.
+- The per-frame correlation of clipped share with table top is weak (0.28), so this is the likely cause, not a proven one.
+- The fix is lower or fixed exposure on the stream, or a matte, textured mat on the desk. Neither is changed here;
+  the 3 mm limit is unchanged.
+
+**Open for live:** the grasp re-plan after a refused place is valid only before the grasp executes. On the robot,
+`place_in` is planned after the hold, so live needs the place planned **before** the grasp is executed. Live stays off.

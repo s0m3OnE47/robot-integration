@@ -1,0 +1,21 @@
+{
+ "source": "docs/pick_place_trials/20261127_171828_rearr_livezone10b",
+ "init": {
+  "captures": [
+   "20261127_171828",
+   "20261127_171828_2",
+   "20261127_171829",
+   "20261127_171829_2",
+   "20261127_171830"
+  ]
+ },
+ "trials": [
+  {
+   "capture": "20261127_172018"
+  },
+  {
+   "capture": "20261127_172223"
+  }
+ ],
+ "what": "T03 and T10 of the rearranged ten (carry-guard failures), for the z diagnostic"
+}

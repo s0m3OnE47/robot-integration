@@ -109,3 +109,29 @@ def test_drop_targets_filter_by_zone_before_the_top_n_cut():
         assert zone.contains(t.T_release[:3, 3]) and zone.contains(t.T_pre[:3, 3])
     none = WorkspaceBox(xmin=0.0, xmax=0.01, ymin=-1.0, ymax=1.0, zmin=0.0, zmax=1.0, name="none")
     assert DP.drop_targets(box, held, reach_map=[], limit=12, zone=none) == []
+
+
+def test_keyed_drop_map_is_used_only_for_its_box_pose(tmp_path, monkeypatch):
+    """A map with a box_key is used only when the box matches (3 mm, 2 deg, 3 mm rim); legacy maps always."""
+    import json
+
+    box = _box()
+    key = DP.box_key(box)
+    entry = {"T_release": np.eye(4).ravel().tolist(), "yaw": 0.0, "roll": 0.0, "pitch": 0.0}
+    (tmp_path / "left_reach_map_keyed.json").write_text(json.dumps({"box_key": key, "entries": [entry, entry]}))
+    (tmp_path / "left_reach_map_legacy.json").write_text(json.dumps({"entries": [entry]}))
+    monkeypatch.setattr(DP, "REACH_MAP", tmp_path / "left_reach_map_x.json")
+    DP._MAP_CACHE.clear()
+    info = {}
+    assert len(DP.load_reach_map(box=box, info=info)) == 3 and info["keyed_map"] == "left_reach_map_keyed.json"
+    moved = BoxGeometry(box_id="box", centre_xyz=(0.39 + 0.004, -0.13, 0.35), yaw_rad=box.yaw_rad,
+                        inner_l_m=box.inner_l_m, inner_w_m=box.inner_w_m, wall_m=0.005, floor_z=0.241, rim_z=0.351)
+    info = {}
+    assert len(DP.load_reach_map(box=moved, info=info)) == 1 and info["keyed_map"] is None
+    turned = BoxGeometry(box_id="box", centre_xyz=box.centre_xyz, yaw_rad=box.yaw_rad + math.radians(180.5),
+                         inner_l_m=box.inner_l_m, inner_w_m=box.inner_w_m, wall_m=0.005, floor_z=0.241, rim_z=0.351)
+    assert DP.box_key_matches(DP.box_key(turned), key)          # a box is symmetric under 180 deg
+    lower = BoxGeometry(box_id="box", centre_xyz=box.centre_xyz, yaw_rad=box.yaw_rad, inner_l_m=box.inner_l_m,
+                        inner_w_m=box.inner_w_m, wall_m=0.005, floor_z=0.241, rim_z=0.351 - 0.004)
+    assert not DP.box_key_matches(DP.box_key(lower), key)
+    DP._MAP_CACHE.clear()

@@ -520,7 +520,8 @@ class CuroboPickExecutor:
             else:
                 td = time.perf_counter()
                 drops = dp.drop_targets(box, held, prior=self.place_prior, zone=zone)
-                plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
+                plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1),
+                                                  **getattr(dp.drop_targets, "last_info", {})}
                 if self.scene_key is not None:
                     self._cache_store["drop"] = {"key": self.scene_key, "held": held_key, "drops": list(drops)}
             targets = list(targets) + drops

@@ -239,9 +239,32 @@ __all__ = ["tilted_tool", "object_corners", "settled_footprint", "evaluate_drop"
 REACH_MAP = __import__("pathlib").Path(__file__).resolve().parents[1] / "docs" / "drop_search" / "left_reach_map_1127.json"
 
 
-def load_reach_map(path: Any = None) -> List[Dict[str, Any]]:
+# A keyed map is used only for the box pose it was built for: the same tolerances as the scene cache
+# (``scene_cache``: 3 mm position, 2 deg yaw, 3 mm top), which cover the session box's frame-to-frame scatter.
+BOX_KEY_TOL = {"xy_m": 0.003, "yaw_deg": 2.0, "rim_m": 0.003}
+
+
+def box_key(box: Any) -> Dict[str, float]:
+    c = np.asarray(box.centre_xyz, dtype=np.float64)
+    return {"x": round(float(c[0]), 4), "y": round(float(c[1]), 4), "yaw_deg": round(math.degrees(float(box.yaw_rad)), 2),
+            "rim_z": round(float(box.rim_z), 4), "inner_l": round(float(box.inner_l_m), 4),
+            "inner_w": round(float(box.inner_w_m), 4)}
+
+
+def box_key_matches(a: Optional[Dict[str, float]], b: Optional[Dict[str, float]]) -> bool:
+    if not a or not b:
+        return False
+    dyaw = (a["yaw_deg"] - b["yaw_deg"] + 90.0) % 180.0 - 90.0          # a box is symmetric under 180 deg
+    return (math.hypot(a["x"] - b["x"], a["y"] - b["y"]) <= BOX_KEY_TOL["xy_m"]
+            and abs(dyaw) <= BOX_KEY_TOL["yaw_deg"] and abs(a["rim_z"] - b["rim_z"]) <= BOX_KEY_TOL["rim_m"])
+
+
+def load_reach_map(path: Any = None, box: Any = None, info: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """Release TCP orientations/positions the offline search found reachable (droop-compensated IK,
-    release guard, held-object clearance, pre-release). A prior only: every entry is re-checked online."""
+    release guard, held-object clearance, pre-release). A prior only: every entry is re-checked online.
+
+    Maps that carry a ``box_key`` are used only when ``box`` matches it; legacy maps (no key) are always
+    merged, as before. ``info`` gets {"keyed_map": file name or None}."""
     import json
     from pathlib import Path
 
@@ -251,11 +274,20 @@ def load_reach_map(path: Any = None) -> List[Dict[str, Any]]:
     files = sorted(REACH_MAP.parent.glob("left_reach_map_*.json"))    # every offline map (one per box position)
     key = tuple((str(p), p.stat().st_mtime) for p in files)
     if _MAP_CACHE.get("key") != key:
-        out: List[Dict[str, Any]] = []
-        for p in files:
-            out += list(json.loads(p.read_text()).get("entries", []))
-        _MAP_CACHE.update(key=key, entries=out)
-    return list(_MAP_CACHE["entries"])
+        maps = [(p.name, json.loads(p.read_text())) for p in files]
+        _MAP_CACHE.update(key=key, maps=maps)
+    out: List[Dict[str, Any]] = []
+    bk = None if box is None else box_key(box)
+    hit = None
+    for name, m in _MAP_CACHE["maps"]:
+        if m.get("box_key") is None:
+            out += list(m.get("entries", []))
+        elif bk is not None and box_key_matches(bk, m["box_key"]):
+            out += list(m.get("entries", []))
+            hit = name
+    if info is not None:
+        info["keyed_map"] = hit
+    return out
 
 
 _MAP_CACHE: Dict[str, Any] = {}
@@ -293,7 +325,8 @@ def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]
         return bool(zone.contains(p) and zone.contains(p + np.array([0.0, 0.0, pre_above_m])))
 
     rows = []
-    for e in (load_reach_map() if reach_map is None else reach_map):
+    info: Dict[str, Any] = {}
+    for e in (load_reach_map(box=box, info=info) if reach_map is None else reach_map):
         T = np.asarray(e["T_release"], dtype=np.float64).reshape(4, 4)
         To = T @ T_obj_tcp
         ev = evaluate_drop(box, To, dims, min_margin_m=min_margin_m)
@@ -304,6 +337,7 @@ def drop_targets(box: Any, held: Any, *, reach_map: Optional[List[Dict[str, Any]
                  if in_zone(d.T_release)]
         for d in cands[: 50 * limit]:
             rows.append((d.T_release, d.T_obj, d.drop, d.yaw, d.roll, d.pitch, "geometric_search"))
+    drop_targets.last_info = {"keyed_map": info.get("keyed_map"), "source": rows[0][6] if rows else None}
     # ``prior``: what full planning made of each release pose earlier in this session (same scene, every
     # trial still plans and checks everything). Poses that planned before go first, poses that only ever
     # failed go last; the geometry decides within each group.
