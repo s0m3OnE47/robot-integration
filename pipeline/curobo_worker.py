@@ -25,6 +25,8 @@ pipeline/ffs_worker.py framing. Planning only: nothing here talks to the robot.
   {"cmd": "plan_pose"} + f32 7 q_start + f32 4 x 4 goal TCP pose            -> {"ok", "success", "status",
          "ms", "traj": {"q", "dt", "n_full"}, "q_end"}
   {"cmd": "plan_cspace"} + f32 7 q_start + f32 7 q_goal                     -> same as plan_pose
+  {"cmd": "plan_waypoints", "n": K} + f32 7 q_start + f32 K x 4 x 4 ordered TCP poses
+                                                                           -> same as plan_pose
   {"cmd": "quit"}
 """
 
@@ -443,6 +445,12 @@ def place_cmd(r: "Runner", hdr: dict, proto_in) -> dict:
     elif cmd == "plan_cspace":
         qg = np.frombuffer(_read_exact(proto_in, r.dof * 4), np.float32).copy()
         res = pl.plan_cspace(js(qg), js(q0), max_attempts=int(hdr.get("attempts", 10)))
+    elif cmd == "plan_waypoints":
+        k = int(hdr["n"])
+        W = np.frombuffer(_read_exact(proto_in, k * 64), np.float32).reshape(k, 4, 4).astype(np.float64)
+        goal = GoalToolPose.from_poses({r.link: r._pose(W)}, num_goalset=k)
+        res = pl.plan_pose_waypoints(goal, js(q0), path_tolerance=(0.01, 0.10), final_tolerance=(0.005, 0.05),
+                                     max_attempts=int(hdr.get("attempts", 10)))
     else:
         raise ValueError(f"unknown place cmd {cmd}")
     torch.cuda.synchronize()

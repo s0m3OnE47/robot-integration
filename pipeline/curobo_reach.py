@@ -436,6 +436,14 @@ class CuroboReach:
         with self._lock:
             return self._call({"cmd": "plan_cspace", "attempts": int(attempts)}, q0.tobytes() + qg.tobytes())
 
+    def plan_waypoints(self, q_start: Sequence[float], poses: Sequence[np.ndarray], attempts: int = 10) -> Dict[str, Any]:
+        """One trajectory through ordered TCP poses (cuRobo ``plan_pose_waypoints``), world unchanged."""
+        q0 = np.asarray(q_start, dtype=np.float32).reshape(self.dof)
+        W = np.asarray(poses, dtype=np.float32).reshape(-1, 4, 4)
+        with self._lock:
+            return self._call({"cmd": "plan_waypoints", "n": int(len(W)), "attempts": int(attempts)},
+                              q0.tobytes() + W.tobytes())
+
     # -- reach with droop ------------------------------------------------------
     def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, max_iters: int = 6, tol_m: float = 5e-4,
               accept_mm: float = 5.0, min_margin_rad: Optional[float] = None,
@@ -641,6 +649,9 @@ class BranchFirstReach:
 
     def plan_cspace(self, *a: Any, **kw: Any) -> Dict[str, Any]:
         return self.normal.plan_cspace(*a, **kw)
+
+    def plan_waypoints(self, *a: Any, **kw: Any) -> Dict[str, Any]:
+        return self.normal.plan_waypoints(*a, **kw)
 
     @property
     def peak_mib(self) -> float:

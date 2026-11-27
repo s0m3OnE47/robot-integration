@@ -136,6 +136,9 @@ class CuroboPickExecutor:
         from .autonomy import check_scales
 
         check_scales(velocity_scale, acceleration_scale)   # refuses anything over the 0.25 ceiling
+        self.timings: Dict[str, float] = {}
+        self.time_waypoints = False
+        self.waypoint_result: Dict[str, Any] = {}
         self.velocity_scale = float(velocity_scale)
         self.acceleration_scale = float(acceleration_scale)
         from .droop import BIMANUAL_URDF, ChainModel, GravityModel
@@ -232,11 +235,17 @@ class CuroboPickExecutor:
             self._q_home = np.asarray(home_joints(self.gm.model, self._home_xyz or DEFAULT_HOME_XYZ), dtype=np.float64)
         return self._q_home
 
+    def _timed(self, key: str, fn: Any, *a: Any, **kw: Any) -> Any:
+        t = time.perf_counter()
+        r = fn(*a, **kw)
+        self.timings[key] = self.timings.get(key, 0.0) + (time.perf_counter() - t) * 1e3
+        return r
+
     # -- selection + planning ------------------------------------------------------
     def _world_for(self, run_dir: Optional[Path], target_mask: Optional[np.ndarray]) -> Dict[str, Any]:
         top = float(self._scene().table_top_z)
         if run_dir is None or not (Path(run_dir) / "depth.npy").exists():
-            return self.reach().set_world(table_top_z=top, solvers=("ik", "checker", "grasp"))
+            return self._timed("grasp_world_ms", self.reach().set_world, table_top_z=top, solvers=("ik", "checker", "grasp"))
         from . import calib as calib_mod
         from . import obstacles as ob
         from .grasp_sampler import mask_points
@@ -252,8 +261,8 @@ class CuroboPickExecutor:
             import cv2
 
             excl = mask_points(depth, cv2.dilate(target_mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0]
-        return self.reach().set_world(table_top_z=top, points_body=pts, exclude_points=excl,
-                                      solvers=("ik", "checker", "grasp"))
+        return self._timed("grasp_world_ms", self.reach().set_world, table_top_z=top, points_body=pts,
+                           exclude_points=excl, solvers=("ik", "checker", "grasp"))
 
     def _reach_aware(self, run_dir: Path, seg_id: str, seg_info: Dict[str, Any], box: Any,
                      use_prior: bool = True) -> List[Any]:
@@ -499,7 +508,8 @@ class CuroboPickExecutor:
                     d, _ = cKDTree(excl).query(pts, distance_upper_bound=0.02)
                     pts = pts[~np.isfinite(d)]
         r = self.reach()
-        w = r.set_world(table_top_z=top, points_body=pts, extra_cuboids=box.curobo_cuboids(), solvers=("place",))
+        w = self._timed("place_world_ms", r.set_world, table_top_z=top, points_body=pts,
+                        extra_cuboids=box.curobo_cuboids(), solvers=("place",))
         plan.attach["world"] = dict(w)
         scene_b = pb.scene_with_box(self.scene, box)
         guard_b = TrajectoryGuard(scene_b, self.arm, droop=True, log=lambda *_: None)
@@ -514,7 +524,8 @@ class CuroboPickExecutor:
                 rec["phases"]["zone"] = {"refused": "; ".join(out_of_zone)}
                 plan.reason, plan.code = f"{self.place_zone_name}: " + "; ".join(out_of_zone), "outside_workspace"
                 continue
-            att = r.attach(q0, (held.length, held.width, held.height), held.T_obj_tcp, finger_q=finger_q)
+            att = self._timed("place_attach_ms", r.attach, q0, (held.length, held.width, held.height),
+                              held.T_obj_tcp, finger_q=finger_q)
             plan.attach.update({"spheres": att.get("spheres"), "sphere_bbox_tcp": att.get("sphere_bbox_tcp"),
                                 "finger_q": finger_q})
             legs: Dict[str, Leg] = {}
@@ -524,10 +535,12 @@ class CuroboPickExecutor:
             # so the command is the configuration whose SETTLED pose is the target. Planned as joint goals,
             # which also hold the normal branch. Pre-place is solved near the carry start, release near
             # the pre-place (``continuity``), so the descent is a short joint move.
-            q_pre, i_pre = self.gm.compensate(tgt.T_pre, q0=q0, orient=True, continuity=True)
+            q_pre, i_pre = self._timed("place_compensate_ms", self.gm.compensate, tgt.T_pre, q0=q0,
+                                       orient=True, continuity=True)
             q_rel = i_rel = None
             if q_pre is not None:
-                q_rel, i_rel = self.gm.compensate(tgt.T_release, q0=q_pre, orient=True, continuity=True)
+                q_rel, i_rel = self._timed("place_compensate_ms", self.gm.compensate, tgt.T_release,
+                                           q0=q_pre, orient=True, continuity=True)
             rec["compensation"] = {"pre": None if q_pre is None else {k: i_pre.get(k) for k in
                                                                       ("residual_mm", "margin_rad", "sag_at_solution_mm")},
                                    "release": None if q_rel is None else {k: i_rel.get(k) for k in
@@ -554,7 +567,8 @@ class CuroboPickExecutor:
                     T_via[:3, 3] = [T_lift[0, 3], T_lift[1, 3], tgt.T_pre[2, 3]]
                     if not zone.contains(T_via[:3, 3]):
                         continue
-                    q_via, i_via = self.gm.compensate(T_via, q0=q0, orient=True, continuity=True)
+                    q_via, i_via = self._timed("place_compensate_ms", self.gm.compensate, T_via, q0=q0,
+                                               orient=True, continuity=True)
                     if q_via is not None:
                         tgt.T_via = T_via
                         rec["via_tcp"] = [round(float(v), 4) for v in T_via[:3, 3]]
@@ -572,7 +586,7 @@ class CuroboPickExecutor:
                     return None
                 leg = Leg(name, names, np.asarray(res["traj"]["q"], dtype=np.float64), float(res["traj"]["dt"]))
                 try:
-                    rep = guard_b(f"place_{name}", leg.as_trajectory())
+                    rep = self._timed("place_guard_ms", guard_b, f"place_{name}", leg.as_trajectory())
                     leg.guard = {"ok": True, "min_clearance_mm": round(float(rep.min_clearance_m) * 1e3, 1),
                                  "worst": f"{rep.worst_point} vs {rep.worst_box}"}
                 except Exception as exc:  # noqa: BLE001 - any refusal refuses the orientation
@@ -625,7 +639,8 @@ class CuroboPickExecutor:
                     if not zone.contains(T_try[:3, 3]):
                         i_exit = {"reason": f"exit {zone.reject_reason(T_try[:3, 3])}"}
                         continue
-                    q_exit, i_exit = self.gm.compensate(T_try, q0=q_pre, orient=True, continuity=True)
+                    q_exit, i_exit = self._timed("place_compensate_ms", self.gm.compensate, T_try,
+                                                 q0=q_pre, orient=True, continuity=True)
                     if q_exit is not None:
                         T_exit = T_try
                         break
@@ -648,7 +663,7 @@ class CuroboPickExecutor:
                 elif leg_d.guard.get("ok"):
                     lg = Leg("retreat", names, np.asarray(leg_d.q, dtype=np.float64)[::-1], leg_d.dt)
                     try:
-                        rep = guard_b("place_retreat", lg.as_trajectory())
+                        rep = self._timed("place_guard_ms", guard_b, "place_retreat", lg.as_trajectory())
                         lg.guard = {"ok": True, "min_clearance_mm": round(float(rep.min_clearance_m) * 1e3, 1),
                                     "worst": f"{rep.worst_point} vs {rep.worst_box}", "reused_descend": True}
                     except Exception as exc:  # noqa: BLE001
@@ -687,6 +702,19 @@ class CuroboPickExecutor:
                 plan.merged_hold, plan.merged_return = merged_hold, merged_return
                 plan.reason = (f"placed at yaw {math.degrees(tgt.yaw):.0f} deg, all phases guarded"
                                + ("; merged hold/return" if (merged_hold or merged_return) else ""))
+                if self.time_waypoints:
+                    # multi-goal check: one trajectory through pre -> release -> pre -> exit -> home, same world
+                    try:
+                        r.attach(q0, (held.length, held.width, held.height), held.T_obj_tcp, finger_q=finger_q)
+                        T_home_t = self.gm.model.tcp_pose(q_home)
+                        W = [tgt.T_pre, tgt.T_release, tgt.T_pre, T_exit, T_home_t]
+                        res = self._timed("place_waypoints_ms", r.plan_waypoints, q0, W, attempts=10)
+                        self.waypoint_result = {"ok": bool(res.get("success")), "ms": res.get("ms"),
+                                                "status": res.get("status"),
+                                                "points": len((res.get("traj") or {}).get("q") or [])}
+                        r.detach()
+                    except Exception as exc:  # noqa: BLE001
+                        self.waypoint_result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
                 break
             first = next((v["refused"] for v in rec["phases"].values() if v.get("refused")), "refused")
             plan.reason, plan.code = first, "unreachable"

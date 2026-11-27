@@ -46,4 +46,4 @@ p = ROOT/f'docs/pickplace_captures_1234_boxpush{mm}w.json'
 p.write_text(json.dumps(j, indent=1))
 print(p, flush=True)
 PPT.main(['--captures-json', str(p), '--warm', '--dryrun-zone-ext', '--jaw-pitch-thin', '25',
-          '--retry-grasp', '--batch-place', '--tag', f'boxpush{mm}w'])
+          '--retry-grasp', '--tag', f'boxpush{mm}w'])

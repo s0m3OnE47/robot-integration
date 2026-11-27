@@ -530,3 +530,41 @@ remain; the median did not move below 5 s. The only speed change kept is retreat
 **Constraints.** The rendered scene is flagged `box_push_rendered` and is never approved; the live path
 still refuses both extensions; no threshold was relaxed. Re-perceive stands: capture 123614 is a fail
 for the 5 s budget; the retry costs ~312 ms capture + ~5.2 s grasp select.
+
+---
+
+## 2026-11-27 (16:00) — where the 5.3 s goes, and the speed floor
+
+Warm planner, ten captures, medians over the successful trials (`stage_timings` now in each trial JSON):
+
+| stage | median ms | share |
+|---|---|---|
+| trial, planning total | 5 322.6 | 100% |
+| capture (live, outside planning) | 312 | — |
+| perception: scan(s) | 238.4 | 4.5% |
+| **grasp select** | **2 631.0** | **49.4%** |
+| — grasp world (`set_world`) | 346.4 | 6.5% |
+| — MotionGen (tried candidates) | 196.2 | 3.7% |
+| — GraspGen-X + reach + guards + loop | 2 088.4 | 39.2% |
+| **place plan** | **1 915.2** | **36.0%** |
+| — drop-target search | 340.5 | 6.4% |
+| — five leg plans (retreat reused) | 726.0 | 13.6% |
+| — place world | 322.8 | 6.1% |
+| — droop compensation (DLS) | 255.0 | 4.8% |
+| — guards | 139.2 | 2.6% |
+| — attach + target loop | 131.7 | 2.5% |
+| trial setup (world/perceiver/executor), table watch, verify, home, overhead | 776.2 | 14.6% |
+
+**Multi-goal (one call through the six place goals):** supported by this cuRobo
+(`MotionPlanner.plan_pose_waypoints(waypoints, current_state, path_tolerance, final_tolerance, ...)`,
+ordered TCP poses, up to 72 targets, world unchanged). **Not usable through our place planner as built:**
+`_place_planner` creates it with `max_goalset=1` (`pipeline/curobo_worker.py:370`); the five-pose call
+through it did not return in a trial run and was killed, so there is **no measured time**. Enabling it
+needs a place planner with `max_goalset=5` and the spline controls; the GPU cost was not measured, but
+the worker sits well under the 3.5 GB cap (the place planner adds only the attached object).
+
+**Floor.** The largest remaining cost is the **grasp selection (2.63 s, 49%)**, not the six place phases
+(0.73 s of plans). Even if a multi-goal place removed 0.4-0.5 s, the median would be ~4.85-4.95 s planning
+(~5.15-5.25 s with capture): the 4.7 s planning target is **~0.6 s inside the current floor** and would
+need the grasp selection or the per-trial world setup to get cheaper. The robot is not the cost; the
+planner/models are.
