@@ -1442,4 +1442,4 @@ walls by 0.1–0.5 mm across, so the release is above the rim only: object botto
 the box); the nearest such point to the robot is ≈ (0.305, −0.142).
 
 **GPU.** Resident while the server runs: SAM 3.1 worker 3.0 GB, FFS worker 1.5 GB (4.5 GB, TensorRT engines
-and the SAM 3 heads; no PyTorch FFS weights). With 0.2 GB for the desktop, 4.9 GB remains of 9.6 GB.
+and the SAM 3 heads; no PyTorch FFS weights). With 0.2 GB for the desktop, 4.9 GB remains of 9.6 GB. While loading, the seg worker peaks at 4.76 GB for about 1 s (fp32 load before the bf16 cast and the TRT trunk swap), so start the server before the cuRobo planner. Budget agreed with the planner: perception ≤ 4.5 GB steady, planner (cuRobo + GraspGen-X) ≤ 3.5 GB.
