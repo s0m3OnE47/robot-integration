@@ -1212,6 +1212,11 @@ class RealBackend(SkillBackend):
                                evidence={"known": sorted(self.world.objects)},
                                object_id=object)
         extra = {} if self.box is None else {"box": self.box}
+        try:
+            from pipeline.scene_cache import scene_key
+            self.executor.scene_key = scene_key(self.world.objects)
+        except Exception:  # noqa: BLE001 - a cache key is optional; the plan is not
+            self.executor.scene_key = None
         if self.plan_only:
             loop = autonomy.AutonomyLoop(perceive=self.perceive, execute=self.executor, hand_eye=self.hand_eye,
                                          place=False, velocity_scale=self.velocity_scale,
@@ -1370,6 +1375,11 @@ class RealBackend(SkillBackend):
             box = BoxGeometry.from_dict(container, dict(geo))
         except ValueError as exc:
             raise SkillFailure("place_in", "no_container_geometry", str(exc), object_id=container) from exc
+        try:
+            from pipeline.scene_cache import scene_key
+            self.executor.scene_key = scene_key(self.world.objects)
+        except Exception:  # noqa: BLE001
+            self.executor.scene_key = None
         planner = getattr(self.executor, "plan_place", None)
         if not callable(planner):
             raise SkillFailure("place_in", "unreachable", "place_in needs the cuRobo planner (--planner curobo)",

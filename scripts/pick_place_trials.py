@@ -285,6 +285,7 @@ class WarmSession:
         from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
 
         self.timing_ms: Dict[str, float] = {}
+        self.cache_store: Dict[str, Any] = {"grasp": None, "drop": None}
         from pipeline.droop import GravityModel, SeedPool
 
         # CPU workers for the droop compensation's DLS seeds: forked first, before any GPU worker exists
@@ -485,6 +486,8 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         executor.nudge_prior = session.nudge_prior
         executor.nudge_hover_prior = session.nudge_hover_prior
         executor.grasp_prior = session.grasp_prior
+    if session is not None:
+        executor._cache_store = session.cache_store
     executor.jaw_pitch_thin_deg = float(getattr(args, "jaw_pitch_thin", 0.0) or 0.0)
     executor.batch_place = bool(getattr(args, "batch_place", False))
     executor.time_waypoints = bool(getattr(args, "time_waypoints", False))
@@ -615,6 +618,16 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     close = getattr(executor, "close", None)
     if callable(close):
         close()
+    cache = {}
+    for r in (rec.get("report") or {}).get("records") or []:
+        ev = (r.get("result") or {}).get("evidence") or {}
+        if r["call"]["skill"] == "grasp":
+            cache["grasp"] = (ev.get("selection") or {}).get("cache")
+        if r["call"]["skill"] == "place_in":
+            pp = ev.get("place_plan") or {}
+            cache["drop"] = (((pp.get("attach") or {}).get("drop_candidates") or {}) or {}).get("cached")
+    if cache:
+        rec["cache"] = cache
     if hasattr(executor, "timings"):
         rec["stage_timings"] = {k: round(float(v), 1) for k, v in executor.timings.items()}
     if getattr(executor, "waypoint_result", None):

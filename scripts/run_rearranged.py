@@ -38,6 +38,10 @@ for t in rec['trials'][:n]:
         extra.append(c2)
     PPT.BOX_EXTRA_CUBOIDS_BY_CAPTURE[out.name] = extra
     trials.append({'capture': out.name, 'from': src.name})
+if n >= 10:
+    # invalidation proof: a genuinely different scene (11:10: the remote and box moved), same session
+    trials.append({'capture': '20261127_111024', 'from': 'moved scene: cache invalidation',
+                   'note': 'a different capture, not the pushed scene; must miss the cache'})
 j = {'what': f'12:34 scene, box rendered at -y {push*1e3:.0f} mm from its known solids (rearrange simulated, dry run)',
      'rearrange': {'kind': 'box_push', 'push_m': push, 'scene': 'rendered solids + measured flap at the pushed pose',
                    'note': 'rendered geometry, dry run only; not an approved scene'},

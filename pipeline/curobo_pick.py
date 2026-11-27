@@ -137,6 +137,9 @@ class CuroboPickExecutor:
 
         check_scales(velocity_scale, acceleration_scale)   # refuses anything over the 0.25 ceiling
         self.timings: Dict[str, float] = {}
+        self.scene_key: Any = None
+        self._cache_store: Dict[str, Any] = {"grasp": None, "drop": None}
+        self.cache_hits = 0
         self.time_waypoints = False
         self.waypoint_result: Dict[str, Any] = {}
         self.velocity_scale = float(velocity_scale)
@@ -329,6 +332,26 @@ class CuroboPickExecutor:
                 return False, f"{name} refused by the guard: {exc}"
         return True, "all phases pass the joint-stop and table guards"
 
+    def _grasp_cache_hit(self, hit: Dict[str, Any], run_dir: Any, mask: Any) -> bool:
+        """Re-run the collision and every guard on the current world; a cached plan is never trusted."""
+        from .scene_cache import matches
+
+        if not matches(self.scene_key, hit.get("key")):
+            return False
+        self._world_for(run_dir, mask)
+        for name, leg in (hit.get("legs") or {}).items():
+            qs = np.asarray(leg.q, dtype=np.float64)
+            settled = np.stack([q - self.gm.predict(q).dq for q in qs])
+            sd, cd = self.reach().collide(settled)
+            if float(np.max(np.maximum(sd, cd))) > 0.0:
+                self.log(f"  grasp cache: {name} collides on the current capture; recomputing")
+                return False
+        ok, why = self._guard_legs(hit["legs"])
+        if not ok:
+            self.log(f"  grasp cache: {why}; recomputing")
+            return False
+        return True
+
     def select_candidate(self, perception: Any, tried: Sequence[np.ndarray], *, plan_fn: Callable[[Any], Any],
                          box: Any, prompt: str = "") -> Tuple[Optional[Any], Optional[Any], Dict[str, Any]]:
         """First candidate (perception rank, then reach-aware) that is reachable on the normal branch,
@@ -338,6 +361,22 @@ class CuroboPickExecutor:
         t0 = time.perf_counter()
         info: Dict[str, Any] = {"planner": "curobo", "tried": []}
         run_dir = getattr(perception, "run_dir", None)
+        cache = (self._cache_store or {}).get("grasp")
+        if cache is not None and self.scene_key is not None:
+            sid = str(cache.get("sid"))
+            mask = None
+            if run_dir is not None and (Path(run_dir) / "sam2" / "segmap.npy").exists():
+                mask = np.load(Path(run_dir) / "sam2" / "segmap.npy") == int(sid)
+            if self._grasp_cache_hit(cache, run_dir, mask):
+                h = dict(cache["info"])
+                h["cache"] = "hit"
+                h["select_ms"] = round((time.perf_counter() - t0) * 1e3, 1)
+                self.legs = cache["legs"]
+                self.last_selection = h
+                self.history.append({"select": h})
+                self.cache_hits += 1
+                self.log("  grasp cache hit: the cached plan passes the collision and guards on this capture")
+                return cache["cand"], cache["plan"], h
         cands = [c for c in perception.candidates
                  if all(np.linalg.norm(c.T_base[:3, 3] - t[:3, 3]) > MIN_RETRY_SEPARATION_M for t in tried)]
         segs = getattr(perception, "segments", {}) or {}
@@ -423,6 +462,9 @@ class CuroboPickExecutor:
                     self.legs = legs
                     self.last_selection = info
                     self.history.append({"select": info})
+                    if self.scene_key is not None:
+                        self._cache_store["grasp"] = {"key": self.scene_key, "sid": sid, "cand": cand,
+                                                      "plan": plan, "info": dict(info), "legs": legs}
                     return cand, plan, info
         info["reason"] = ("no candidate is reachable on the normal branch, plannable by MotionGen and "
                           "accepted by the guards")
@@ -465,10 +507,21 @@ class CuroboPickExecutor:
             plan.tried.append({"refused": exc.detail, **exc.evidence})
         if self.allow_drop:
             from . import drop_place as dp
+            from .scene_cache import matches
 
-            td = time.perf_counter()
-            drops = dp.drop_targets(box, held, prior=self.place_prior)
-            plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
+            held_key = (round(float(held.length), 4), round(float(held.width), 4), round(float(held.height), 4),
+                        tuple(np.round(np.asarray(held.T_obj_tcp, dtype=np.float64)[:3, 3], 4)))
+            dc = (self._cache_store or {}).get("drop")
+            if dc is not None and matches(self.scene_key, dc.get("key")) and dc.get("held") == held_key:
+                drops = list(dc["drops"])
+                plan.attach["drop_candidates"] = {"n": len(drops), "ms": 0, "cached": True}
+                self.log("  drop cache hit: the cached targets are reused; every leg is planned and guarded")
+            else:
+                td = time.perf_counter()
+                drops = dp.drop_targets(box, held, prior=self.place_prior)
+                plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1)}
+                if self.scene_key is not None:
+                    self._cache_store["drop"] = {"key": self.scene_key, "held": held_key, "drops": list(drops)}
             targets = list(targets) + drops
         if not targets:
             plan.code = refused.code if refused is not None else "opening_too_small"

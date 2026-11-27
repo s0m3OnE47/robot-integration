@@ -568,3 +568,52 @@ the worker sits well under the 3.5 GB cap (the place planner adds only the attac
 (~5.15-5.25 s with capture): the 4.7 s planning target is **~0.6 s inside the current floor** and would
 need the grasp selection or the per-trial world setup to get cheaper. The robot is not the cost; the
 planner/models are.
+
+---
+
+## 2026-11-27 (16:20) — scene-keyed cache: hit 3.30 s, miss 5.32 s
+
+The scene does not move between trials, so the grasp plan and the drop targets are cached on a key made
+of the remote's and box's reported poses (`pipeline/scene_cache.py`): 3 mm position, 2 deg yaw, 3 mm top.
+The thresholds cover the measured scatter (remote < 1 mm / 0.7 deg, box 1.4 mm / 0.74 deg) and are **not**
+a safety tolerance. On a hit the cached grasp plan (the chosen TCP, the MotionGen legs) is reused, but the
+cuRobo collision and **every** trajectory guard are **re-run on the current capture**: a cached grasp is
+never trusted, and a refused one is never turned into an accepted one. The drop-target list is reused;
+the six place legs are always re-planned and re-guarded. The world upload for the re-check still runs.
+
+**Cache hit vs miss (same ten 35 mm captures, warm):**
+
+| | median | worst |
+|---|---|---|
+| **cache hit** (9 unique trials) | **3 295.9 ms** | **3 486.7 ms** |
+| **cache miss** (same ten, cache off) | **5 322.6 ms** | **15 124.9 ms** |
+| miss, cold first trial | 15 233.6 ms | — |
+| invalidation trial (11:10 moved scene) | 23 139.4 ms | — |
+
+The hit case is under 5 s; the miss case is not. Both are reported as measured.
+
+**Invalidation proved.** The 11:10 capture (the remote at (0.389, -0.136), the box moved) misses the
+key and recomputes (23.1 s; no `cache: hit` in its record). Mid-run, capture 123614 hit the cache but
+the re-check found the cached approach leg colliding on that capture and recomputed — the cache refused
+a cached plan rather than accepting it. `tests/test_scene_cache.py` (6 passed) covers a 1 mm scatter
+(hit), a moved remote, a moved box, a 3 deg yaw and a label change (all miss).
+
+**Hit stage breakdown (medians):**
+
+| stage | ms | share |
+|---|---|---|
+| trial, planning | 3 295.9 | 100% |
+| grasp select (cache hit re-check: world + collision + guards) | 484.2 | 14.7% |
+| **place plan** | **1 952.0** | **59.2%** |
+| — drop search | 373.6 | 11.3% |
+| — five leg plans | 726.0 | 22.0% |
+| — place world | 325.9 | 9.9% |
+| — droop compensation | 264.8 | 8.0% |
+| — guards | 139.2 | 4.2% |
+| — attach + target loop | 122.5 | 3.7% |
+| scan | 82.0 | 2.5% |
+| setup/table watch/verify/home/overhead | 777.7 | 23.6% |
+
+The largest remaining cost is now the **place plan (1.95 s, 59%)**, not the grasp. The multi-goal
+place planner is the lever there (supported by cuRobo, but the place planner is built with
+`max_goalset=1`; the five-pose call hung and was not enabled).
