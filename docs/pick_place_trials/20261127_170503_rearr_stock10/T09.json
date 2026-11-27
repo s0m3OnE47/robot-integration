@@ -1,0 +1,160 @@
+{
+ "trial": "T09",
+ "capture": "20261127_170636",
+ "dry_run": true,
+ "ok": false,
+ "stage": "plan",
+ "reason": "rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2388 m (config 0.2385, +0.3 mm), spread 2.0 mm over 5 captures, tilt 1.32 deg",
+   "top_z": 0.2388333275404939,
+   "tilt_deg": 1.3150609249362744,
+   "spread_mm": 2.012096332836416,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.33332754049392177,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795779305.6482878,
+   "plane": [
+    0.00593235473003608,
+    0.02121938500009643,
+    0.23786091759289407
+   ],
+   "n_points": 10378,
+   "captures": [
+    "20261127_170503",
+    "20261127_170503_2",
+    "20261127_170504",
+    "20261127_170504_2",
+    "20261127_170504_3"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 243.7
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 79.8,
+  "trial": 589.5,
+  "capture": 284.6,
+  "end_to_end": 874.1
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 0.0,
+ "report": {
+  "status": "rejected",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view",
+  "replans": 0,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "bind after perception (no graspable object matching 'remote' is in view)",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": true,
+    "steps": 1,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0794,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_170636"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3458067254576267,
+         0.14366043453407712,
+         0.2494470077251454
+        ],
+        "yaw_rad": 0.1639,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.2513
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3871514249701833,
+         -0.09617775121997707,
+         0.3653919269615974
+        ],
+        "yaw_rad": 0.0229,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3653919269615974,
+        "container": true
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 79.4
+  }
+ ],
+ "branches": [],
+ "legs": {},
+ "exec_s_total_at_speed": 0,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "any_outside": false
+ },
+ "zones": {
+  "pick": "approved WorkspaceBox",
+  "place": "approved WorkspaceBox"
+ },
+ "stage_timings": {},
+ "grasp_sampler_cache_hits": 1,
+ "capture_timing_ms": {
+  "frame_wait": 20.12,
+  "segment": 247.49,
+  "depth": 88.18,
+  "seg_and_depth": 247.62,
+  "parallel": true,
+  "save": 15.99,
+  "grasps": null,
+  "segment_detail": {
+   "image": 131.44,
+   "prompts": 112.57,
+   "total": 244.01
+  },
+  "depth_inference": 72.96,
+  "total": 283.93,
+  "wall": 284.22
+ }
+}

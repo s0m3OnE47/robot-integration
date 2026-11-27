@@ -1,0 +1,16 @@
+warm session: {'seed_pool': 68.5, 'load': 15300.2, 'grasp_planner_build': 29027.8, 'place_planner_build': 8881.7, 'warm_check_plan_cspace': 89.3, 'graspgen_load': 9600.3}
+=== pick/place trials 20261127_165246_rearr_s2: 1 trial(s), DRY RUN, api session, warm planner, zones pick=approved place=approved ===
+session: {"live": true, "init_ms": 2211.4, "server_init": {"ok": true, "reason": "table 0.2370 m (config 0.2385, -1.5 mm), spread 1.2 mm over 5 captures, tilt 1.05 deg", "captures": ["20261127_165246", "20261127_165246_2", "20261127_165247", "20261127_165247_2", "20261127_165247_3"], "capture_timing_ms": [{"frame_wait": 60.23, "segment": 269.15, "depth": 104.63, "seg_and_depth": 269.29, "parallel": true, "save": 14.01, "grasps": null, "segment_detail": {"image": 148.55, "prompts": 117.36, "total": 265.91}, "depth_inference": 76.97, "total": 343.74, "wall": 344.09}, {"frame_wait": 0.01, "segment": 0.0, 
+
+--- T01 capture 20261127_165352
+  table init: top 0.2370 m (spread 1.2289217862602453 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1437 px -> 28 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    0 candidate(s) kept, 28 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165352
+  ok   scan()
+--- T01: FAIL at plan rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view  [666.6 ms planning, 967.9 ms end to end]
+
+=== 0/1 passed; failures by stage {'plan': 1}; median select None ms, place plan None ms, trial 666.6 ms (max 666.6), end to end 967.9 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_165246_rearr_s2

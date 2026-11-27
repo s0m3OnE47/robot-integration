@@ -1,0 +1,77 @@
+{
+ "n": 2,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": 1089.2,
+ "median_place_plan_ms": 21410.7,
+ "median_trial_ms": 23438.6,
+ "median_end_to_end_ms": 23750.6,
+ "max_trial_ms": 23966.1,
+ "median_exec_s_at_speed": 18.1,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "place_in": 2
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_165906",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a s",
+   "table_top_z": 0.24004138190102717,
+   "table_spread_mm": 0.842585483424807,
+   "grasp_select_ms": 1642.5,
+   "grasp_motiongen_ms": 202.5,
+   "place_plan_ms": 21279.1,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "exec_s_at_speed": 18.1,
+   "trial_ms": 23966.1,
+   "capture_ms": 312.6,
+   "end_to_end_ms": 24278.7,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": -0.59,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261127_165930",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a s",
+   "table_top_z": 0.24004138190102717,
+   "table_spread_mm": 0.842585483424807,
+   "grasp_select_ms": 535.8,
+   "grasp_motiongen_ms": 202.5,
+   "place_plan_ms": 21542.2,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "exec_s_at_speed": 18.1,
+   "trial_ms": 22911.1,
+   "capture_ms": 311.3,
+   "end_to_end_ms": 23222.4,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": -1.43,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

@@ -1,0 +1,43 @@
+{
+ "n": 1,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": null,
+ "median_place_plan_ms": null,
+ "median_trial_ms": 666.6,
+ "median_end_to_end_ms": 967.9,
+ "max_trial_ms": 666.6,
+ "median_exec_s_at_speed": 0,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "plan": 1
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_165352",
+   "ok": false,
+   "stage": "plan",
+   "reason": "rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view",
+   "table_top_z": 0.23696121778541318,
+   "table_spread_mm": 1.2289217862602453,
+   "grasp_select_ms": null,
+   "grasp_motiongen_ms": null,
+   "place_plan_ms": null,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": null,
+   "exec_s_at_speed": 0,
+   "trial_ms": 666.6,
+   "capture_ms": 301.3,
+   "end_to_end_ms": 967.9,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": null,
+   "workspace": "",
+   "motion_sent": 0
+  }
+ ]
+}

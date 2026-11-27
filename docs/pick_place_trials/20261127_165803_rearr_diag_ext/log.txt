@@ -1,0 +1,70 @@
+warm session: {'seed_pool': 33.8, 'load': 15359.5, 'grasp_planner_build': 27140.8, 'place_planner_build': 8501.1, 'warm_check_plan_cspace': 89.2, 'graspgen_load': 8946.0}
+=== pick/place trials 20261127_165803_rearr_diag_ext: 2 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"live": true, "init_ms": 2109.3, "server_init": {"ok": true, "reason": "table 0.2400 m (config 0.2385, +1.5 mm), spread 0.8 mm over 5 captures, tilt 1.46 deg", "captures": ["20261127_165803", "20261127_165803_2", "20261127_165804", "20261127_165804_2", "20261127_165804_3"], "capture_timing_ms": [{"frame_wait": 40.16, "segment": 264.98, "depth": 105.99, "seg_and_depth": 265.14, "parallel": true, "save": 13.73, "grasps": null, "segment_detail": {"image": 149.58, "prompts": 112.41, "total": 261.99}, "depth_inference": 76.69, "total": 319.28, "wall": 319.75}, {"frame_wait": 0.01, "segment": 0.0, 
+
+--- T01 capture 20261127_165906
+  table init: top 0.2400 m (spread 0.842585483424807 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165906
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8004 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8004 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165906
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165906
+  cuRobo grasp selection: 23 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 99 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 6 reachable grasp(s) (straight, elongation 3.52)
+  cuRobo reach seg 1: 19/29 feasible on the normal branch (378 ms)
+  table guard curobo_approach: min clearance +55.4 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.5 mm (need 4) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.5 mm (need 4) at hand_tcp(0.012, 0.04, 0.005) -> ok
+    seg1#0 [perception] TCP [0.3511, 0.1436, 0.253] width 38.4 mm: MotionGen ok in 202.5 ms; guards: approach ok (55.4 mm), grasp ok (4.5 mm), lift ok (4.5 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected) in 21279 ms
+  FAIL place_in(container='box_2') -> unreachable: droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected
+--- T01: FAIL at place_in droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected  [23966.1 ms planning, 24278.7 ms end to end]  [outside approved workspace, dry-run extension]
+
+--- T02 capture 20261127_165930
+  table init: top 0.2400 m (spread 0.842585483424807 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165930
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8003 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8003 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1445 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165930
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1445 px -> 30 candidates
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165930
+  table guard curobo_approach: min clearance +55.4 mm (need 40) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.5 mm (need 4) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.5 mm (need 4) at hand_tcp(0.012, 0.04, 0.005) -> ok
+  grasp cache hit: the cached plan passes the collision and guards on this capture
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  place plan: REFUSED (droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected) in 21542 ms
+  FAIL place_in(container='box_2') -> unreachable: droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected
+--- T02: FAIL at place_in droop compensation: cannot compensate: dls: 13 seeds, 13 unreachable, 0 not converged (best residual None mm), 0 off the normal branch, 0 within 0.03 rad of a stop, 0 rejected  [22911.1 ms planning, 23222.4 ms end to end]  [outside approved workspace, dry-run extension]
+
+=== 0/2 passed; failures by stage {'place_in': 2}; median select 1089.2 ms, place plan 21410.7 ms, trial 23438.6 ms (max 23966.1), end to end 23750.6 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_165803_rearr_diag_ext

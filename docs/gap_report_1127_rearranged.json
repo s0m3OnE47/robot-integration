@@ -1,0 +1,104 @@
+{
+ "20261127_165135": {
+  "remote_centre": [
+   0.3522,
+   0.1439
+  ],
+  "remote_len_w_mm": [
+   124.0,
+   37.4
+  ],
+  "remote_yaw_deg": -170.6,
+  "remote_xy_extent": [
+   [
+    0.288,
+    0.4164
+   ],
+   [
+    0.1153,
+    0.1725
+   ]
+  ],
+  "remote_centre_in_zone": false,
+  "box": "open box 332 x 131 mm outer, rim 129 mm above the table, yaw 19.5 deg",
+  "box_centre": [
+   0.397,
+   -0.0941
+  ],
+  "gap_remote_to_box_outer_wall_mm": 144.5,
+  "gap_remote_to_any_box_point_mm": 81.1,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 45.3,
+   "-y": 822.8
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.397 in [0.16,0.33], y=-0.094 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_165136": {
+  "remote_centre": [
+   0.3522,
+   0.1439
+  ],
+  "remote_len_w_mm": [
+   123.7,
+   37.3
+  ],
+  "remote_yaw_deg": -170.6,
+  "remote_xy_extent": [
+   [
+    0.2881,
+    0.4162
+   ],
+   [
+    0.1154,
+    0.1725
+   ]
+  ],
+  "remote_centre_in_zone": false,
+  "box": "open box 333 x 145 mm outer, rim 126 mm above the table, yaw 21.3 deg",
+  "box_centre": [
+   0.3955,
+   -0.092
+  ],
+  "gap_remote_to_box_outer_wall_mm": 132.2,
+  "gap_remote_to_any_box_point_mm": 81.1,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 45.0,
+   "-y": 816.6
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.396 in [0.16,0.33], y=-0.092 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ },
+ "20261127_165136_2": {
+  "remote_centre": [
+   0.3519,
+   0.1439
+  ],
+  "remote_len_w_mm": [
+   123.7,
+   37.3
+  ],
+  "remote_yaw_deg": -170.6,
+  "remote_xy_extent": [
+   [
+    0.2879,
+    0.416
+   ],
+   [
+    0.1154,
+    0.1723
+   ]
+  ],
+  "remote_centre_in_zone": false,
+  "box": "open box 344 x 98 mm outer, rim 126 mm above the table, yaw 3.3 deg",
+  "box_centre": [
+   0.3869,
+   -0.0727
+  ],
+  "gap_remote_to_box_outer_wall_mm": 144.2,
+  "gap_remote_to_any_box_point_mm": 81.2,
+  "desk_edge_beyond_remote_mm": {
+   "+y": 45.0,
+   "-y": 684.1
+  },
+  "box_in_zone": "outside workspace openarm_body_link0: x=0.387 in [0.16,0.33], y=-0.073 in [-0.06,0.36], z=0.300 in [0.15,0.45]"
+ }
+}

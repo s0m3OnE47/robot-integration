@@ -617,3 +617,54 @@ a cached plan rather than accepting it. `tests/test_scene_cache.py` (6 passed) c
 The largest remaining cost is now the **place plan (1.95 s, 59%)**, not the grasp. The multi-goal
 place planner is the lever there (supported by cuRobo, but the place planner is built with
 `max_goalset=1`; the five-pose call hung and was not enabled).
+
+## 2026-11-27 (17:10) — rearranged desk (user): 0/10 at stock limits; live not started
+
+Dry run only; nothing moved (`motion_sent` 0). The box-push route is retired for this layout. Stock limits
+throughout: approved WorkspaceBox (x 0.16–0.33, y −0.06–0.36, z 0.15–0.45), 4 mm fingertip–table, 35° hold,
+10 mm drop wall margin, closed-finger cuRobo checks, every trajectory guard. Interpreter for the harness:
+`Grounded-SAM-2/.venv/bin/python` (the system `python3` is now 3.14 without scipy; two early batches,
+`165446`/`165629`, died on that import and are not results).
+
+**Scene (fresh captures 20261127_165135/165136/165136_2, Tara's warm server; `docs/gap_report_1127_rearranged.json`):**
+- table 0.2378 m, spread 0.6 mm; the remote has **not moved**: centre (0.352, 0.144), 124 × 37 mm, x 0.288–0.416, y 0.115–0.173;
+- the box **moved about 8–10 cm in −y**: centre (0.387–0.397, −0.073 … −0.094), 332 × 98–145 mm outer, yaw 3–21°
+  (the estimate is not stable frame to frame), rim **126–129 mm** above the table (rim z 0.367 m);
+- gap remote → nearest box point (flaps included) **79–81 mm**; → box outer wall 132–145 mm; the nudge answers
+  `not_needed` (≥ 60 mm). Desk edge beyond the remote's far side (+y) **45 mm**;
+- **zone:** remote centre outside (x 0.352 > 0.33); box centre outside (x and y).
+
+**Grasp + drop, stock limits (`20261127_165246_rearr_s2`, `20261127_170503_rearr_stock10`): 0/10.**
+- 8/10: the scan keeps **0 perception grasp candidates** (24–31 per capture, all at x 0.34–0.37, outside x ≤ 0.33):
+  fail at the plan, ~0.6 s;
+- 2/10 (T02, T10): one candidate at TCP (0.329, 0.135, 0.252), 1 mm inside the zone; grasp planned and every
+  guard ok; then **place_in refused by the approved WorkspaceBox**: pre-place (0.352–0.407, −0.093, 0.463–0.478).
+- Diagnostic with the dry-run extensions (`20261127_165803_rearr_diag_ext`, flagged, not a result): grasp at
+  (0.351, 0.144, 0.253), guards 55.4 / 4.5 / 4.5 mm; the place is refused even in the extension (12 drop
+  targets, no droop-compensable IK).
+- Offline drop search, left arm, three box estimates (`docs/drop_search/drop_search_1127_rearranged.json`):
+  90 of 3 520 drops are reachable and guarded; **none inside the approved zone**. Best-margin list: release
+  x 0.368–0.426, y −0.083 … −0.070. Nearest: release (0.385, −0.077, 0.392) — **55 mm past x 0.33, 17 mm past
+  y −0.06**, pre-release 22 mm over z 0.45.
+
+**Why no drop can be in the approved zone with the box here (geometry, no IK needed).** The held remote must
+lie ≥ 10 mm inside the inner walls and the pads sit ≥ 12 mm from its end, so the release TCP must be ≥ 22 mm
+inside the walls. The part of the opening inside x ≤ 0.33, y ≥ −0.06 is a triangle at most **6 mm** deep
+(the near inner wall crosses y −0.06 at x 0.312). And the pre-place (object 80 mm over the rim, TCP 12.5 mm
+above the object) needs rim ≤ 0.357 m for z ≤ 0.45; this box's rim is 0.367 m.
+
+**What would unblock it (derived from the numbers above, not planned or verified):**
+- the remote **~3–4 cm in −x** (toward the robot) so its candidates (now x 0.34–0.37) fall inside x ≤ 0.33;
+- the box **inside the approved zone**: at least 22 mm of opening, with ≥ 60 mm to the remote. The left arm has
+  passed in-zone drops before: 4/4 in r3, box at (0.214, 0.06), yaw 90°;
+- a box **≤ ~120 mm tall** (rim ≤ 0.357 m), or a decision on z ≤ 0.45. That limit is not mine to change.
+
+**Correction to the 15:45 summary.** The 10/10 box-push grasp/drop and r21 placed the remote in the
+**dry-run place extension** (x ≤ 0.40, y ≥ −0.16, z ≤ 0.55), not the approved zone. The "+35 mm" unblock fixed
+the grasp gap only; the place would still have needed the extension. No scene today has had an in-zone place.
+
+**Step 3 / live.** The 10-trial dry run is 0/10, so the live trials did not start; nothing was sent. Cache: T10 hit
+the grasp cache (T02's plan, re-checked); nothing reached a timed drop, so there are no hit/miss medians to report.
+Fail-path time: 0.6 s planning + ~0.3 s capture; 24.4–24.6 s for the two place refusals (droop-IK search).
+Live reset plan when it applies: a person puts the remote back between trials, every trial re-captures, and
+most trials will be cache misses (the remote moves > 3 mm / 2°); hit and miss times reported separately.

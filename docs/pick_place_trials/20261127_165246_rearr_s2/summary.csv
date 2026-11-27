@@ -1,0 +1,2 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,capture_ms,end_to_end_ms,place_kind,release_tcp,landing_centre_xy,watch_dz_mm,workspace,motion_sent
+T01,20261127_165352,False,plan,rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view,0.23696121778541318,1.2289217862602453,,,,,,,,0,666.6,301.3,967.9,,,,,,0
