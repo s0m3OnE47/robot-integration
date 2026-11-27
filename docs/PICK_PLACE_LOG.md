@@ -319,3 +319,47 @@ captures 123558, 123614, 125527):
 
 The search assumed the remote held at its middle (offset 0). The place side of the current scene
 is therefore open; the pick is what blocks the task.
+
+---
+
+## 2026-11-27 (14:10) — nudge before the grasp (user decision via Bunty): planned, but blocked by the desk edge
+
+Dry run only; nothing moved. Push model and planner: `pipeline/nudge.py`; skill: `RealBackend.nudge`
+(Mira's contract 71695af). Trials re-perceive a simulated post-push capture ("nudge simulated").
+
+**A feasible push plan exists** (capture 125527, `docs/nudge_plan_20261127_125527.json`; n2 trials):
+- **Path:** the closed fingertips' −X face, hand leaned 20° back over the remote and 40° sideways,
+  hover 100 mm up / 80 mm out, then a straight descent, a 10 mm/s push and a straight lift.
+- **Checks on every leg:**
+  - closed-finger cuRobo collision checks;
+  - the trajectory guard: approach 54 mm; push, descent and lift 7 mm against the 4 mm fingertip rule;
+  - hand and arm 19.3 mm from the remote's swept volume (10 mm required);
+  - push line straight within 0.3 mm;
+  - the face meets the remote 7–14.6 mm above the table.
+- **Predicted remote pose after a 50 mm push:** centre (0.348, 0.195), yaw unchanged.
+
+**Correction: the n2 3/3 pass is not valid.** The push model did not know where the desk ends.
+- The desk edge, measured from the camera's table points beside the remote, is 39–45 mm beyond the remote's far side (y ≈ 0.203).
+- A 50 mm push would leave the remote 5–11 mm over the edge.
+- The live run n3_live (1/10) used the same model and is not valid either.
+- `plan_nudge` now measures the edge, keeps 10 mm of table beyond the pushed remote, and refuses a push shorter than 30 mm.
+
+**With the edge respected (n4, 12:34 captures):**
+- the push is limited to 31–35 mm;
+- on all three simulated post-push captures no grasp of the remote is reachable (0/16, 0/12, 0/15, folded-branch fallback included);
+- on 123606 the push itself is refused (39 mm of table, a 29 mm push).
+
+The grasp scan on 125527 shows the same:
+- after a 21 mm push, 0 valid grasps (`grasp_search_*_sim21`);
+- after 31 mm (the remote then reaches the desk edge), 4 marginal ones at x ≈ 0.38–0.40, pitched 30–40°, beyond the 35° hold limit and at the edge of the pick extension.
+
+The remote lies between the box wall (12 mm away) and the desk edge (about 40 mm away), and a 34 mm wide hand needs more room than the two give together.
+
+Pushing along the remote's length does not help: the box's long wall runs alongside from x 0.24 to 0.54. To clear it the remote would have to go below x ≈ 0.15, off the reachable table.
+
+Changes kept:
+- the table-edge check in the push planner;
+- `RealBackend.nudge` (not_needed at ≥ 60 mm, plans before moving, re-scan after);
+- closed-finger collision in the cuRobo worker;
+- the guard's `finger_spread_y` for closed-gripper legs;
+- the nudge tests.

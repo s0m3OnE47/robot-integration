@@ -290,6 +290,34 @@ def _face_band(pg: "PushGeometry", table_z: float) -> Tuple[float, float]:
     return min(zs) - 0.003 - table_z, max(zs) - table_z
 
 
+EDGE_MARGIN_M = 0.010           # table left beyond the pushed object's far side
+MIN_PUSH_M = 0.030              # a shorter push frees nothing here (the grasp scan after 21 mm: no valid grasp)
+
+
+def table_edge_along(pts: np.ndarray, obj: ObjectFootprint, n: np.ndarray, table_z: float,
+                     band_m: float = 0.005) -> Optional[float]:
+    """Distance from the object's far side (along ``n``) to the table's edge, from table-plane points beside
+    the object; None when the table is seen to the image border there (the edge itself not observed)."""
+    P = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
+    P = P[np.isfinite(P).all(1) & (np.abs(P[:, 2] - table_z) < band_m)]
+    ax = obj.axis / np.linalg.norm(obj.axis)
+    d = P[:, :2] - obj.centre
+    sel = (np.abs(d @ ax) <= obj.length / 2) & ((d @ n) > obj.width / 2)
+    if int(sel.sum()) < 50:
+        return 0.0
+    far = float(np.percentile(d[sel] @ n, 99.5))
+    # beyond the edge there must be no table-height points for 3 cm (else it is just where the view ends)
+    beyond = (np.abs(d @ ax) <= obj.length / 2) & ((d @ n) > far + 0.005) & ((d @ n) < far + 0.035)
+    Q = np.asarray(pts, dtype=np.float64).reshape(-1, 3)
+    dq = Q[:, :2] - obj.centre
+    seen_beyond = int(((np.abs(dq @ ax) <= obj.length / 2) & ((dq @ n) > far + 0.005) & ((dq @ n) < far + 0.035)
+                       & np.isfinite(Q).all(1)).sum())
+    if seen_beyond < 20:
+        return None
+    del beyond
+    return far - obj.width / 2
+
+
 NUDGE_VOXEL_M = 0.01           # scene voxels for the nudge's collision world
 HIGH_ABOVE_TABLE_M = 0.20       # the approach and the way home change joints only this high over the table
 
@@ -380,10 +408,27 @@ def plan_nudge(reach: Any, gm: Any, scene: Any, box_geo: Any, depth: np.ndarray,
     plan.checks["object"] = {"centre_xy": [round(float(v), 4) for v in obj.centre], "length_m": round(obj.length, 4),
                              "width_m": round(obj.width, 4), "height_m": round(height, 4),
                              "yaw_deg": round(math.degrees(obj.yaw), 1)}
-    gap = plan_push(obj, box_pts[:, :2], table_z, lean_deg=0.0).obstacle_gap_before_m
+    pg0 = plan_push(obj, box_pts[:, :2], table_z, lean_deg=0.0)
+    gap = pg0.obstacle_gap_before_m
     plan.checks["obstacle_gap_m"] = round(float(gap), 4)
     if not_needed_gap_m is not None and gap >= not_needed_gap_m:
         plan.code, plan.reason = "not_needed", f"{gap * 1e3:.0f} mm to the obstacle (>= {not_needed_gap_m * 1e3:.0f} mm)"
+        plan.plan_ms = (time.perf_counter() - t0) * 1e3
+        return plan
+    # The table must still be under the object after the push: measure the table's edge along the push
+    # (table-plane points beside the object) and keep EDGE_MARGIN_M between it and the object's far side.
+    edge = table_edge_along(pts, obj, pg0.direction, table_z)
+    plan.checks["table_edge_from_far_side_m"] = None if edge is None else round(float(edge), 4)
+    if edge is None:
+        plan.code, plan.reason = "no_push_plan", "the table's edge along the push is not seen: cannot keep the object on it"
+        plan.plan_ms = (time.perf_counter() - t0) * 1e3
+        return plan
+    distance = min(PUSH_DISTANCE_M, float(edge) - EDGE_MARGIN_M)
+    plan.checks["push_distance_m"] = round(distance, 4)
+    if distance < MIN_PUSH_M:
+        plan.code = "no_push_plan"
+        plan.reason = (f"table edge {edge * 1e3:.0f} mm beyond the object's far side: a push of at least "
+                       f"{MIN_PUSH_M * 1e3:.0f} mm would leave less than {EDGE_MARGIN_M * 1e3:.0f} mm of table")
         plan.plan_ms = (time.perf_counter() - t0) * 1e3
         return plan
     world_state: Dict[str, Any] = {"with_object": None}
@@ -419,7 +464,8 @@ def plan_nudge(reach: Any, gm: Any, scene: Any, box_geo: Any, depth: np.ndarray,
     for f, le, sl in cands:
         if len(plan.tried) >= max_tries:
             break
-        pg = plan_push(obj, box_pts[:, :2], table_z, lean_deg=le, face=f, side_lean_deg=sl, object_height_m=height)
+        pg = plan_push(obj, box_pts[:, :2], table_z, lean_deg=le, face=f, side_lean_deg=sl, object_height_m=height,
+                       distance_m=distance)
         rec: Dict[str, Any] = {"face": f, "lean": pg.pitch_deg, "side_lean": sl}
         # the pushing face must meet the object's side low enough: its lowest point no higher than 3/4 of the
         # object's height, and at least 4 mm of face below the object's top (else it rides over it)

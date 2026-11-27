@@ -1,0 +1,1525 @@
+{
+ "trial": "T09",
+ "capture": "20261127_140131",
+ "dry_run": true,
+ "ok": true,
+ "stage": "done",
+ "reason": "",
+ "phases": {
+  "verify_hold": {
+   "held": true,
+   "empty_certain": false,
+   "width_m": 0.0239,
+   "jaw_gap_m": 0.0239,
+   "source": "simulated (dry run): predicted finger stop at the object's width",
+   "samples": 15,
+   "gap_cmd_m": 0.0179,
+   "plateau_mm": 0.0,
+   "reason": "jaws stopped at 23.9 mm against 23.9 mm (command 17.9 mm)",
+   "close_command": {
+    "q_cmd": 0.01095,
+    "gap_cmd_m": 0.0179,
+    "object_width_m": 0.0239,
+    "width_source": "measured",
+    "predicted_torque_nm": 2.14
+   }
+  },
+  "verify_placed": {
+   "inside": true,
+   "kind": "drop",
+   "settled_margin_mm": 26.6,
+   "planned_margin_mm": 26.7,
+   "fall": {
+    "ok": true,
+    "margin_mm": 26.6,
+    "release_margin_mm": 29.5,
+    "settled_margin_mm": 26.6,
+    "lowest_above_rim_mm": 5.8,
+    "settled_centre_xy": [
+     0.355,
+     0.024
+    ],
+    "settled_yaw_deg": 4.7,
+    "drop_mm": 112.9,
+    "reason": ""
+   },
+   "release_object_centre": [
+    0.355,
+    0.01,
+    0.3717
+   ],
+   "landing_centre_xy": [
+    0.355,
+    0.024
+   ],
+   "landing_yaw_deg": 4.7,
+   "box_centre_xy": [
+    0.3901,
+    0.0121
+   ],
+   "place_error_xy_mm": [
+    -35.1,
+    11.9
+   ],
+   "drop_mm": 112.9,
+   "object_bottom_above_rim_mm": 5.8,
+   "held_offset_mm": 41.5,
+   "source": "simulated (dry run): settled release pose + fall model vs box opening"
+  }
+ },
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2386 m (config 0.2385, +0.1 mm), spread 1.3 mm over 5 captures, tilt 1.26 deg",
+   "top_z": 0.23858653108374142,
+   "tilt_deg": 1.2623814489187175,
+   "spread_mm": 1.329329671975188,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.08653108374143126,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795768091.6151557,
+   "plane": [
+    0.006395131287791657,
+    0.021460376240886397,
+    0.23670582449826016
+   ],
+   "n_points": 10243,
+   "captures": [
+    "20261127_135809",
+    "20261127_135809_2",
+    "20261127_135810",
+    "20261127_135810_2",
+    "20261127_135810_3"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 256.6
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (+0.1 mm, 0.11 deg)",
+   "top_z": 0.23869059249605137,
+   "dz_mm": 0.10406141230995258,
+   "dtilt_deg": 0.109517796935229,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": 0.1
+  },
+  "watch_before_place_descend": {
+   "ok": true,
+   "stage": "place_descend",
+   "reason": "table unchanged (+0.1 mm, 0.11 deg)",
+   "top_z": 0.23869059249605137,
+   "dz_mm": 0.10406141230995258,
+   "dtilt_deg": 0.109517796935229,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": 0.1
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 22671.6,
+  "trial": 23247.3,
+  "capture": 320.6,
+  "end_to_end": 23567.9
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 25.0,
+ "nudge": {
+  "label": "nudge simulated",
+  "simulated_capture": "20261127_140131_nudgesim_T09",
+  "delta_xy_mm": [
+   -5.9,
+   49.7
+  ]
+ },
+ "report": {
+  "status": "succeeded",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "8 step(s) completed",
+  "replans": 0,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0954,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140131"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3528236262465113,
+         0.14591453384336206,
+         0.24691896481485953
+        ],
+        "yaw_rad": 0.1066,
+        "width_m": 0.0389,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2511,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3900970966477133,
+         0.012101469419822188,
+         0.345317776205181
+        ],
+        "yaw_rad": 0.0199,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.345317776205181,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "ok",
+     "detail": "pushed remote_control_1 50 mm away from box_2 (nudge simulated)",
+     "duration_s": 8.8766,
+     "evidence": {
+      "nudge_plan": {
+       "ok": true,
+       "code": "",
+       "reason": "push -X lean +20 side +40: all legs collision-free and guarded",
+       "push": {
+        "direction_xy": [
+         -0.1166,
+         0.9932
+        ],
+        "distance_m": 0.05,
+        "contact_xy": [
+         0.3556,
+         0.1279
+        ],
+        "contact_z": 0.2536,
+        "hover_tcp": [
+         0.3472,
+         0.1476,
+         0.3607
+        ],
+        "start_tcp": [
+         0.3519,
+         0.1079,
+         0.2607
+        ],
+        "end_tcp": [
+         0.3449,
+         0.1675,
+         0.2607
+        ],
+        "lift_tcp": [
+         0.3449,
+         0.1675,
+         0.3207
+        ],
+        "face": "-X",
+        "lean_deg": 20.0,
+        "side_lean_deg": 40.0,
+        "predicted_centre_xy": [
+         0.3476,
+         0.1953
+        ],
+        "predicted_yaw_deg": -173.3,
+        "obstacle_gap_before_mm": 10.3,
+        "obstacle_gap_after_mm": 60.3,
+        "notes": [
+         "face -X, lean +20 deg, side lean +40 deg; pushing face bottom 15.0 mm over the table (object 14.6 mm tall)"
+        ]
+       },
+       "legs": {
+        "nudge_approach": {
+         "points": 136,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_descend": {
+         "points": 58,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_push": {
+         "points": 25,
+         "dt": 0.25,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_lift": {
+         "points": 39,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_home": {
+         "points": 154,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         }
+        }
+       },
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.3535,
+          0.1456
+         ],
+         "length_m": 0.1259,
+         "width_m": 0.0357,
+         "height_m": 0.0146,
+         "yaw_deg": -173.3
+        },
+        "obstacle_gap_m": 0.0103,
+        "winner": {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "hover": {
+          "up_mm": 100,
+          "out_mm": 40
+         },
+         "nudge_approach": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "nudge_descend": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_push": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_lift": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_home": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "push_line_dev_mm": 0.3,
+         "hand_to_swept_object_mm": 16.5
+        },
+        "ik_candidates": 1
+       },
+       "tried": [
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "hover": {
+          "up_mm": 100,
+          "out_mm": 40
+         },
+         "nudge_approach": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "nudge_descend": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_push": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_lift": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_home": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "push_line_dev_mm": 0.3,
+         "hand_to_swept_object_mm": 16.5
+        }
+       ],
+       "n_tried": 1,
+       "plan_ms": 8809.9
+      },
+      "direction": [
+       -0.1166,
+       0.9932
+      ],
+      "distance_m": 0.05,
+      "predicted_centre_xy": [
+       0.3476,
+       0.1953
+      ],
+      "predicted_yaw_deg": -173.3,
+      "simulated": true,
+      "simulated_capture": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140131_nudgesim_T09",
+      "label": "nudge simulated"
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.3092,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140131_nudgesim_T09"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3409987873330086,
+         0.2019344727640159,
+         0.24769411960521276
+        ],
+        "yaw_rad": 0.1635,
+        "width_m": 0.0326,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2511,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3900970966477133,
+         0.012101469419822188,
+         0.345317776205181
+        ],
+        "yaw_rad": 0.0199,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.345317776205181,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "grasp",
+     "code": "ok",
+     "detail": "dry run: grasp of remote_control_1 planned, not executed",
+     "duration_s": 2.9211,
+     "evidence": {
+      "object": "remote_control_1",
+      "planner": "curobo",
+      "selection": {
+       "planner": "curobo",
+       "tried": [
+        {
+         "key": "seg1#0",
+         "source": "reach_aware",
+         "tcp_xyz": [
+          0.3064,
+          0.1943,
+          0.2516
+         ],
+         "width_mm": 23.9,
+         "branch": "normal",
+         "plan_ms": 204.8,
+         "plan_status": "Planning to lift pose succeeded.",
+         "guard": {
+          "approach": {
+           "ok": true,
+           "min_clearance_mm": 60.3
+          },
+          "grasp": {
+           "ok": true,
+           "min_clearance_mm": 6.4
+          },
+          "lift": {
+           "ok": true,
+           "min_clearance_mm": 6.4
+          }
+         },
+         "sampler_variant": {
+          "tilt_deg": 0.0,
+          "jaw_offset_deg": 15.0
+         }
+        }
+       ],
+       "chosen": {
+        "key": "seg1#0",
+        "source": "reach_aware",
+        "tcp_xyz": [
+         0.3064,
+         0.1943,
+         0.2516
+        ],
+        "width_mm": 23.9,
+        "branch": "normal",
+        "plan_ms": 204.8,
+        "plan_status": "Planning to lift pose succeeded.",
+        "guard": {
+         "approach": {
+          "ok": true,
+          "min_clearance_mm": 60.3
+         },
+         "grasp": {
+          "ok": true,
+          "min_clearance_mm": 6.4
+         },
+         "lift": {
+          "ok": true,
+          "min_clearance_mm": 6.4
+         }
+        },
+        "sampler_variant": {
+         "tilt_deg": 0.0,
+         "jaw_offset_deg": 15.0
+        }
+       },
+       "q_cmd": [
+        0.288,
+        -0.1582,
+        0.0615,
+        0.8615,
+        -0.2679,
+        0.351,
+        1.2473
+       ],
+       "q_start": [
+        0.0378,
+        -0.8342,
+        1.0169,
+        0.9141,
+        -1.2116,
+        0.0369,
+        1.1234
+       ],
+       "select_ms": 2874.4
+      },
+      "grasp_tcp_xyz": [
+       0.3064,
+       0.1943,
+       0.2516
+      ],
+      "width_mm": 23.9
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "verify_hold",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "verify_hold",
+     "code": "ok",
+     "detail": "holding remote_control_1",
+     "duration_s": 0.0001,
+     "evidence": {
+      "held": true,
+      "empty_certain": false,
+      "width_m": 0.0239,
+      "jaw_gap_m": 0.0239,
+      "source": "simulated (dry run): predicted finger stop at the object's width",
+      "samples": 15,
+      "gap_cmd_m": 0.0179,
+      "plateau_mm": 0.0,
+      "reason": "jaws stopped at 23.9 mm against 23.9 mm (command 17.9 mm)",
+      "close_command": {
+       "q_cmd": 0.01095,
+       "gap_cmd_m": 0.0179,
+       "object_width_m": 0.0239,
+       "width_source": "measured",
+       "predicted_torque_nm": 2.14
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "place_in",
+     "args": {
+      "container": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "place_in",
+     "code": "ok",
+     "detail": "released in box_2",
+     "duration_s": 10.4675,
+     "evidence": {
+      "box": {
+       "box_id": "box_2",
+       "centre_xyz": [
+        0.3901,
+        0.0121,
+        0.3453
+       ],
+       "yaw_rad": 0.0416,
+       "inner_l_m": 0.2878832008350637,
+       "inner_w_m": 0.099059121687069,
+       "wall_m": 0.005,
+       "floor_z": 0.2382,
+       "rim_z": 0.3453,
+       "release_z": 0.351317776205181,
+       "release_mode": "above_rim",
+       "source": "pickplace_perception session box (cached)",
+       "perception_cuboids": 204
+      },
+      "held": {
+       "label": "remote_control_1",
+       "dims_m": [
+        0.114,
+        0.034,
+        0.0146
+       ],
+       "dims_source": "known; middle +41 mm from the grasp, length axis 15 deg from tool X (segment)",
+       "centre_in_tcp_m": [
+        0.0415,
+        0.0088,
+        0.0057
+       ],
+       "bottom_below_tcp_m": 0.013,
+       "offset": {
+        "applied": true,
+        "offset_m": 0.0415,
+        "raw_offset_m": 0.0415,
+        "middle_xy": [
+         0.3478499561977515,
+         0.20306446185935959
+        ],
+        "major_xy": [
+         0.9866697856612268,
+         0.16273516541678662
+        ],
+        "major_vs_tool_x_deg": 14.6188,
+        "extent_m": 0.1139,
+        "grasp_inside_end_m": 0.0146
+       }
+      },
+      "place_plan": {
+       "ok": true,
+       "code": "",
+       "reason": "placed at yaw -158 deg, all phases guarded",
+       "target": {
+        "kind": "drop",
+        "yaw_deg": -158.0,
+        "pre_tcp": [
+         0.3962,
+         0.0188,
+         0.4571
+        ],
+        "release_tcp": [
+         0.3962,
+         0.0188,
+         0.3771
+        ],
+        "release_object_bottom_z": 0.3513,
+        "release_source": "drop (reach_map): roll 45, pitch 10 deg, 113 mm fall",
+        "opening_margin_mm": 26.7,
+        "drop": {
+         "ok": true,
+         "margin_mm": 26.7,
+         "release_margin_mm": 29.5,
+         "settled_margin_mm": 26.7,
+         "lowest_above_rim_mm": 6.0,
+         "settled_centre_xy": [
+          0.3547,
+          0.0239
+         ],
+         "settled_yaw_deg": 4.7,
+         "drop_mm": 113.1,
+         "reason": "",
+         "roll_deg": 45.0,
+         "pitch_deg": 10.0,
+         "source": "reach_map"
+        },
+        "via_tcp": [
+         0.3214,
+         0.1974,
+         0.4571
+        ]
+       },
+       "legs": {
+        "carry_via": {
+         "points": 25,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 99.6,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 93.8,
+           "required_mm": 33.0,
+           "worst_box": "static_table",
+           "worst_index": 6,
+           "reason": ""
+          }
+         }
+        },
+        "carry": {
+         "points": 14,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 78.2,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 88.1,
+           "required_mm": 36.1,
+           "worst_box": "static_box_2_wall_w+",
+           "worst_index": 7,
+           "reason": ""
+          }
+         }
+        },
+        "descend": {
+         "points": 11,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 16.3,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+          "held_object": {
+           "ok": true,
+           "min_clearance_mm": 38.3,
+           "required_mm": 4.0,
+           "worst_box": "static_box_2_wall_w+",
+           "worst_index": 9,
+           "reason": ""
+          }
+         }
+        },
+        "retreat": {
+         "points": 11,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 16.3,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+         }
+        },
+        "exit": {
+         "points": 11,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 80.1,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+         }
+        },
+        "home_back": {
+         "points": 23,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "min_clearance_mm": 69.1,
+          "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table",
+          "sent": true
+         }
+        }
+       },
+       "tried": [
+        {
+         "refused": "remote_control_1 is held tilted in the hand: no top-down release (drop targets handle a tilted hold)"
+        },
+        {
+         "target": {
+          "kind": "drop",
+          "yaw_deg": -158.0,
+          "pre_tcp": [
+           0.3962,
+           0.0188,
+           0.4571
+          ],
+          "release_tcp": [
+           0.3962,
+           0.0188,
+           0.3771
+          ],
+          "release_object_bottom_z": 0.3513,
+          "release_source": "drop (reach_map): roll 45, pitch 10 deg, 113 mm fall",
+          "opening_margin_mm": 26.7,
+          "drop": {
+           "ok": true,
+           "margin_mm": 26.7,
+           "release_margin_mm": 29.5,
+           "settled_margin_mm": 26.7,
+           "lowest_above_rim_mm": 6.0,
+           "settled_centre_xy": [
+            0.3547,
+            0.0239
+           ],
+           "settled_yaw_deg": 4.7,
+           "drop_mm": 113.1,
+           "reason": "",
+           "roll_deg": 45.0,
+           "pitch_deg": 10.0,
+           "source": "reach_map"
+          }
+         },
+         "phases": {
+          "descend": {
+           "plan_ms": 145.4,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 16.3,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 38.3,
+             "required_mm": 4.0,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 9,
+             "reason": ""
+            }
+           },
+           "duration_s": 3.48
+          },
+          "carry_via": {
+           "plan_ms": 144.3,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 99.6,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 93.8,
+             "required_mm": 33.0,
+             "worst_box": "static_table",
+             "worst_index": 6,
+             "reason": ""
+            }
+           },
+           "duration_s": 7.52
+          },
+          "carry": {
+           "plan_ms": 146.9,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 78.2,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+",
+            "held_object": {
+             "ok": true,
+             "min_clearance_mm": 88.1,
+             "required_mm": 36.1,
+             "worst_box": "static_box_2_wall_w+",
+             "worst_index": 7,
+             "reason": ""
+            }
+           },
+           "duration_s": 4.08
+          },
+          "retreat": {
+           "plan_ms": 141.9,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 16.3,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+           },
+           "duration_s": 3.5
+          },
+          "exit": {
+           "plan_ms": 142.5,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 80.1,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+           },
+           "duration_s": 3.05
+          },
+          "home_back": {
+           "plan_ms": 141.6,
+           "success": true,
+           "guard": {
+            "ok": true,
+            "min_clearance_mm": 69.1,
+            "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table",
+            "sent": true
+           },
+           "duration_s": 7.02
+          }
+         },
+         "compensation": {
+          "pre": {
+           "residual_mm": 0.26,
+           "margin_rad": 0.167,
+           "sag_at_solution_mm": 85.8
+          },
+          "release": {
+           "residual_mm": 0.47,
+           "margin_rad": 0.134,
+           "sag_at_solution_mm": 88.2
+          }
+         },
+         "q_pre": [
+          -0.5034,
+          -0.4508,
+          1.4036,
+          0.9169,
+          0.7138,
+          -0.3569,
+          -0.9523
+         ],
+         "q_release": [
+          -0.3491,
+          -0.2586,
+          1.4366,
+          0.5301,
+          0.7753,
+          -0.0837,
+          -0.9822
+         ],
+         "via_tcp": [
+          0.3214,
+          0.1974,
+          0.4571
+         ],
+         "exit_tcp": [
+          0.373,
+          0.1257,
+          0.4571
+         ],
+         "detached": true
+        }
+       ],
+       "plan_ms": 10463.9,
+       "attach": {
+        "place_zone": {
+         "name": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)",
+         "dry_run_only": true,
+         "frame": "openarm_body_link0",
+         "x": [
+          0.16,
+          0.4
+         ],
+         "y": [
+          -0.16,
+          0.36
+         ],
+         "z": [
+          0.15,
+          0.55
+         ]
+        },
+        "drop_candidates": {
+         "n": 12,
+         "ms": 389.4
+        },
+        "world": {
+         "table": 1,
+         "head_boxes": 2,
+         "scene_voxels": 95,
+         "voxel_m": 0.02,
+         "table_top_z": 0.2385865310837414,
+         "extra_cuboids": 205
+        },
+        "spheres": 48,
+        "sphere_bbox_tcp": [
+         [
+          -0.0151,
+          -0.0193,
+          -0.0016
+         ],
+         [
+          0.098,
+          0.037,
+          0.013
+         ]
+        ],
+        "finger_q": 0.01395
+       }
+      },
+      "release_z": 0.3771,
+      "release_object_bottom_z": 0.3513,
+      "clearance_m": 0.0267,
+      "box_id": "box_2",
+      "yaw_deg": -158.0,
+      "plan_ms": 10463.9
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "verify_placed",
+     "args": {
+      "object": "remote_control_1",
+      "container": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "verify_placed",
+     "code": "ok",
+     "detail": "remote_control_1 inside box_2",
+     "duration_s": 0.0006,
+     "evidence": {
+      "inside": true,
+      "kind": "drop",
+      "settled_margin_mm": 26.6,
+      "planned_margin_mm": 26.7,
+      "fall": {
+       "ok": true,
+       "margin_mm": 26.6,
+       "release_margin_mm": 29.5,
+       "settled_margin_mm": 26.6,
+       "lowest_above_rim_mm": 5.8,
+       "settled_centre_xy": [
+        0.355,
+        0.024
+       ],
+       "settled_yaw_deg": 4.7,
+       "drop_mm": 112.9,
+       "reason": ""
+      },
+      "release_object_centre": [
+       0.355,
+       0.01,
+       0.3717
+      ],
+      "landing_centre_xy": [
+       0.355,
+       0.024
+      ],
+      "landing_yaw_deg": 4.7,
+      "box_centre_xy": [
+       0.3901,
+       0.0121
+      ],
+      "place_error_xy_mm": [
+       -35.1,
+       11.9
+      ],
+      "drop_mm": 112.9,
+      "object_bottom_above_rim_mm": 5.8,
+      "held_offset_mm": 41.5,
+      "source": "simulated (dry run): settled release pose + fall model vs box opening"
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0003,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 95.4
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "ok",
+   "detail": "pushed remote_control_1 50 mm away from box_2 (nudge simulated)",
+   "ms": 8876.6
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 309.2
+  },
+  {
+   "skill": "grasp",
+   "ok": true,
+   "code": "ok",
+   "detail": "dry run: grasp of remote_control_1 planned, not executed",
+   "ms": 2921.1
+  },
+  {
+   "skill": "verify_hold",
+   "ok": true,
+   "code": "ok",
+   "detail": "holding remote_control_1",
+   "ms": 0.1
+  },
+  {
+   "skill": "place_in",
+   "ok": true,
+   "code": "ok",
+   "detail": "released in box_2",
+   "ms": 10467.5
+  },
+  {
+   "skill": "verify_placed",
+   "ok": true,
+   "code": "ok",
+   "detail": "remote_control_1 inside box_2",
+   "ms": 0.6
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.3
+  }
+ ],
+ "grasp": {
+  "tcp_xyz": [
+   0.3064,
+   0.1943,
+   0.2516
+  ],
+  "width_mm": 23.9,
+  "source": "reach_aware",
+  "branch": "normal",
+  "plan_ms": 204.8,
+  "select_ms": 2874.4,
+  "candidates_tried": 1,
+  "settled_error_mm": [
+   0.9,
+   1.3,
+   -0.1
+  ]
+ },
+ "branches": [
+  "normal"
+ ],
+ "place": {
+  "ok": true,
+  "reason": "placed at yaw -158 deg, all phases guarded",
+  "plan_ms": 10463.9,
+  "target": {
+   "kind": "drop",
+   "yaw_deg": -158.0,
+   "pre_tcp": [
+    0.3962,
+    0.0188,
+    0.4571
+   ],
+   "release_tcp": [
+    0.3962,
+    0.0188,
+    0.3771
+   ],
+   "release_object_bottom_z": 0.3513,
+   "release_source": "drop (reach_map): roll 45, pitch 10 deg, 113 mm fall",
+   "opening_margin_mm": 26.7,
+   "drop": {
+    "ok": true,
+    "margin_mm": 26.7,
+    "release_margin_mm": 29.5,
+    "settled_margin_mm": 26.7,
+    "lowest_above_rim_mm": 6.0,
+    "settled_centre_xy": [
+     0.3547,
+     0.0239
+    ],
+    "settled_yaw_deg": 4.7,
+    "drop_mm": 113.1,
+    "reason": "",
+    "roll_deg": 45.0,
+    "pitch_deg": 10.0,
+    "source": "reach_map"
+   },
+   "via_tcp": [
+    0.3214,
+    0.1974,
+    0.4571
+   ]
+  },
+  "phase_plan_ms": {
+   "descend": 145.4,
+   "carry_via": 144.3,
+   "carry": 146.9,
+   "retreat": 141.9,
+   "exit": 142.5,
+   "home_back": 141.6
+  },
+  "orientations_tried": 2,
+  "attach": {
+   "place_zone": {
+    "name": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)",
+    "dry_run_only": true,
+    "frame": "openarm_body_link0",
+    "x": [
+     0.16,
+     0.4
+    ],
+    "y": [
+     -0.16,
+     0.36
+    ],
+    "z": [
+     0.15,
+     0.55
+    ]
+   },
+   "drop_candidates": {
+    "n": 12,
+    "ms": 389.4
+   },
+   "world": {
+    "table": 1,
+    "head_boxes": 2,
+    "scene_voxels": 95,
+    "voxel_m": 0.02,
+    "table_top_z": 0.2385865310837414,
+    "extra_cuboids": 205
+   },
+   "spheres": 48,
+   "sphere_bbox_tcp": [
+    [
+     -0.0151,
+     -0.0193,
+     -0.0016
+    ],
+    [
+     0.098,
+     0.037,
+     0.013
+    ]
+   ],
+   "finger_q": 0.01395
+  },
+  "kind": "drop",
+  "settled_margin_mm": 26.6,
+  "planned_margin_mm": 26.7,
+  "fall": {
+   "ok": true,
+   "margin_mm": 26.6,
+   "release_margin_mm": 29.5,
+   "settled_margin_mm": 26.6,
+   "lowest_above_rim_mm": 5.8,
+   "settled_centre_xy": [
+    0.355,
+    0.024
+   ],
+   "settled_yaw_deg": 4.7,
+   "drop_mm": 112.9,
+   "reason": ""
+  },
+  "release_object_centre": [
+   0.355,
+   0.01,
+   0.3717
+  ],
+  "landing_centre_xy": [
+   0.355,
+   0.024
+  ],
+  "landing_yaw_deg": 4.7,
+  "box_centre_xy": [
+   0.3901,
+   0.0121
+  ],
+  "place_error_xy_mm": [
+   -35.1,
+   11.9
+  ],
+  "drop_mm": 112.9,
+  "object_bottom_above_rim_mm": 5.8,
+  "held_offset_mm": 41.5
+ },
+ "legs": {
+  "approach": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 60.3
+   },
+   "points": 14,
+   "exec_s": 4.27
+  },
+  "grasp": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 6.4
+   },
+   "points": 13,
+   "exec_s": 3.65
+  },
+  "lift": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 6.4
+   },
+   "points": 12,
+   "exec_s": 3.5
+  },
+  "place_carry_via": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 99.6,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 93.8,
+    "required_mm": 33.0,
+    "worst_box": "static_table",
+    "worst_index": 6,
+    "reason": ""
+   },
+   "points": 25,
+   "exec_s": 7.52
+  },
+  "place_carry": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 78.2,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 88.1,
+    "required_mm": 36.1,
+    "worst_box": "static_box_2_wall_w+",
+    "worst_index": 7,
+    "reason": ""
+   },
+   "points": 14,
+   "exec_s": 4.08
+  },
+  "place_descend": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 16.3,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": {
+    "ok": true,
+    "min_clearance_mm": 38.3,
+    "required_mm": 4.0,
+    "worst_box": "static_box_2_wall_w+",
+    "worst_index": 9,
+    "reason": ""
+   },
+   "points": 11,
+   "exec_s": 3.48
+  },
+  "place_retreat": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 16.3,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": null,
+   "points": 11,
+   "exec_s": 3.5
+  },
+  "place_exit": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 80.1,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_box_2_wall_w+"
+   },
+   "held_object": null,
+   "points": 11,
+   "exec_s": 3.05
+  },
+  "place_home_back": {
+   "guard": {
+    "ok": true,
+    "min_clearance_mm": 69.1,
+    "worst": "hand_tcp(-0.012, 0.04, 0.005) vs static_table",
+    "sent": true
+   },
+   "held_object": null,
+   "points": 23,
+   "exec_s": 7.02
+  }
+ },
+ "exec_s_total_at_speed": 40.1,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "pick": "inside approved workspace",
+  "place": "outside approved workspace, dry-run extension",
+  "any_outside": true
+ },
+ "zones": {
+  "pick": "dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+  "place": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)"
+ },
+ "grasp_sampler_cache_hits": 2,
+ "capture_timing_ms": {
+  "frame_wait": 60.35,
+  "segment": 241.24,
+  "depth": 88.34,
+  "seg_and_depth": 241.38,
+  "parallel": true,
+  "save": 17.94,
+  "grasps": null,
+  "segment_detail": {
+   "image": 132.21,
+   "prompts": 105.71,
+   "total": 237.92
+  },
+  "depth_inference": 73.61,
+  "total": 319.89,
+  "wall": 320.22
+ }
+}

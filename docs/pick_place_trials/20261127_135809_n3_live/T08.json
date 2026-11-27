@@ -1,0 +1,614 @@
+{
+ "trial": "T08",
+ "capture": "20261127_140118",
+ "dry_run": true,
+ "ok": false,
+ "stage": "grasp",
+ "reason": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2386 m (config 0.2385, +0.1 mm), spread 1.3 mm over 5 captures, tilt 1.26 deg",
+   "top_z": 0.23858653108374142,
+   "tilt_deg": 1.2623814489187175,
+   "spread_mm": 1.329329671975188,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.08653108374143126,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795768091.6151557,
+   "plane": [
+    0.006395131287791657,
+    0.021460376240886397,
+    0.23670582449826016
+   ],
+   "n_points": 10243,
+   "captures": [
+    "20261127_135809",
+    "20261127_135809_2",
+    "20261127_135810",
+    "20261127_135810_2",
+    "20261127_135810_3"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 256.6
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (-1.0 mm, 0.26 deg)",
+   "top_z": 0.23758326895605061,
+   "dz_mm": -1.0032621276908071,
+   "dtilt_deg": 0.2576599677142912,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": -1.0
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 11394.7,
+  "trial": 11952.8,
+  "capture": 341.6,
+  "end_to_end": 12294.4
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 25.0,
+ "nudge": {
+  "label": "nudge simulated",
+  "simulated_capture": "20261127_140118_nudgesim_T08",
+  "delta_xy_mm": [
+   -5.8,
+   49.6
+  ]
+ },
+ "report": {
+  "status": "aborted",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "abort() executed: grasp failed (no_plan); retry budget for this task is spent",
+  "replans": 1,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   },
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "grasp failed (no_plan); retry budget for this task is spent",
+    "attempt": 2,
+    "replan_of": "grasp",
+    "continues": false,
+    "steps": 2,
+    "plan": [
+     {
+      "skill": "home",
+      "args": {}
+     },
+     {
+      "skill": "abort",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0898,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140118"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3526560437888788,
+         0.14571369700351422,
+         0.2468724417766438
+        ],
+        "yaw_rad": 0.1076,
+        "width_m": 0.039,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2511,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3900970966477133,
+         0.012101469419822188,
+         0.345317776205181
+        ],
+        "yaw_rad": 0.0196,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.345317776205181,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "ok",
+     "detail": "pushed remote_control_1 50 mm away from box_2 (nudge simulated)",
+     "duration_s": 8.0804,
+     "evidence": {
+      "nudge_plan": {
+       "ok": true,
+       "code": "",
+       "reason": "push -X lean +20 side +40: all legs collision-free and guarded",
+       "push": {
+        "direction_xy": [
+         -0.1163,
+         0.9932
+        ],
+        "distance_m": 0.05,
+        "contact_xy": [
+         0.3558,
+         0.1279
+        ],
+        "contact_z": 0.2536,
+        "hover_tcp": [
+         0.3475,
+         0.1477,
+         0.3607
+        ],
+        "start_tcp": [
+         0.3521,
+         0.108,
+         0.2607
+        ],
+        "end_tcp": [
+         0.3451,
+         0.1676,
+         0.2607
+        ],
+        "lift_tcp": [
+         0.3451,
+         0.1676,
+         0.3207
+        ],
+        "face": "-X",
+        "lean_deg": 20.0,
+        "side_lean_deg": 40.0,
+        "predicted_centre_xy": [
+         0.3479,
+         0.1953
+        ],
+        "predicted_yaw_deg": -173.3,
+        "obstacle_gap_before_mm": 7.5,
+        "obstacle_gap_after_mm": 57.5,
+        "notes": [
+         "face -X, lean +20 deg, side lean +40 deg; pushing face bottom 15.0 mm over the table (object 14.6 mm tall)"
+        ]
+       },
+       "legs": {
+        "nudge_approach": {
+         "points": 136,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_descend": {
+         "points": 58,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_push": {
+         "points": 25,
+         "dt": 0.25,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_lift": {
+         "points": 39,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         }
+        },
+        "nudge_home": {
+         "points": 154,
+         "dt": 0.05,
+         "guard": {
+          "ok": true,
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         }
+        }
+       },
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.3537,
+          0.1457
+         ],
+         "length_m": 0.1261,
+         "width_m": 0.0357,
+         "height_m": 0.0146,
+         "yaw_deg": -173.3
+        },
+        "obstacle_gap_m": 0.0075,
+        "winner": {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "hover": {
+          "up_mm": 100,
+          "out_mm": 40
+         },
+         "nudge_approach": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "nudge_descend": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_push": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_lift": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_home": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "push_line_dev_mm": 0.3,
+         "hand_to_swept_object_mm": 16.4
+        },
+        "ik_candidates": 1
+       },
+       "tried": [
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "hover": {
+          "up_mm": 100,
+          "out_mm": 40
+         },
+         "nudge_approach": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "nudge_descend": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_push": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_lift": {
+          "guard_min_clearance_mm": 7.0,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+         },
+         "nudge_home": {
+          "guard_min_clearance_mm": 52.9,
+          "guard_required_mm": 4.0,
+          "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+         },
+         "push_line_dev_mm": 0.3,
+         "hand_to_swept_object_mm": 16.4
+        }
+       ],
+       "n_tried": 1,
+       "plan_ms": 8012.0
+      },
+      "direction": [
+       -0.1163,
+       0.9932
+      ],
+      "distance_m": 0.05,
+      "predicted_centre_xy": [
+       0.3479,
+       0.1953
+      ],
+      "predicted_yaw_deg": -173.3,
+      "simulated": true,
+      "simulated_capture": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140118_nudgesim_T08",
+      "label": "nudge simulated"
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.2995,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_140118_nudgesim_T08"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3293266911871471,
+         0.19887315771109618,
+         0.24740286075798668
+        ],
+        "yaw_rad": 0.2195,
+        "width_m": 0.0338,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.2511,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3900970966477133,
+         0.012101469419822188,
+         0.345317776205181
+        ],
+        "yaw_rad": 0.0196,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.345317776205181,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": false,
+     "skill": "grasp",
+     "code": "no_plan",
+     "detail": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+     "duration_s": 2.9234,
+     "evidence": {
+      "object": "remote_control_1",
+      "planner": "curobo",
+      "selection": {
+       "planner": "curobo",
+       "tried": [],
+       "reason": "no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+       "select_ms": 2885.6
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0005,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "abort",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "abort",
+     "code": "ok",
+     "detail": "stopped",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 89.8
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "ok",
+   "detail": "pushed remote_control_1 50 mm away from box_2 (nudge simulated)",
+   "ms": 8080.4
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 299.5
+  },
+  {
+   "skill": "grasp",
+   "ok": false,
+   "code": "no_plan",
+   "detail": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+   "ms": 2923.4
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.5
+  },
+  {
+   "skill": "abort",
+   "ok": true,
+   "code": "ok",
+   "detail": "stopped",
+   "ms": 0.0
+  }
+ ],
+ "branches": [],
+ "legs": {},
+ "exec_s_total_at_speed": 0,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "any_outside": false
+ },
+ "zones": {
+  "pick": "dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+  "place": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)"
+ },
+ "grasp_sampler_cache_hits": 2,
+ "capture_timing_ms": {
+  "frame_wait": 80.38,
+  "segment": 245.51,
+  "depth": 87.99,
+  "seg_and_depth": 245.65,
+  "parallel": true,
+  "save": 14.59,
+  "grasps": null,
+  "segment_detail": {
+   "image": 132.23,
+   "prompts": 110.17,
+   "total": 242.4
+  },
+  "depth_inference": 73.3,
+  "total": 340.84,
+  "wall": 341.19
+ }
+}
