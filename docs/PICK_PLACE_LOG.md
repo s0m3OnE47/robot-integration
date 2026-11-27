@@ -405,3 +405,50 @@ pose) so the grasp can be measured honestly; (b) solve the push waypoints with c
 settled pose, or accept only poses with ≥5 mm settled clearance; (c) then the 10-trial
 rearrange → grasp → drop run. No limit was loosened; `pipeline/nudge.py` is unchanged (the probe
 patches were reverted).
+
+---
+
+## 2026-11-27 (15:10) — box push (option 2), container-aware scene: 35 mm gives a grasp and a place; 10/10 with one re-perceive
+
+Dry run only. The box's *known* walls/floor are ray-cast at the pushed pose (`scripts/box_push_scene.py`)
+instead of re-projecting its visible shell; the measured flap solids are added to the collision world.
+A 50 mm rendered move re-measures the box within 0.9 mm (the old shell simulation was 97.6 mm out with a
+4.5 mm rim error). Rendered scenes are flagged `box_push_rendered` and are not an approved scene.
+
+**Push distance: 35 mm (3.5 cm), inside the 3–5 cm brief.**
+- At 50 mm the grasp passes but the place does not: 6 of 12 drop targets are inside x ≤ 0.40 and all fail
+  droop compensation (13 seeds unreachable); the reachable ones release at x 0.403–0.483, i.e. 3–83 mm
+  past the approved dry-run place extension. Closest: **x 0.4029, 2.9 mm past x ≤ 0.40**.
+- At 35 mm both the grasp and the place plan; the release is inside the extension.
+
+**Grasp verdict: PASS 10/10, with one re-perceive.**
+- First pass 9/10. Capture 123614 gives the reach-aware sampler 0 grasps (elongation 3.58; the other
+  frames 3.74) and 0/12 perception candidates on the normal branch. A second frame (123616) passes.
+- Passing grasp: TCP (0.3037, 0.1407, 0.2544), width 29.3 mm; guards approach 41.8 mm, grasp 4.6 mm,
+  lift 4.6 mm (need 4). The other feasible station, TCP x 0.3134, is refused at 2.0–3.8 mm (need 4).
+- Place: all phases guarded, minimum settled margin 12.7 mm.
+- Trials: `docs/pick_place_trials/20261127_150654_boxpush35w` (10/10; T07 = retry on the next frame,
+  labelled in T07R.json); capturer `docs/pickplace_captures_1234_boxpush35w.json`; box `docs/box_geom_1234.json`.
+
+**Push contact waypoint: 5.7 mm settled clearance** (`docs/rearrange_push_clearance.json`).
+- +X pad end, lean +40°, side +40°, 20 mm contact gap, contact 25.5 mm over the table:
+  TCP (0.3026, 0.0946, 0.2614), 5.7 mm to the nearest solid (the table), cuRobo 0.0 (no penetration).
+  Alternatives: (0.3225, 0.0955, 0.2612) 5.6 mm and (0.3525, 0.0969, 0.2611) 5.5 mm.
+- With the stock 7 mm tip clearance the same pad corner is **0.4 mm into the table**; 4 of 19 poses with
+  ≥5 mm are free of cuRobo penetration. The stock `plan_nudge` still does not emit the full leg plan.
+
+**Speed (same 10 captures, warm planner):**
+
+| stage | before | after |
+|---|---|---|
+| place plan, median | 2 094.6 ms | 1 903.3 ms |
+| trial, median | 5 962.2 ms | 5 382.1 ms |
+| trial, max | 15 294 ms | 15 118 ms |
+| grasp select, median | 2 735.7 ms | 2 603.1 ms |
+
+The retreat is now the planned descent reversed (no second plan); that is the measured saving. The six-phase
+batching is not done: with the 312 ms capture the end to end is ~5.69 s, still over the 5 s target.
+
+**Live refusals verified:** `tests/test_dryrun_zones.py` (4 passed): a live `RealBackend` raises on the pick
+extension, `plan_place` returns `outside_workspace` on the place extension, and the approved workspace is
+never dry-run-only. (The nudge check is unchanged.)
