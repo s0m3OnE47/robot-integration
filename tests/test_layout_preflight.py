@@ -88,11 +88,18 @@ def test_noisy_depth_blames_lighting_not_the_remote():
     assert "noisy" not in " ".join(LP.verdict(m, _rec(ok=False, stage="grasp"), ZONES, box=_box())["reasons"])
 
 
-def test_misread_box_is_reported(tmp_path, monkeypatch):
-    p = tmp_path / "ok.json"
-    LP.record_ok({"box": {"centre_xy": [0.349, -0.017], "inner_lw_mm": [345.0, 101.0], "rim_z": 0.354}}, "s1", path=p)
-    monkeypatch.setattr(LP, "OK_LAYOUTS", p)
-    monkeypatch.setattr(LP.known_box_size, "__defaults__", (p,))
-    m = dict(MEAS, box={"centre_xy": [0.377, -0.035], "inner_lw_mm": [295.0, 53.0], "rim_z": 0.357})
+def test_misread_box_is_reported_from_the_sessions_own_frames():
+    m = dict(MEAS, box={"centre_xy": [0.377, -0.035], "inner_lw_mm": [295.0, 53.0], "rim_z": 0.357,
+                        "spread": {"inner_l_mm": 18.0, "inner_w_mm": 44.0, "centre_x_mm": 3.0, "centre_y_mm": 16.0}})
     v = LP.verdict(m, _rec(ok=False, stage="place_in"), ZONES, box=_box())
     assert not v["ok"] and any("misread" in r for r in v["reasons"]), v
+    m["box"]["spread"] = {"inner_l_mm": 4.0, "inner_w_mm": 3.0, "centre_x_mm": 1.0, "centre_y_mm": 1.0}
+    v = LP.verdict(m, _rec(ok=False, stage="place_in"), ZONES, box=_box())
+    assert not any("misread" in r for r in v["reasons"])         # a different size alone is not a misread
+
+
+def test_table_watch_trip_blames_the_camera_not_the_layout():
+    r = _rec(ok=False, stage="grasp")
+    r["reason"] = "table watch before the grasp descent: tilt changed 0.72 deg (limit 0.5)"
+    v = LP.verdict(MEAS, r, ZONES, box=_box())
+    assert not v["ok"] and "nothing to move" in v["moves"][0]

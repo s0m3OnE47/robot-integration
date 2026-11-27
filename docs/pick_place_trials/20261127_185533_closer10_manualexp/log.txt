@@ -1,0 +1,22 @@
+drop map: miss -> built auto_20261127_185536 in 183.0 s (rc 0); now matches
+warm session: {'seed_pool': 36.1, 'load': 14649.3, 'grasp_planner_build': 27892.7, 'place_planner_build': 8243.0, 'warm_check_plan_cspace': 89.2, 'graspgen_load': 8806.2}
+  table init: top 0.2351 m (spread 0.8140462440621721 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1777 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_185535
+  ok   scan()
+  vram: perception models closed, before cuRobo: 7994 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7994 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1777 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_185535
+  ok   scan()
+  FAIL grasp(object='remote_control_1') -> table_changed: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.72 deg (limit 0.5)', 'top_z': 0.23449599925256576, 'dz_mm': -0.5786843895424221, 'dtilt_deg': 0.7218370061537647, 'note': "dry run: watched on the trial's fresh capture (no new frame without motion)", 'delta_vs_init_mm': -0.58}
+  dry run: home not sent
+  ok   home()
+Layout preflight: NOT OK — planning trial failed at grasp: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.72 deg (limit 0.5)', 'top_z': 0.23449599925256576, 'dz_mm': -0.5; the box is misread: 319 x 87 mm inside, a passing session measured 345 x 101 mm → check the lighting and that nothing hides the box, then re-run the preflight (estimate)

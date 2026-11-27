@@ -928,3 +928,67 @@ next to the remote median 1 708 (good frames 0–282), brightness 131. Waiting o
 
 **Fresh 10-trial run on the new layout: not run yet.** Under the current lamp every grasp is blocked by false
 depth points (preflight 18:30), so it waits for the exposure result. Live is still off.
+
+## 2026-11-27 (19:15) — live mode in the harness (gated, offline-tested); table uncertainty; manual exposure
+
+Nothing moved. Live mode is code and tests only.
+
+**Live mode** (`scripts/pick_place_trials.py --live --live-session 1 --dry-gate <batch> [--live-zone-1127]`):
+- **Refused before any camera or robot call** (`live_static_refusal`) unless: fresh frames (`--live-session`),
+  **one trial per run** (a person resets the remote between trials), a `--dry-gate` batch, and no dry-run-only zone.
+- **Gate** (`pipeline/live_gate.py`), checked after the session's preflight. The batch must have:
+  - ≥ 10 dry-run trials, all passed, `motion_sent` 0;
+  - every planned pose (grasp, carry via, pre-release, release) **≥ 5 mm from every limit** of the live zone;
+  - that zone not dry-run-only;
+  - its session box matching the live session box (3 mm / 2° / 3 mm rim);
+  - preflight OK, and age ≤ 6 h.
+- **Backend:** `make_live_backend` = `run_instruction.build_real_backend` (MoveIt + SafeExecutor + cuRobo + guards)
+  with the session zones. Dry-run zones raise. Plan-before-move is on.
+- **Live hooks:**
+  - finger encoder (+ motor torque) for `verify_hold`;
+  - a fresh frame for `verify_placed` and for each table watch before a descent;
+  - `nudge` returns not-needed only when the preflight gap is ≥ 60 mm, otherwise the trial stops (no push live).
+- After the trial: `LIVE trial: PASSED / STOPPED at …`, then `PAUSE …` with where the remote goes back (from the
+  preflight's measurement).
+- **Tests:** `tests/test_live_gate.py` (12):
+  - the gate passes 10 clean trials, and refuses 9 trials, a failed trial, a pose 4.5 mm from z max, motion sent,
+    a moved box, a NOT OK preflight, a stale batch, and a dry-run-only zone;
+  - the harness refuses live without the gate before touching the camera (monkeypatched to fail if reached);
+  - **the harness's live backend, with a refused drop, executes no grasp** (zero move, open or close calls);
+  - dry-run zones are refused by the live backend.
+- Not tested: anything on the robot (ROS, MoveIt, CAN). The first live trial is the first real test of those hooks.
+
+**Exposure (Tara):** the camera is now on manual exposure, 24 000 µs (was auto); restore command in
+`~/OpenBot/Shared/camera_exposure_1127.md`.
+- Clipping went from 66 % to 0 %, false points from 578 to about 1, and table range to 0.6–0.9 mm.
+- The table now reads about 2 mm lower: auto exposure's clipping biased it **up**.
+- **New problem:** the fitted table tilt scatters 0.55–1.03° between frames (auto: 0.06°), and the session box
+  scattered 25 mm / 19 mm / 9.6° in one set.
+- The 18:55 run (`185533_closer10_manualexp`) was stopped by its preflight: the P0 table watch saw a tilt change of
+  0.72° against the unchanged 0.5° limit. No trial ran. Asked Tara for an intermediate setting.
+- Preflight rules fixed meanwhile:
+  - a table-watch trip now says "nothing to move: the camera's table reading is unstable";
+  - "box misread" now uses the session's own frame-to-frame box spread, not an older session's size (that size came
+    from the biased auto exposure).
+
+**Table-estimate uncertainty vs the 4 mm fingertip clearance (proposal; nothing loosened):**
+- **What the numbers say.**
+  - Auto exposure: height range up to 4.4 mm and a +2.1 mm bias (the desk read high, so the error happened to be on
+    the safe side, but nothing guarantees that sign).
+  - Manual exposure: range 0.6–0.9 mm, no clipping bias, tilt noise 0.55–1.03°. That tilt is about 1.7 mm of height
+    error 10 cm from the plane's centre.
+  - The session check (range ≤ 3 mm) and the watch (≤ 3 mm, ≤ 0.5°) bound the scatter between frames, not a common
+    bias.
+- **A. Add the measured uncertainty to the clearance:** fingertip floor = 4 mm + the session's height range + its
+  tilt term at the grasp point.
+  - Cost: no motion, computed per session. About 1–3 mm less finger overlap on the 14.6 mm remote (about 10.6 mm
+    straight today); fewer grasps.
+  - Does not catch a common bias, such as the 2 mm clipping bias or a hand-eye z error.
+- **B. Recommended: a calibrated fixed table plane.** Touch the desk with the closed fingertip at 4 points, slowly
+  and supervised, with joint currents watched.
+  - That gives the table in the robot frame, independent of camera and exposure. It also measures the hand-eye z
+    error, the largest unquantified error in this stack.
+  - The guards then use the fixed plane. Each session's stereo estimate is only checked against it: refuse if the
+    difference is more than 2 mm.
+  - Cost: one supervised calibration with robot motion (about 30–45 min including the safety setup; needs the
+    user's approval), redone whenever the desk or the camera head moves. Until it exists, A is the fallback.

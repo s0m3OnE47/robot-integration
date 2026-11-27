@@ -28,7 +28,7 @@ MIN_MEAN_BRIGHTNESS = 60.0      # below this the detector found nothing at 18:13
 NUDGE_GAP_M = 0.060             # skills.NUDGE_NOT_NEEDED_GAP_M: closer than this the plan would push the remote
 PHANTOM_PTS_MAX = 500           # false depth points 8-20 mm over the desk within 3 cm of the remote: grasp-blocking
                                 # frames had 915-960, passing frames 0-282 (one passed at 615) (log 18:00)
-BOX_SIZE_TOL_MM = 20.0          # a box measured this far from a known-good session's box is misread, not resized
+BOX_SIZE_TOL_MM = 20.0          # session frames disagreeing this much about the box = misread
 RELEASE_INSET_M = 0.022         # held remote: 10 mm wall margin + pads >= 12 mm from its end (log 17:10)
 PRE_ABOVE_RIM_M = 0.08 + 0.005 + 0.013   # pre-release over the rim: 80 mm + rim clearance + object bottom below TCP
 
@@ -218,12 +218,19 @@ def verdict(meas: Dict[str, Any], rec: Optional[Dict[str, Any]], zones: Dict[str
         return {"ok": False, "verdict": "NOT OK", "zone_used": None, "reasons": reasons, "estimate": True,
                 "moves": ["fix the lighting before moving anything: no direct lamp light on the desk, or a matte "
                           "textured mat under the work area; then re-run the preflight"], "zones": zone_res}
-    kb = known_box_size()
-    if kb and (meas.get("box") or {}).get("inner_lw_mm") and rec is not None and not (rec.get("ok") and ok_zone):
-        l, w = meas["box"]["inner_lw_mm"]
-        if abs(l - kb[0]) > BOX_SIZE_TOL_MM or abs(w - kb[1]) > BOX_SIZE_TOL_MM:
-            reasons.append(f"the box is misread: {l:.0f} x {w:.0f} mm inside, a passing session measured "
-                           f"{kb[0]:.0f} x {kb[1]:.0f} mm")
+    if rec is not None and not rec.get("ok") and "table watch" in str(rec.get("reason")):
+        reasons.append("the table reading moved between frames (table watch, limit unchanged)")
+        return {"ok": False, "verdict": "NOT OK", "zone_used": None, "reasons": reasons, "estimate": True,
+                "moves": ["nothing to move on the desk: the depth camera's table reading is unstable (exposure or "
+                          "light); fix the camera setting, then re-run the preflight"], "zones": zone_res}
+    sp = (meas.get("box") or {}).get("spread") or {}
+    if sp and rec is not None and not (rec.get("ok") and ok_zone):
+        # misread = the session's own frames disagree about the box (not a comparison with an older session: the
+        # box measured 345 x 101 under auto exposure and 319 x 87 under manual; the size itself is not calipered)
+        bad = {k: sp.get(k) for k in ("inner_l_mm", "inner_w_mm", "centre_x_mm", "centre_y_mm")
+               if sp.get(k) is not None and sp[k] > BOX_SIZE_TOL_MM}
+        if bad:
+            reasons.append(f"the box is misread: its frames disagree by {bad} mm (more than {BOX_SIZE_TOL_MM:.0f})")
             return {"ok": False, "verdict": "NOT OK", "zone_used": None, "reasons": reasons, "estimate": True,
                     "moves": ["check the lighting and that nothing hides the box, then re-run the preflight"],
                     "zones": zone_res}
@@ -309,7 +316,7 @@ def measure(run_dirs: Sequence[Path], table: Dict[str, Any], box_geo: Optional[D
         out["box"] = {"centre_xy": [round(float(v), 4) for v in box_geo["centre_xyz"][:2]],
                       "yaw_deg": round(math.degrees(float(box_geo["yaw_rad"])), 1),
                       "inner_lw_mm": [round(float(box_geo["inner_l_m"]) * 1e3, 1), round(float(box_geo["inner_w_m"]) * 1e3, 1)],
-                      "rim_z": round(float(box_geo["rim_z"]), 4)}
+                      "rim_z": round(float(box_geo["rim_z"]), 4), "spread": box_geo.get("spread")}
         if box_label in labels:
             from scipy.spatial import cKDTree
 

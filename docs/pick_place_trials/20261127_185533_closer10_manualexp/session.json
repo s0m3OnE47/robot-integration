@@ -1,0 +1,149 @@
+{
+ "live": true,
+ "init_ms": 2127.1,
+ "server_init": {
+  "ok": true,
+  "reason": "table 0.2351 m (config 0.2385, -3.4 mm), spread 0.8 mm over 5 captures, tilt 1.37 deg",
+  "captures": [
+   "20261127_185533",
+   "20261127_185534",
+   "20261127_185534_2",
+   "20261127_185534_3",
+   "20261127_185535"
+  ],
+  "capture_timing_ms": [
+   {
+    "frame_wait": 60.35,
+    "segment": 254.2,
+    "depth": 101.71,
+    "seg_and_depth": 254.34,
+    "parallel": true,
+    "save": 12.05,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.87,
+     "prompts": 106.16,
+     "total": 251.02
+    },
+    "depth_inference": 76.55,
+    "total": 327.03,
+    "wall": 327.33
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 43.48,
+    "seg_and_depth": 43.49,
+    "parallel": false,
+    "save": 13.14,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.87,
+     "prompts": 106.16,
+     "total": 251.02
+    },
+    "depth_inference": 35.78,
+    "total": 56.84,
+    "wall": 57.21
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 43.87,
+    "seg_and_depth": 43.88,
+    "parallel": false,
+    "save": 12.17,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.87,
+     "prompts": 106.16,
+     "total": 251.02
+    },
+    "depth_inference": 36.18,
+    "total": 56.28,
+    "wall": 56.56
+   },
+   {
+    "frame_wait": 0.0,
+    "segment": 0.0,
+    "depth": 43.93,
+    "seg_and_depth": 43.93,
+    "parallel": false,
+    "save": 12.72,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.87,
+     "prompts": 106.16,
+     "total": 251.02
+    },
+    "depth_inference": 35.77,
+    "total": 56.91,
+    "wall": 57.26
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 47.58,
+    "seg_and_depth": 47.58,
+    "parallel": false,
+    "save": 12.92,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.87,
+     "prompts": 106.16,
+     "total": 251.02
+    },
+    "depth_inference": 35.85,
+    "total": 60.7,
+    "wall": 61.02
+   }
+  ],
+  "timing_ms": {
+   "capture": 1667.6165059907362,
+   "table_init": 349.8430679901503,
+   "box_session": 109.61470397887751,
+   "total": 2127.074277959764
+  }
+ },
+ "init_captures": [
+  "20261127_185533",
+  "20261127_185534",
+  "20261127_185534_2",
+  "20261127_185534_3",
+  "20261127_185535"
+ ],
+ "harness_table_init_ms": 244.3,
+ "drop_map": {
+  "status": "built",
+  "map": "left_reach_map_auto_20261127_185536.json",
+  "build_ms": 182952.3,
+  "box_key": {
+   "x": 0.3636,
+   "y": -0.0304,
+   "yaw_deg": -4.07,
+   "rim_z": 0.3522,
+   "inner_l": 0.3194,
+   "inner_w": 0.0869
+  }
+ },
+ "planner_cold_start_ms": 59990.7,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 36.1,
+  "load": 14649.3,
+  "grasp_planner_build": 27892.7,
+  "place_planner_build": 8243.0,
+  "warm_check_plan_cspace": 89.2,
+  "graspgen_load": 8806.2
+ },
+ "preflight": {
+  "verdict": "NOT OK",
+  "reasons": [
+   "planning trial failed at grasp: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.72 deg (limit 0.5)', 'top_z': 0.23449599925256576, 'dz_mm': -0.5",
+   "the box is misread: 319 x 87 mm inside, a passing session measured 345 x 101 mm"
+  ],
+  "moves": [
+   "check the lighting and that nothing hides the box, then re-run the preflight"
+  ],
+  "zone_used": null
+ }
+}

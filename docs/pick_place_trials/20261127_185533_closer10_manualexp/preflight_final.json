@@ -1,0 +1,85 @@
+{
+ "ok": false,
+ "verdict": "NOT OK",
+ "zone_used": null,
+ "reasons": [
+  "planning trial failed at grasp: table watch before the grasp descent: {'ok': False, 'stage': 'grasp', 'reason': 'tilt changed 0.72 deg (limit 0.5)', 'top_z': 0.23449599925256576, 'dz_mm': -0.5",
+  "the table reading moved between frames (table watch, limit unchanged)"
+ ],
+ "estimate": true,
+ "moves": [
+  "nothing to move on the desk: the depth camera's table reading is unstable (exposure or light); fix the camera setting, then re-run the preflight"
+ ],
+ "zones": {
+  "stock": {
+   "per_pose": {},
+   "min": {
+    "x": null,
+    "y": null,
+    "z": null
+   },
+   "fits_with_margin": false,
+   "zone": "approved WorkspaceBox"
+  },
+  "extension": {
+   "per_pose": {},
+   "min": {
+    "x": null,
+    "y": null,
+    "z": null
+   },
+   "fits_with_margin": false,
+   "zone": "user-approved live extension 2026-11-27 rearranged layout (x <= 0.39, y >= -0.08, z <= 0.475)"
+  }
+ },
+ "measure": {
+  "capture": "20261127_185535",
+  "brightness": 65.5,
+  "table_ok": true,
+  "table_reason": "table 0.2351 m (config 0.2385, -3.4 mm), spread 0.8 mm over 5 captures, tilt 1.37 deg",
+  "remote": {
+   "centre_xy": [
+    0.2952,
+    0.1459
+   ],
+   "yaw_deg": -176.0,
+   "length_width_mm": [
+    125.2,
+    37.4
+   ],
+   "x_extent": [
+    0.2314,
+    0.3589
+   ],
+   "y_extent": [
+    0.1229,
+    0.169
+   ]
+  },
+  "box": {
+   "centre_xy": [
+    0.3636,
+    -0.0304
+   ],
+   "yaw_deg": -4.1,
+   "inner_lw_mm": [
+    319.4,
+    86.9
+   ],
+   "rim_z": 0.3522,
+   "spread": {
+    "centre_x_mm": 13.72,
+    "centre_y_mm": 19.4,
+    "yaw_deg": 9.59,
+    "inner_l_mm": 25.27,
+    "inner_w_mm": 7.68,
+    "rim_mm": 1.82,
+    "floor_mm": 0.56
+   }
+  },
+  "gap_remote_box_m": 0.0864,
+  "phantom_points_near_remote": 5,
+  "desk_edge_beyond_remote_m": 0.037
+ },
+ "note": "re-evaluated with the final rules (same captures, same P0)"
+}

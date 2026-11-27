@@ -458,11 +458,17 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     # the box is the place target here: its segment keeps its geometry but gets no grasp sampling
     skip = RI.CONTAINER_WORDS if "box" in args.instruction else ()
     world = RI.world_from_capture(run_dir, live.get(), pick_zone=pick_zone, skip_grasp_labels=skip)
-    bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt)
-    real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log,
-                                                 reach_factory=None if session is None else session.factory,
-                                                 pick_zone=pick_zone, place_zone=place_zone)
-    real.dry_full = True
+    bargs = SimpleNamespace(arm="left", no_droop=False, planner="curobo", speed=args.speed, prompt=args.prompt,
+                            jetson=getattr(args, "jetson", None), allow_side_swing=False)
+    is_live = bool(getattr(args, "live", False))
+    if is_live:
+        real, executor, guard = make_live_backend(bargs, world, live, log, pick_zone, place_zone, args.prompt)
+        rec["dry_run"] = False
+    else:
+        real, executor, guard = RI.build_dry_backend(bargs, world, live, run_dir, log,
+                                                     reach_factory=None if session is None else session.factory,
+                                                     pick_zone=pick_zone, place_zone=place_zone)
+        real.dry_full = True
     real.full_set = True          # grasp + lift + carry + drop planned as one set before any motion (as live)
     real.perceive.skip_grasp_labels = tuple(skip)
     # the capture the trial currently perceives: the fresh one, or after a (simulated) nudge its prediction
@@ -534,6 +540,8 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
 
     real.hold_check = hold_check
     real.placed_check = placed_check
+    if is_live:
+        live_hooks(real, executor, rec, api, args, top, cur_run, log)
 
     # table watch before each descent: wrap the two descents
     orig_move = executor.move
@@ -542,6 +550,8 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         if name == "carry" and getattr(getattr(executor, "place_plan", None), "merged_hold", False):
             name = "place_descend"
         if name in ("grasp", "place_descend"):
+            if is_live:
+                cur_run[0] = fresh_capture(args)             # live: watch the table on a NEW frame
             w = api.table_watch(cur_run[0], name)
             ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
             w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
@@ -559,6 +569,8 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     orig_grasp = real.grasp
 
     def grasp(object: str) -> Any:  # noqa: A002
+        if is_live:
+            cur_run[0] = fresh_capture(args)
         w = api.table_watch(cur_run[0], "grasp")
         ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
         w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
@@ -798,6 +810,106 @@ def collect_metrics(rec: Dict[str, Any], executor: Any, real: Any, args: Any) ->
     rec["motion_sent"] = len(sent)       # must be 0 in a dry run
 
 
+def live_static_refusal(args: Any) -> Optional[str]:
+    """Checks that need no camera or robot: live needs fresh captures, ONE trial per run (a person resets the
+    remote between trials), a dry-run gate batch, and a zone approved for motion."""
+    if not getattr(args, "live_session", None):
+        return "live trials need --live-session (fresh frames), not recorded captures"
+    if int(args.live_session) != 1:
+        return "one live trial per run: a person must put the remote back between trials"
+    if not getattr(args, "dry_gate", None):
+        return "no --dry-gate batch (10/10 dry run of this layout, every pose >= 5 mm from the zone limits)"
+    if getattr(args, "dryrun_zone_ext", False) or getattr(args, "diag_zmax", None):
+        return "a dry-run-only zone was requested"
+    return None
+
+
+def fresh_capture(args: Any) -> Path:
+    """Live: one new frame from the warm perception server."""
+    from pipeline.perception_client import warm_capture
+
+    return warm_capture(args.prompt, n=1)[0]
+
+
+def make_live_backend(bargs: Any, world: Any, live: Any, log: Callable[[str], None], pick_zone: Any, place_zone: Any,
+                      prompt: str) -> Any:
+    """The hardware stack (``run_instruction.build_real_backend``: MoveIt + SafeExecutor + cuRobo + guards), with
+    this session's zones. Refuses a dry-run-only zone. Plan-before-move is on: the whole pick-and-drop for each
+    grasp is planned and guarded before the grasp moves anything (``RealBackend._full_set_check``)."""
+    import run_instruction as RI
+
+    for z in (pick_zone, place_zone):
+        if z is not None and getattr(z, "dry_run_only", True):
+            raise SystemExit(f"REFUSING live: zone {getattr(z, 'name', z)!r} is for dry runs only")
+    real, executor, guard = RI.build_real_backend(bargs, world, live, log)
+    if pick_zone is not None:
+        real.box = RI._pick_box(live.get(), pick_zone)
+    if place_zone is not None:
+        executor.place_zone, executor.place_zone_name = place_zone, place_zone.name
+    real.plan_only = False
+    real.full_set = True
+    real.perceive.capture_fn = lambda p: fresh_capture(SimpleNamespace(prompt=p or prompt))
+    return real, executor, guard
+
+
+def live_hooks(real: Any, executor: Any, rec: Dict[str, Any], api: Any, args: Any, top: float, cur_run: List[Path],
+               log: Callable[[str], None]) -> None:
+    """Live replacements for the dry-run's simulated checks."""
+    from pipeline import pickplace_perception as PP
+    from pipeline.gripper_check import close_command, hold_verdict, read_gripper_torque
+    from pipeline.place_box import known_dims
+    from pipeline.skills import SkillFailure, SkillResult
+
+    def hold_check() -> Dict[str, Any]:
+        cand = getattr(real, "_grasp_cand", None)
+        dims = known_dims("remote")
+        cmd = close_command(known_width_m=dims[1] if dims else None,
+                            measured_width_m=None if cand is None else cand.width_m)
+        qs = []
+        for _ in range(15):
+            qs.append(float(executor.finger_position()))
+            time.sleep(0.02)
+        try:
+            tau = read_gripper_torque()
+        except Exception:  # noqa: BLE001 - torque is extra evidence; the encoder decides alone without it
+            tau = None
+        v = hold_verdict(qs, q_cmd=cmd["q_cmd"], object_width_m=cmd["object_width_m"], torque_nm=tau,
+                         predicted_torque_nm=cmd.get("predicted_torque_nm"))
+        v.update(source="live: finger encoder" + (" + motor torque" if tau else ""), close_command=cmd)
+        rec["phases"]["verify_hold"] = v
+        return v
+
+    def placed_check(obj: str, container: str) -> Dict[str, Any]:
+        d = fresh_capture(args)
+        r = PP.placed_check(d, table_z=top)
+        r["capture"] = d.name
+        rec["phases"]["verify_placed"] = r
+        return r
+
+    def nudge(object: str, away_from: str) -> Any:  # noqa: A002
+        gap = getattr(args, "_preflight_gap_m", None)
+        if gap is not None and gap >= 0.060:
+            return SkillResult(True, "nudge", "not_needed", f"{gap * 1e3:.0f} mm to the box (preflight): no push",
+                               {"object": object})
+        raise SkillFailure("nudge", "refused_live", f"no push or nudge live (gap {gap}): stop", object_id=object)
+
+    real.hold_check = hold_check
+    real.placed_check = placed_check
+    real.nudge = nudge
+
+
+def reset_instruction(meas: Dict[str, Any]) -> str:
+    """Where the remote goes back, in user terms, from the session preflight's measurement."""
+    r = (meas or {}).get("remote") or {}
+    c = r.get("centre_xy")
+    e = (meas or {}).get("desk_edge_beyond_remote_m")
+    if not c:
+        return "put the remote back where it was before the trial (no preflight measurement)"
+    return (f"Take the remote out of the box and put it back where it lay: on the desk left of the box, "
+            f"{'about %.0f cm from the desk front edge, ' % (e * 100) if e else ''}long side along the desk, buttons up "
+            f"(body frame centre ({c[0]:.3f}, {c[1]:.3f}), yaw {r.get('yaw_deg')} deg). Keep 6 cm or more to the box.")
+
+
 def ensure_drop_map(api: Any, args: Any, log: Callable[[str], None]) -> Dict[str, Any]:
     """Once per session: if no keyed reachable-drop map matches the session box, build one from the session's
     init captures (``scripts/build_drop_map.py``, same box call), so trials reuse it. Timed as cold start."""
@@ -909,11 +1021,17 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="dry run: plan the holding and the empty return as one guarded leg each (fewer planner calls)")
     ap.add_argument("--retry-grasp", action="store_true",
                     help="dry run: after a grasp no_plan, re-perceive on the next capture once (closed loop)")
-    ap.add_argument("--live", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--live", action="store_true",
+                    help="LIVE: one trial on the robot after the dry-run gate (--dry-gate), plan-before-move, zone refusals")
+    ap.add_argument("--dry-gate", default=None, help="live: the dry-run batch dir that proves this layout (10/10, >= 5 mm)")
     args = ap.parse_args(argv)
     if args.live:
-        print("REFUSING: live trials are not enabled in this harness (dry run only until the live gate is given).")
-        return 2
+        why = live_static_refusal(args)
+        if why:
+            print(f"REFUSING live: {why}")
+            return 2
+        args.preflight = True                   # every live session starts with the layout preflight
+        args.build_drop_map = True
 
     batch = datetime.now().strftime("%Y%m%d_%H%M%S") + (f"_{args.tag}" if args.tag else "")
     out = OUT_ROOT / batch
@@ -997,8 +1115,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         (out / "session.json").write_text(json.dumps(session_init, indent=1, default=str))
         if not pf["ok"] or getattr(args, "preflight_only", False):
             return 0 if pf["ok"] else 3
+    if getattr(args, "live", False):
+        from pipeline.live_gate import check_live_gate
+
+        zp_, _zl = zones(args)
+        from pipeline.autonomy import DEFAULT_WORKSPACE
+
+        g = check_live_gate(Path(args.dry_gate), zp_ or DEFAULT_WORKSPACE,
+                            (session_init.get("drop_map") or {}).get("box_key"))
+        session_init["live_gate"] = g.to_dict()
+        (out / "session.json").write_text(json.dumps(session_init, indent=1, default=str))
+        if not g.ok:
+            log("REFUSING live: " + "; ".join(g.reasons))
+            return 2
+        args._preflight_gap_m = (pf.get("measure") or {}).get("gap_remote_box_m")
+        args._reset_text = reset_instruction(pf.get("measure") or {})
+        log(f"live gate passed ({args.dry_gate}): margins {g.evidence.get('min_margin_mm')}")
     zp, zl = zones(args)
-    log(f"=== pick/place trials {batch}: {n} trial(s), DRY RUN, api {getattr(api, 'name', args.perception_api)}, "
+    log(f"=== pick/place trials {batch}: {n} trial(s), {'LIVE' if getattr(args, 'live', False) else 'DRY RUN'}, api {getattr(api, 'name', args.perception_api)}, "
         f"{'warm' if session else 'cold'} planner, zones pick={getattr(zp, 'name', 'approved')} "
         f"place={getattr(zl, 'name', 'approved')} ===")
     if session_init:
@@ -1061,6 +1195,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             + (f", {rec['timing_ms'].get('end_to_end')} ms end to end" if rec['timing_ms'].get('end_to_end') else "") + "]"
             + (f"  [{WORKSPACE_FLAG}]" if (rec.get("workspace") or {}).get("any_outside") else ""))
     summarise(results, out, log)
+    if getattr(args, "live", False):
+        r0 = results[0] if results else {}
+        log("LIVE trial: " + ("PASSED" if r0.get("ok") else f"STOPPED at {r0.get('stage')}: {str(r0.get('reason'))[:200]}"))
+        log("PAUSE before the next trial. " + getattr(args, "_reset_text", "put the remote back where it was"))
     if session is not None:
         session.close()
     return 0 if results and all(r["ok"] for r in results) else 1
