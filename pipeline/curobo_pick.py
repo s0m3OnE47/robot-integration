@@ -537,25 +537,6 @@ class CuroboPickExecutor:
                 continue
             rec["q_pre"] = [round(float(v), 4) for v in q_pre]
             rec["q_release"] = [round(float(v), 4) for v in q_rel]
-            # Leave the box sideways at pre-place height before heading home: home can sit lower than the
-            # pre-place, and a straight joint move would bring the hand down across the far wall.
-            q_exit = T_exit = None
-            i_exit: Dict[str, Any] = {}
-            for T_try in pb.exit_poses(box, tgt.T_pre, self.gm.model.tcp_pose(q_home)[:3, 3]):
-                if not zone.contains(T_try[:3, 3]):
-                    i_exit = {"reason": f"exit {zone.reject_reason(T_try[:3, 3])}"}
-                    continue
-                q_exit, i_exit = self.gm.compensate(T_try, q0=q_pre, orient=True, continuity=True)
-                if q_exit is not None:
-                    T_exit = T_try
-                    break
-            if q_exit is None:
-                rec["phases"]["compensate"] = {"refused": f"droop compensation (exit): {i_exit.get('reason')}"}
-                plan.reason, plan.code = f"droop compensation (exit): {i_exit.get('reason')}", "unreachable"
-                r.detach()
-                self._note_place(tgt, False)
-                continue
-            rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
             # A drop crosses the box's near wall on the way over: first rise straight up above the lift to the
             # pre-place height (turning to the release orientation), then cross at that height. One joint move
             # from the lift end to the pre-place grazes the wall (r13: 6/10 carries refused by the guard).
@@ -620,6 +601,26 @@ class CuroboPickExecutor:
                 if ok and float(np.max(np.abs(np.asarray(q) - np.asarray(q_pre)))) > 1e-4:
                     leg_d = plan_leg("descend", q, q_rel, True)          # start exactly where the carry ends
                     ok = leg_d is not None
+            if ok:
+                # the exit is solved only once the holding phases planned (most refusals happen before it)
+                # Leave the box sideways at pre-place height before heading home: home can sit lower than the
+                # pre-place, and a straight joint move would bring the hand down across the far wall.
+                q_exit = T_exit = None
+                i_exit: Dict[str, Any] = {}
+                for T_try in pb.exit_poses(box, tgt.T_pre, self.gm.model.tcp_pose(q_home)[:3, 3]):
+                    if not zone.contains(T_try[:3, 3]):
+                        i_exit = {"reason": f"exit {zone.reject_reason(T_try[:3, 3])}"}
+                        continue
+                    q_exit, i_exit = self.gm.compensate(T_try, q0=q_pre, orient=True, continuity=True)
+                    if q_exit is not None:
+                        T_exit = T_try
+                        break
+                if q_exit is None:
+                    rec["phases"]["compensate"] = {"refused": f"droop compensation (exit): {i_exit.get('reason')}"}
+                    plan.reason, plan.code = f"droop compensation (exit): {i_exit.get('reason')}", "unreachable"
+                    ok = False
+                else:
+                    rec["exit_tcp"] = [round(float(v), 4) for v in T_exit[:3, 3]]
             if ok:
                 planned["descend"] = leg_d
                 r.detach()

@@ -87,3 +87,180 @@ spread 2.3–2.6 mm.
   open spread. This is conservative, and it is why narrow boxes are released above the rim (50 mm drop here).
 * **A real box in the reachable zone is needed.** Tara's estimate is about 20 × 13 cm, placed around (0.25, +0.10)
   or as above.
+
+---
+
+## 2026-11-27 — 5 s target and drop place into the box where it stands (Bunty, brief 47b99171)
+
+Dry run only: nothing was sent to the arm in any round (`motion_sent` 0 in every record). The pick
+and the place both lie **outside the approved WorkspaceBox**: they use the named dry-run extensions
+`autonomy.DRYRUN_PICK_ZONE_1127` (x ≤ 0.40) and `DRYRUN_PLACE_ZONE_1127` (x ≤ 0.40, y ≥ −0.16, z ≤ 0.55).
+Bunty approved them for dry runs only. Every trial record says "outside approved workspace, dry-run
+extension". `RealBackend` and `CuroboPickExecutor` refuse them when motion could follow, and the
+default limits are unchanged. Live use needs the user's approval.
+
+### Result: r21, 10/10 on Tara's 11-27 fresh captures
+
+`python3 scripts/pick_place_trials.py --captures-json docs/pickplace_captures_1127.json --warm --dryrun-zone-ext --jaw-pitch-thin 25`
+(`docs/pick_place_trials/20261127_123726_r21/`)
+
+| trial | capture | table top (session) | watch Δ grasp / place (mm) | grasp TCP | release TCP | landing centre | wall margin release / settled (mm) | fall (mm) | planning (ms) |
+|---|---|---|---|---|---|---|---|---|---|
+| T01 | 111024 | 0.2364 | 0.94 / 0.94 | 0.338, 0.054 | 0.353, −0.127, 0.416 (pitch 10) | 0.396, −0.141 | 24.5 / 24.5 | 126 | 7592 |
+| T02 | 111025 | 0.2364 | 0.68 / 0.68 | 0.338, 0.054 | 0.353, −0.127, 0.416 (pitch 10) | 0.396, −0.141 | 24.6 / 24.6 | 126 | 4697 |
+| T03 | 111025_2 | 0.2364 | 0.93 / 0.93 | 0.338, 0.054 | 0.294, −0.125, 0.416 | 0.327, −0.143 | 18.0 / 19.8 | 114 | 10563 |
+| T04 | 111025_3 | 0.2364 | 0.32 / 0.32 | 0.348, 0.053 | 0.294, −0.125, 0.416 | 0.318, −0.143 | 16.8 / 21.3 | 117 | 4955 |
+| T05 | 111026 | 0.2364 | 1.06 / 1.06 | 0.338, 0.054 | 0.294, −0.125, 0.416 | 0.328, −0.144 | 19.1 / 19.3 | 114 | 4563 |
+| T06 | 111026_2 | 0.2364 | 1.08 / 1.08 | 0.348, 0.053 | 0.294, −0.125, 0.416 | 0.319, −0.143 | 17.0 / 20.5 | 118 | 7035 |
+| T07 | 111026_3 | 0.2364 | 1.31 / 1.31 | 0.348, 0.053 | 0.294, −0.125, 0.416 | 0.318, −0.143 | 17.8 / 20.6 | 118 | 4792 |
+| T08 | 111027 | 0.2364 | 1.48 / 1.48 | 0.338, 0.054 | 0.294, −0.125, 0.416 | 0.328, −0.144 | 19.4 / 19.5 | 114 | 4367 |
+| T09 | 111027_2 | 0.2364 | 1.79 / 1.79 | 0.338, 0.054 | 0.294, −0.125, 0.416 | 0.328, −0.144 | 18.0 / 19.4 | 114 | 5100 |
+| T10 | 111028 | 0.2364 | 1.69 / 1.69 | 0.338, 0.054 | 0.294, −0.125, 0.416 | 0.328, −0.144 | 18.0 / 19.4 | 114 | 4571 |
+
+* Table: session init over the 5 init frames (0.2364 m, spread 0.6 mm), reused while each trial's watch
+  passes (|Δ| ≤ 3 mm, tilt ≤ 0.5°); the watch runs on the trial's own fresh capture, before both descents.
+* Every phase was planned by cuRobo on the normal branch, and every TrajectoryGuard, table-guard,
+  joint-stop and held-object verdict was ok. No threshold or clearance was changed.
+* Per-phase plan time (median): grasp MotionGen 199 ms; place carry_via 135, carry 135, descend 136,
+  retreat 135, exit 135, home 135 ms.
+
+### Chosen release pose and the landing prediction
+
+Used in 8/10 trials: release TCP **(0.2935, −0.1253, 0.4157)**, tool yaw −4.9° (along the box), **rolled
+−45° about the tool X axis** (the hand comes in from the robot's left over the near long wall), pitch 0.
+The remote's lowest point is 8–12 mm over the rim. It falls 114–118 mm to the floor and is predicted to
+come to rest centred at (0.318–0.328, −0.143), with **16.8–19.4 mm** to the nearest inner wall at release
+and 19.3–21.3 mm settled (requirement ≥ 10 mm). The box is Tara's session box: opening 303–305 × 97 mm,
+rim 0.348–0.350 m. Alternative (T01–T02): (0.353, −0.127, 0.416), pitch 10°, margin 24.5 mm.
+
+Fall model (`pipeline/drop_place.py`, a planning assumption, never tested by dropping anything):
+- free fall from rest, no throw or spin;
+- the remote lands on its lowest corner and rotates flat about it without sliding;
+- bounce and slide are not modelled, and the 10 mm margin covers them.
+
+A drop counts only when all eight corners at release are over the opening with the margin, the lowest
+point is ≥ 5 mm over the rim, and the settled footprint keeps the margin.
+
+Search (`scripts/drop_place_search.py`, `docs/drop_search/drop_search_1127_s055.json`):
+- the 11-26 box estimates allow 31,940 geometric drops, of which 24,512 pass on all three captures;
+- 1,243 have droop-compensated IK, a release guard and a pre-release (left arm 390, right arm 853);
+- the right arm cannot be used, because the remote can only be picked with the left arm and there is no handover skill;
+- no top-down release over the box is reachable by the left arm.
+
+The 390 left-arm poses are the reach-map prior `docs/drop_search/left_reach_map_1127.json`. Each trial re-checks the geometry on its own box and object, and re-plans and re-guards everything.
+
+### Speed: stage times per trial (ms)
+
+Before = r5 (11-12 captures, synthetic box, top-down place); after = r21 (real box, drop place, 4
+more place phases). "Cold" includes every load and compile. Nested calls are counted inside their parents too.
+
+| stage | cold r5 | warm r5 | warm r21 |
+|---|---|---|---|
+| cuRobo load (BranchFirstReach) | 15 319 | session | session |
+| grasp planner build + CUDA graphs (first plan_grasp) | 29 772 | session | session |
+| place planner build (first attach) | 10 031 | session | session |
+| GraspGen-X load + sampling (perception_from_run, 3 calls) | 9 754 | 13 608 | 319 |
+| world_from_capture | 9 045 | 12 349 | 242 |
+| droop compensation (GravityModel.compensate) | 8 293 | 8 271 | 685 |
+| cuRobo reach (incl. nested) | 11 396 | 4 424 | 4 202 |
+| reach-aware sampler | 4 627 | 1 044 | 1 209 |
+| set_world | 1 811 | 3 483 | 641 |
+| place phases (plan_cspace) | 791 | 939 | 1 880 (6 phases, plus failed tries) |
+| grasp MotionGen | (in build) | 430 | 202 |
+| guards (TrajectoryGuard + held object) | 369 | 477 | 200 |
+| build_dry_backend | 1 198 | 1 162 | 233 |
+| table init / watch | 243 / 127 | 197 / 134 | 33 / 47 (session init 331 once) |
+| **grasp skill** | 53 035 | 6 474 | 2 829 (median 2 540) |
+| **place skill** | 19 409 | 10 221 | 2 795 (median 1 656) |
+| **trial (planning)** | **86 427** | **31 000** | **median 4 874, max 10 563** |
+
+Perception (Tara, warm server, live): capture + segmentation + depth is 0.28–0.32 s per trial (r20_live).
+The table watch takes 0.05 s and the box from the session cache 2 ms.
+Cold start, once per session:
+- perception server: 19.7 s;
+- session init (5 frames + table + box): 2.1 s;
+- planner session: 60.8 s (cuRobo 14.9, grasp planner 26.7, place planner 8.4, GraspGen-X 10.5 s).
+
+**End to end per trial ≈ 0.3 s capture + 4.9 s planning ≈ 5.2 s median, 10.9 s worst.** This is
+composed from the two measured parts. It was not measured in one passing live trial, because the scene
+changed before the live run (below).
+
+What did it:
+- **Warm session** (`--warm`): the cuRobo planners, their CUDA graphs and GraspGen-X are loaded once
+  (cold start reported separately).
+- **Exact analytic gravity torques and IK Jacobian**: the same values to 2e-8 N·m and 3e-11, and the same
+  solutions to 2e-10 rad.
+- **SeedPool**: the DLS seeds run in parallel processes, with identical results. compensate went from
+  1.03 s to 0.25 s to 0.05 s.
+- **Grasp sampling runs once per trial** per (depth, mask). The box gets no grasp sampling.
+- **Exact 3D voxel merging**: the same occupied cells with 4–7× fewer cuboids.
+- **World updates go only to the solvers that plan next.** The world-free IK re-solve is skipped
+  (it only labelled failures).
+- **16 IK seeds instead of 32**: 486-pose grid, 237 vs 235 feasible. The disagreement (6 poses) equals
+  the run-to-run variance of the 32-seed solver.
+- **Session priors**:
+  - release poses and sampler variants that planned earlier in the session are tried first;
+  - this changes the order only, and everything is re-planned and re-checked;
+  - if the preferred grasp variants fail, the sampler runs again without the prior.
+- **Place phases are planned descend-first**, the exit is solved only after the holding phases plan,
+  and a carry waypoint lifts the hand straight up before it crosses the near wall.
+
+Floors and the remaining gap (median 4.9 s planning):
+- **grasp 2.5 s:**
+  - sampler ≈ 1.0 s (unseeded world IK, about 137 ms per 64-pose batch);
+  - selection reach ≈ 0.6–0.9 s, of which about 0.3 s is spent on GraspGen candidates that are always out of reach here;
+  - grasp world 0.42 s;
+  - MotionGen 0.2 s.
+- **place 1.6 s:**
+  - six cuRobo phases at 135 ms each = 0.8 s;
+  - compensation about 0.3 s;
+  - place world 0.3 s.
+- **fixed about 0.6 s:** world, backend, scan, watch.
+
+What would close the rest:
+- batch the six place phases into two cuRobo calls (about −0.5 s);
+- screen grasp candidates against a reach map before IK (about −0.3 s);
+- a 32-pose IK batch for small calls (about −0.2 s);
+- a faster GPU: the RTX 3080 is shared with the perception server (4.5 GB) under a 2.5 GB cuRobo cap.
+
+The worst case (10.6 s) is a trial whose first release poses fail to plan (each failed pose costs about
+0.4–1.5 s). A larger reach map built offline for the whole opening would make that rarer.
+
+### Rounds
+
+| round | hypothesis | one change | result |
+|---|---|---|---|
+| r5 | where the 77 s go | profiler (`scripts/profile_trial.py`) | cold 86.4 s: planner builds 55 s, GraspGen 10 s, compensate 8 s |
+| r5w | load and compile once | WarmSession | 31 s per trial |
+| r6 | analytic droop terms + grasp cache | droop.py, per-trial sampler cache | out of memory: Tara's server (4.5 GB) on the card at the same time |
+| r7 | GPU budget agreed with Tara (server ≤ 4.5 GB, planner ≤ 3.5 GB, cap 2.5 GB) | cuRobo VRAM cap | 3/3 pass (11-12 captures), 8.3–8.6 s |
+| r8 | real box, 11-27 captures | — | 0/2: every remote grasp is outside the approved WorkspaceBox (x 0.37–0.39) → asked Bunty; pick extension approved (dry run) |
+| r9 | extension on | `--dryrun-zone-ext` | 0/10: no straight-down grasp of the remote is droop-compensable at x ≥ 0.33 |
+| r10 | a grasp pitched about the jaw axis reaches further (DLS: up to x 0.39 at 30°) | opt-in `max_jaw_pitch_deg`; pad-end samples added to the guard (stricter) | 2/2, place by drop |
+| r11 | the whole pad must be on the object | sampler: no station within 12 mm of an end; held object re-anchored on its segment axis | 3/3 |
+| r12 | speed | merged voxels, lazy world updates, SeedPool, 16 seeds | 3/4: carry grazes the near wall (guard) |
+| r13 | wider cuRobo activation keeps the carry off the wall | activation 0.03 m | 4/10, reverted |
+| r14 | rise before crossing the wall | carry waypoint above the lift | **10/10**, median 8.6 s |
+| r15–r16 | try what planned before first | session place prior, no box sampling | 10/10, median 8.0 → 5.5 s |
+| r17 | sampler prior | preferred variants first | 9/10 (the prior short-cut hid the working variant) |
+| r18 | fall back without the prior | second sampler pass | 10/10, median 5.9 s |
+| r19 | likeliest failure first | descend-first planning, pad-height sampler poses | 10/10, median 4.8 s |
+| r20_live | live captures through Tara's server | `--live-session 10` | 0/10 at grasp: **the box and the remote had been moved** (see below); capture 0.28–0.32 s, planning to the refusal 2.3–2.5 s |
+| r21 | exit solved after the holding phases | reorder | **10/10, median 4.87 s, max 10.6 s, min margin 16.8 mm** |
+
+### Open before any live trial (added)
+
+* **Scene moved.** On the 12:34 live captures (`20261127_123456`…`123622`) the box is at about
+  (0.39, +0.01) and the remote at (0.352, 0.145), not where they were in Tara's 11:10 captures. The
+  remote there has no reachable grasp on the normal branch (0/10, r20_live). The 10/10 above is for the
+  11:10 scene. The drop reach map is tied to that box position, and the planner falls back to the full
+  geometric search for any other position.
+* **Pick and place outside the approved WorkspaceBox** (dry-run extensions). Live use needs the user's approval.
+* **Pitched thin-object grasp** (15–25° about the jaw axis, opt-in `--jaw-pitch-thin`). The pad-end
+  geometry (±12 mm) comes from the finger CAD mesh. The finger overlap on the 14.6 mm remote drops from
+  about 10.6 mm (straight) to about 6–8 mm at the pad centre. Neither has been measured.
+* **Drop from 114–126 mm with the tool rolled 45°.** The fall model has not been checked by a real drop.
+  The open fingers clear the rim by the guard's 4 mm rule near the release.
+* **Held-object model**: middle 36–46 mm from the grasp, on the segment's long axis (the remote's
+  34 mm width is still from the mesh, not calipered).
+* The sagged-leg-start question (2026-11-05) is still open for the cuRobo path.

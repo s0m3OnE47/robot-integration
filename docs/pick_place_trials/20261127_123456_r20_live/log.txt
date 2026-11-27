@@ -1,0 +1,236 @@
+warm session: {'seed_pool': 29.1, 'load': 15283.9, 'grasp_planner_build': 26770.3, 'place_planner_build': 8532.8, 'warm_check_plan_cspace': 89.2, 'graspgen_load': 8891.1}
+=== pick/place trials 20261127_123456_r20_live: 10 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"live": true, "init_ms": 2063.2, "server_init": {"ok": true, "reason": "table 0.2385 m (config 0.2385, +0.0 mm), spread 1.1 mm over 5 captures, tilt 1.11 deg", "captures": ["20261127_123456", "20261127_123456_2", "20261127_123456_3", "20261127_123457", "20261127_123457_2"], "capture_timing_ms": [{"frame_wait": 20.1, "segment": 256.0, "depth": 94.81, "seg_and_depth": 256.14, "parallel": true, "save": 14.35, "grasps": null, "segment_detail": {"image": 137.24, "prompts": 115.3, "total": 252.54}, "depth_inference": 76.96, "total": 290.8, "wall": 291.08}, {"frame_wait": 0.0, "segment": 0.0, "depth
+
+--- T01 capture 20261127_123558
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7998 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7998 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 102 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.74)
+  cuRobo reach seg 1: 0/12 feasible on the normal branch (135 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T01: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2483.1 ms planning, 2785.6 ms end to end]
+
+--- T02 capture 20261127_123601
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601
+  cuRobo grasp selection: 13 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7997 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7997 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 98 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.74)
+  cuRobo reach seg 1: 0/13 feasible on the normal branch (132 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T02: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2261.3 ms planning, 2580.0 ms end to end]
+
+--- T03 capture 20261127_123603
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 33 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123603
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1301 px -> 33 candidates
+    15 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123603
+  cuRobo grasp selection: 15 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7997 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7997 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 97 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.59)
+  cuRobo reach seg 1: 0/15 feasible on the normal branch (131 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T03: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2271.3 ms planning, 2570.1 ms end to end]
+
+--- T04 capture 20261127_123606
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1295 px -> 34 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 22 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123606
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1295 px -> 34 candidates
+    12 candidate(s) kept, 22 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123606
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7998 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7998 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 114 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.72)
+  cuRobo reach seg 1: 0/12 feasible on the normal branch (139 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T04: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2370.4 ms planning, 2647.2 ms end to end]
+
+--- T05 capture 20261127_123608
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1296 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123608
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1296 px -> 30 candidates
+    15 candidate(s) kept, 15 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123608
+  cuRobo grasp selection: 15 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 8000 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8000 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 109 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.72)
+  cuRobo reach seg 1: 0/15 feasible on the normal branch (138 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T05: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2359.5 ms planning, 2665.7 ms end to end]
+
+--- T06 capture 20261127_123611
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1298 px -> 30 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123611
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1298 px -> 30 candidates
+    14 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123611
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 8000 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8000 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 106 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.74)
+  cuRobo reach seg 1: 0/14 feasible on the normal branch (137 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T06: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2363.0 ms planning, 2678.8 ms end to end]
+
+--- T07 capture 20261127_123614
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1293 px -> 32 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 20 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123614
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1293 px -> 32 candidates
+    12 candidate(s) kept, 20 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123614
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7999 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7999 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 108 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.58)
+  cuRobo reach seg 1: 0/12 feasible on the normal branch (137 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T07: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2357.7 ms planning, 2676.2 ms end to end]
+
+--- T08 capture 20261127_123616
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1296 px -> 32 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123616
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1296 px -> 32 candidates
+    14 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123616
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 7999 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 7999 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 116 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.74)
+  cuRobo reach seg 1: 0/14 feasible on the normal branch (138 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T08: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2399.1 ms planning, 2716.4 ms end to end]
+
+--- T09 capture 20261127_123619
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1299 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 17 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123619
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1299 px -> 31 candidates
+    14 candidate(s) kept, 17 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123619
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 8001 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8001 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 107 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.76)
+  cuRobo reach seg 1: 0/14 feasible on the normal branch (137 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T09: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2301.3 ms planning, 2619.6 ms end to end]
+
+--- T10 capture 20261127_123622
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1296 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    15 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123622
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1296 px -> 31 candidates
+    15 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123622
+  cuRobo grasp selection: 15 perception candidate(s) on seg(s) ['1']
+  vram: perception models closed, before cuRobo: 8001 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8001 MiB card total
+  cuRobo world for seg 1: table + 2 head boxes + 102 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 0 reachable grasp(s) (folded_fallback, elongation 3.73)
+  cuRobo reach seg 1: 0/15 feasible on the normal branch (134 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T10: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [2252.3 ms planning, 2535.5 ms end to end]
+
+=== 0/10 passed; failures by stage {'grasp': 10}; median select None ms, place plan None ms, trial 2358.6 ms (max 2483.1), end to end 2656.4 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_123456_r20_live
