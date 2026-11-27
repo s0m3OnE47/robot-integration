@@ -452,3 +452,41 @@ batching is not done: with the 312 ms capture the end to end is ~5.69 s, still o
 **Live refusals verified:** `tests/test_dryrun_zones.py` (4 passed): a live `RealBackend` raises on the pick
 extension, `plan_place` returns `outside_workspace` on the place extension, and the approved workspace is
 never dry-run-only. (The nudge check is unchanged.)
+
+---
+
+## 2026-11-27 (15:40) — the box-push legs cannot be emitted; the post-push grasp/drop is 10/10
+
+Dry run only. The push *waypoint* is solved (5.7 mm settled), but the full leg plan is not. The leg
+planner (`pipeline/box_push.py`, `docs/boxpush_leg_plan_123558.json`) reaches the pose and then stops:
+
+| leg | planned | collision (closed fingers) | guard | hand/arm to box |
+|---|---|---|---|---|
+| approach (home -> +y pre) | yes, 209 pts | free, 0.0 mm | 47.1 mm (need 34.5) | 134.9 mm |
+| in (+y 100 mm, 46 mm over table) | yes, 41 pts | free, 0.0 mm | 41.6 mm (need 22.0) | 108.3 mm |
+| descend (24 mm at the station) | yes, 21 pts | free, 0.0 mm | 17.7 mm (need 4.0) | 8.3 mm |
+| push (35 mm straight, 10 mm/s) | **no** | **29.95 mm into the non-box scene** at TCP (0.3026, 0.0395, 0.2735) | not reached | — |
+| lift / home | not reached | — | — | — |
+
+Why (each tried, no limit changed):
+- vertical descent from 100 mm up: the wrist passes the box's outward flap, **38.0 mm** into it at
+  TCP z 0.338;
+- horizontal entry at 46 mm over the table (the guard's 40 mm transit minimum): clean at the 30/35 mm
+  contact gap, so this is the family that got through approach/in/descend; the push then fails;
+- side entry from -x: no free-space move from home to the pre pose (cuRobo refuses).
+
+**Once per session, proved in the dry runs.** The push is one scene change; the ten trials each see the
+same once-pushed scene, not a cumulative one: `box_2` y = **-0.0247 m in all ten** (T01-T10 and the retry),
+never -0.06/-0.09; the template's nudge is a labelled no-op ("rearrange already applied"). The post-push
+box is re-measured from the rendered capture: **74 ms** first, **22-24 ms** with the mask check after.
+The better flow (measure once after the push, then cache) is what those 22 ms are.
+
+**Re-perceive policy.** Capture 123614 gives 0 reachable grasps (elongation 3.58). A re-perceive on the
+next frame costs a capture (~312 ms live) plus a full grasp select (~5.2 s) = **~5.5 s extra**, so it
+cannot fit inside the 5 s: that frame is a fail for the 5 s budget, and the retry is a separate attempt.
+
+**Ten trials (post-push scene, 35 mm):** 10/10, one re-perceive (T07 -> T08's frame). Per-trial plan
+times: T01 15.1 s (cold), T02 5.17, T03 5.44, T04 5.24, T05 5.63, T06 8.39, T07 5.26, T08 5.35,
+T09 5.41, T10 5.03. Median **5.38 s** planning; with the 312 ms capture ~5.69 s; worst **15.1 s**.
+The six-phase batching is not done; the only speed change is the retreat = reversed descent (place
+2.09 -> 1.90 s, trial 5.96 -> 5.38 s).
