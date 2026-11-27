@@ -1,0 +1,135 @@
+{
+ "n": 3,
+ "passed": 3,
+ "consecutive_pass_from_end": 3,
+ "median_grasp_select_ms": 2981.6,
+ "median_place_plan_ms": 9730.0,
+ "median_trial_ms": 21394.1,
+ "median_end_to_end_ms": null,
+ "max_trial_ms": 68515.7,
+ "median_exec_s_at_speed": 37.6,
+ "min_place_margin_mm": 27.7,
+ "failures_by_stage": {},
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_123558",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 5065.1,
+   "grasp_motiongen_ms": 197.9,
+   "place_plan_ms": 9730.0,
+   "place_margin_mm": 27.7,
+   "place_error_xy_mm": [
+    -17.9,
+    -0.3
+   ],
+   "drop_mm": 114.5,
+   "grasp_settled_err_mm": [
+    1.5,
+    -0.1,
+    0.9
+   ],
+   "exec_s_at_speed": 31.6,
+   "trial_ms": 68515.7,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    0.0175,
+    0.3747
+   ],
+   "landing_centre_xy": [
+    0.3727,
+    0.0098
+   ],
+   "watch_dz_mm": -2.34,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261127_123601",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 1519.3,
+   "grasp_motiongen_ms": 194.6,
+   "place_plan_ms": 11512.5,
+   "place_margin_mm": 29.0,
+   "place_error_xy_mm": [
+    -38.3,
+    -5.9
+   ],
+   "drop_mm": 118.2,
+   "grasp_settled_err_mm": [
+    -0.3,
+    2.3,
+    -0.2
+   ],
+   "exec_s_at_speed": 37.8,
+   "trial_ms": 21394.1,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.357,
+    0.017,
+    0.3847
+   ],
+   "landing_centre_xy": [
+    0.3523,
+    0.0042
+   ],
+   "watch_dz_mm": -2.18,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T03",
+   "capture": "20261127_123603",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2981.6,
+   "grasp_motiongen_ms": 199.9,
+   "place_plan_ms": 1952.7,
+   "place_margin_mm": 28.5,
+   "place_error_xy_mm": [
+    -38.4,
+    -5.2
+   ],
+   "drop_mm": 117.9,
+   "grasp_settled_err_mm": [
+    0.3,
+    1.0,
+    -1.8
+   ],
+   "exec_s_at_speed": 37.6,
+   "trial_ms": 13471.2,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.357,
+    0.017,
+    0.3847
+   ],
+   "landing_centre_xy": [
+    0.3523,
+    0.0049
+   ],
+   "watch_dz_mm": -0.86,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

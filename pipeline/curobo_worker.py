@@ -115,6 +115,7 @@ class Runner:
                for c in cuboids]
         msh = [Mesh(name=m["name"], file_path=m["file"], pose=[float(v) for v in m["pose"]]) for m in meshes]
         self.scene = Scene(cuboid=cub, mesh=msh)
+        self.world_version = getattr(self, "world_version", 0) + 1
         self.stale = set(("ik", "checker", "grasp", "place"))
         self.sync(set(solvers) if solvers else None)
         return len(cub) + len(msh)
@@ -161,8 +162,10 @@ class Runner:
             re[a:b] = r.rotation_error.detach().reshape(self.batch, -1)[:m, 0].cpu().numpy()
         return q, ok, pe, re
 
-    def collide(self, q: np.ndarray):
+    def collide(self, q: np.ndarray, finger_q=None):
         torch = self.torch
+        if finger_q is not None:
+            return self._collide_fingers(q, float(finger_q))
         if self.checker is None:
             import yaml
             from curobo.collision_checking import RobotCollisionChecker, RobotCollisionCheckerCfg
@@ -178,6 +181,30 @@ class Runner:
         self.sync({"checker"})
         qs = torch.tensor(q, dtype=torch.float32, device="cuda").reshape(-1, 1, self.dof)
         sd, cd = self.checker.get_scene_self_collision_distance_from_joints(qs)
+        return (sd.detach().reshape(len(q), -1).max(1).values.cpu().numpy().astype(np.float32),
+                cd.detach().reshape(len(q), -1).max(1).values.cpu().numpy().astype(np.float32))
+
+    def _collide_fingers(self, q: np.ndarray, finger_q: float):
+        """Scene/self distance with the fingers welded at ``finger_q`` (e.g. closed, for a push)."""
+        torch = self.torch
+        cache = getattr(self, "_finger_checkers", None)
+        if cache is None:
+            cache = self._finger_checkers = {}
+        key = round(finger_q, 4)
+        if key not in cache:
+            from curobo.collision_checking import RobotCollisionChecker, RobotCollisionCheckerCfg
+
+            d = finger_robot_dict(self.robot, finger_q)
+            cfg = RobotCollisionCheckerCfg.load_from_config(
+                robot_config=dict(d), scene_model="collision_test.yml", collision_activation_distance=0.0,
+                n_cuboids=self.cache["cuboid"], n_meshes=self.cache["mesh"])
+            cache[key] = [RobotCollisionChecker(cfg), -1]
+        chk, ver = cache[key]
+        if self.scene is not None and ver != getattr(self, "world_version", 0):
+            chk.update_world(self.scene)
+            cache[key][1] = getattr(self, "world_version", 0)
+        qs = torch.tensor(q, dtype=torch.float32, device="cuda").reshape(-1, 1, self.dof)
+        sd, cd = chk.get_scene_self_collision_distance_from_joints(qs)
         return (sd.detach().reshape(len(q), -1).max(1).values.cpu().numpy().astype(np.float32),
                 cd.detach().reshape(len(q), -1).max(1).values.cpu().numpy().astype(np.float32))
 
@@ -479,7 +506,7 @@ def serve() -> int:
                 n = int(hdr["n"])
                 q = np.frombuffer(_read_exact(proto_in, n * r.dof * 4), np.float32).reshape(n, r.dof)
                 t = time.perf_counter()
-                sd, cd = r.collide(q)
+                sd, cd = r.collide(q, hdr.get("finger_q"))
                 write_msg(proto_out, {"ok": True, "ms": (time.perf_counter() - t) * 1e3}, sd.tobytes() + cd.tobytes())
             elif cmd == "fk":
                 n = int(hdr["n"])

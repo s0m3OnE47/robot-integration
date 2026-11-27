@@ -208,14 +208,19 @@ ARM_SAMPLE_POINTS: Tuple[Tuple[str, Tuple[float, float, float], float, str], ...
 )
 
 
-def arm_points(model: Any, q: Sequence[float]) -> Tuple[np.ndarray, np.ndarray, List[str], List[str]]:
+def arm_points(model: Any, q: Sequence[float], finger_spread_y: Optional[float] = None
+               ) -> Tuple[np.ndarray, np.ndarray, List[str], List[str]]:
     """Body-frame sample points on the hand/forearm at joint state ``q``.
 
+    ``finger_spread_y``: where the fingertip samples sit across the jaws (default ``FINGER_SPREAD_Y``, the
+    open hand). A leg the gripper makes CLOSED (the nudge) passes the closed fingers' outer faces.
     Returns (points (N,3), radii (N,), categories, labels).
     """
     frames = model.fk(q)
     pts, radii, cats, labels = [], [], [], []
     for suffix, off, r, cat in ARM_SAMPLE_POINTS:
+        if finger_spread_y is not None and suffix == "hand_tcp" and abs(abs(off[1]) - FINGER_SPREAD_Y) < 1e-9:
+            off = (off[0], math.copysign(float(finger_spread_y), off[1]), off[2])
         T = frames[f"openarm_{model.arm}_{suffix}"]
         pts.append(T[:3, :3] @ np.asarray(off) + T[:3, 3])
         radii.append(r)
@@ -313,6 +318,7 @@ def check_trajectory(
     gravity: Any = None,
     name: str = "trajectory",
     relax_at_start: bool = True,
+    finger_spread_y: Optional[float] = None,
 ) -> GuardReport:
     """Clearance of the *settled* hand/forearm along a joint trajectory.
 
@@ -340,7 +346,7 @@ def check_trajectory(
     worst = (np.inf, 0.0, "", "", -1)
     worst_margin = np.inf
     for i, q in enumerate(settled):
-        pts, radii, cats, labels = arm_points(model, q)
+        pts, radii, cats, labels = arm_points(model, q, finger_spread_y)
         d, ids = scene.min_sdf(pts)
         clr = d - radii
         tcp = pts[[k for k, lb in enumerate(labels) if lb == "hand_tcp"][0]]

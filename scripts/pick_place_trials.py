@@ -290,6 +290,8 @@ class WarmSession:
         self.timing_ms["seed_pool"] = round((time.perf_counter() - t) * 1e3, 1)
         self.place_prior = {}
         self.grasp_prior = {}
+        self.nudge_prior: List[Any] = []
+        self.nudge_hover_prior: Dict[Any, Any] = {}
         t = time.perf_counter()
         self.seeds = int(seeds)
         self.reach = BranchFirstReach(arm, allow_folded=False, seeds=self.seeds)
@@ -457,9 +459,27 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
                                                  pick_zone=pick_zone, place_zone=place_zone)
     real.dry_full = True
     real.perceive.skip_grasp_labels = tuple(skip)
+    # the capture the trial currently perceives: the fresh one, or after a (simulated) nudge its prediction
+    cur_run = [run_dir]
+
+    def nudge_simulator(src: Any, obj_seg: int, delta_xy: Any) -> Path:
+        from pipeline.nudge import simulate_pushed_capture
+
+        out_dir = Path(src).parent / f"{Path(src).name}_nudgesim_{trial_id}"
+        d = simulate_pushed_capture(Path(src), obj_seg, delta_xy, top, out_dir)
+        cur_run[0] = d
+        real.perceive.capture_fn = lambda _p: d          # the post-push scan sees the predicted scene
+        rec["nudge"] = {"label": "nudge simulated", "simulated_capture": d.name,
+                        "delta_xy_mm": [round(float(v) * 1e3, 1) for v in delta_xy]}
+        log(f"  nudge simulated: {d.name} (object moved {np.round(np.asarray(delta_xy) * 1e3, 1)} mm)")
+        return d
+
+    real.nudge_simulator = nudge_simulator
     if session is not None:
         rec["seed_pool"] = session.attach_pool(executor.gm)
         executor.place_prior = session.place_prior          # shared: what planned in earlier trials goes first
+        executor.nudge_prior = session.nudge_prior
+        executor.nudge_hover_prior = session.nudge_hover_prior
         executor.grasp_prior = session.grasp_prior
     executor.jaw_pitch_thin_deg = float(getattr(args, "jaw_pitch_thin", 0.0) or 0.0)
     rec["jaw_pitch_thin_deg"] = executor.jaw_pitch_thin_deg
@@ -474,7 +494,7 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
         objs = dict(res.outputs.get("objects", {}))
         # the box: from the perception API's geometry (synthetic in the local stand-in)
         cid = next((k for k, v in objs.items() if "box" in str(v.get("label", k)).lower()), "box_900")
-        geo = api.box_geometry(run_dir, cid, top)
+        geo = api.box_geometry(cur_run[0], cid, top)
         if geo is None:
             return res
         box_holder[cid] = geo
@@ -510,7 +530,7 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
 
     def move(name: str, T: Any) -> None:
         if name in ("grasp", "place_descend"):
-            w = api.table_watch(run_dir, name)
+            w = api.table_watch(cur_run[0], name)
             ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
             w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
             w["ok"] = ok
@@ -527,7 +547,7 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
     orig_grasp = real.grasp
 
     def grasp(object: str) -> Any:  # noqa: A002
-        w = api.table_watch(run_dir, "grasp")
+        w = api.table_watch(cur_run[0], "grasp")
         ok = bool(w.get("ok")) and abs((float(w["top_z"]) - top) * 1e3) <= WATCH_DELTA_MAX_MM
         w["delta_vs_init_mm"] = None if w.get("top_z") is None else round((float(w["top_z"]) - top) * 1e3, 2)
         w["ok"] = ok

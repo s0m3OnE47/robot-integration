@@ -369,11 +369,14 @@ class CuroboReach:
         self.peak_mib = max(self.peak_mib, float(h.get("peak_mib", 0.0)))
         return q, ok, pe, re_
 
-    def collide(self, q: np.ndarray):
+    def collide(self, q: np.ndarray, finger_q: Optional[float] = None):
+        """(scene, self) distance per configuration, > 0 = penetration. ``finger_q``: the fingers welded
+        there instead of the solver's open weld (e.g. 0.002, closed, for a push)."""
         q = np.asarray(q, dtype=np.float32).reshape(-1, self.dof)
         n = len(q)
         with self._lock:
-            self._call({"cmd": "collide", "n": n}, q.tobytes())
+            self._call({"cmd": "collide", "n": n, **({} if finger_q is None else {"finger_q": float(finger_q)})},
+                       q.tobytes())
             sd = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
             cd = np.frombuffer(self._recv_exact(n * 4), np.float32).astype(np.float64)
         return sd, cd
@@ -588,8 +591,8 @@ class BranchFirstReach:
     def fk(self, q: np.ndarray) -> np.ndarray:
         return self.normal.fk(q)
 
-    def collide(self, q: np.ndarray):
-        return (self.free or self.normal).collide(q)
+    def collide(self, q: np.ndarray, finger_q: Optional[float] = None):
+        return (self.free or self.normal).collide(q, finger_q)
 
     def reach(self, T_des: Sequence[np.ndarray], gm: Any, *, symmetric: bool = True, **kw: Any) -> ReachResult:
         from .droop import is_normal_branch

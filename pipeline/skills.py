@@ -1041,6 +1041,10 @@ def release_poses(T_current: Any, support_xyz: Sequence[float], support_top_z: f
     return T, above
 
 
+# an object at least this far from a container needs no nudge before its grasp (palm 20 mm + hand half-width)
+NUDGE_NOT_NEEDED_GAP_M = 0.060
+
+
 class RealBackend(SkillBackend):
     """Hardware-facing backend. Untested on the robot (no CAN adapters fitted).
 
@@ -1451,11 +1455,68 @@ class RealBackend(SkillBackend):
     def nudge(self, object: str, away_from: str) -> SkillResult:  # noqa: A002
         """Push ``object`` clear of ``away_from``'s wall with the closed gripper (motion stack).
 
-        Direction and distance are chosen here, never by the plan. ``not_needed`` when the
-        object already has the clearance. Until implemented it fails closed."""
-        raise SkillFailure("nudge", "not_implemented",
-                           "RealBackend.nudge has no implementation yet; nothing was sent",
-                           object_id=object)
+        Direction and distance are chosen here (``pipeline.nudge``), never by the plan. ``not_needed``
+        when the object already has ``NUDGE_NOT_NEEDED_GAP_M`` to the container. The plan is checked
+        completely before anything moves (``CuroboPickExecutor.plan_nudge``): approach, descend, push,
+        lift and the way home are collision-free (closed fingers) and guarded. After a real push the plan
+        must scan again: the object's pose comes from perception, never from the push model. In a dry
+        run the ``nudge_simulator`` hook (if set) provides the predicted post-push capture."""
+        import numpy as np
+
+        from .nudge import PUSH_DISTANCE_M
+
+        planner = getattr(self.executor, "plan_nudge", None)
+        if not callable(planner):
+            raise SkillFailure("nudge", "not_implemented", "nudge needs the cuRobo planner (--planner curobo)",
+                               object_id=object)
+        run_dir = getattr(self.perceive, "last_run", None)
+        labels = dict(getattr(self.perceive, "last_labels", {}) or {})
+        lab = getattr(self.perceive, "labeller", None)
+
+        def seg_of(oid: str) -> Optional[int]:
+            for sid in labels:
+                if callable(lab) and lab(sid, None) == oid:
+                    return int(sid)
+            tail = str(oid).rsplit("_", 1)[-1]
+            return int(tail) if tail.isdigit() and tail in labels else None
+
+        obj_seg, box_seg = seg_of(object), seg_of(away_from)
+        if run_dir is None or obj_seg is None or box_seg is None:
+            raise SkillFailure("nudge", "no_push_plan", f"no segment for {object!r} or {away_from!r} in the last capture",
+                               object_id=object)
+        geo = self.box_geometry(away_from) if self.box_geometry is not None else None
+        if not geo:
+            raise SkillFailure("nudge", "no_container_geometry", f"no geometry for {away_from!r}", object_id=object)
+        from .place_box import BoxGeometry
+
+        box = BoxGeometry.from_dict(away_from, dict(geo))
+        from .place_box import known_dims
+
+        dims = known_dims(self._prompt_for(object))
+        pp = planner(run_dir, obj_seg, box_seg, box, zone=self.box, not_needed_gap_m=NUDGE_NOT_NEEDED_GAP_M,
+                     object_height_m=None if dims is None else dims[2])
+        evidence = {"nudge_plan": pp.to_dict()}
+        if pp.code == "not_needed":
+            return SkillResult(False, "nudge", "not_needed", f"{object}: {pp.reason}; no push needed", evidence)
+        if not pp.ok:
+            raise SkillFailure("nudge", pp.code or "no_push_plan", pp.reason, evidence=evidence, object_id=object)
+        close = getattr(self.executor, "close_gripper", None)
+        if callable(close):
+            close(0.0)                                   # fully closed: the fingertips push, nothing is held
+        for name in ("nudge_approach", "nudge_descend", "nudge_push", "nudge_lift", "nudge_home"):
+            self.executor.move(name, None)
+        push = pp.push
+        evidence.update(direction=[round(float(v), 4) for v in push.direction], distance_m=push.distance_m,
+                        predicted_centre_xy=[round(float(v), 4) for v in push.predicted_centre],
+                        predicted_yaw_deg=round(math.degrees(push.predicted_yaw), 1), simulated=bool(self.plan_only))
+        sim = getattr(self, "nudge_simulator", None)
+        if self.plan_only and callable(sim):
+            evidence["simulated_capture"] = str(sim(run_dir, obj_seg, np.asarray(push.predicted_centre) -
+                                                    np.asarray(pp.checks["object"]["centre_xy"])))
+            evidence["label"] = "nudge simulated"
+        self._last_pose = None
+        return SkillResult(True, "nudge", "ok", f"pushed {object} {push.distance_m * 1e3:.0f} mm away from {away_from}"
+                           + (" (nudge simulated)" if self.plan_only else ""), evidence)
 
     def verify_hold(self, object: str) -> SkillResult:  # noqa: A002
         if self.hold_check is None:

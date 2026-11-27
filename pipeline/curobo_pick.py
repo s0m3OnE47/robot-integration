@@ -172,6 +172,9 @@ class CuroboPickExecutor:
         self.place_prior: Dict[Any, Dict[str, int]] = {}
         # reach-aware sampler variant (tilt_deg, jaw_offset_deg) -> {"ok": n}: tried first next trial (ordering only)
         self.grasp_prior: Dict[Any, Dict[str, int]] = {}
+        self.nudge_plan: Any = None
+        self.nudge_prior: List[Tuple[str, float, float]] = []      # (face, lean, side lean) that planned before
+        self.nudge_hover_prior: Dict[Tuple[str, float, float], Tuple[float, float]] = {}
         self._ra_meta: List[Dict[str, Any]] = []
         self._ra_variant: Dict[int, Any] = {}
 
@@ -650,6 +653,43 @@ class CuroboPickExecutor:
         self.log(f"  place plan: {'OK' if plan.ok else 'REFUSED'} ({plan.reason}) in {plan.plan_ms:.0f} ms")
         return plan
 
+    # -- nudge -----------------------------------------------------------------------
+    def plan_nudge(self, run_dir: Path, obj_seg: int, box_seg: int, box: Any, *, zone: Any = None,
+                   not_needed_gap_m: Optional[float] = None, object_height_m: Optional[float] = None) -> Any:
+        """Plan a push of ``obj_seg`` away from ``box_seg`` (``pipeline.nudge.plan_nudge``); legs kept for move()."""
+        from . import calib as calib_mod
+        from .autonomy import DEFAULT_WORKSPACE
+        from .nudge import plan_nudge
+        from .obstacles import load_T_body_cam
+
+        if zone is not None and getattr(zone, "dry_run_only", False) and not self.dry_run:
+            from .nudge import NudgePlan
+
+            return NudgePlan(ok=False, code="outside_workspace",
+                             reason=f"{getattr(zone, 'name', 'extension')} is for dry runs only")
+        run_dir = Path(run_dir)
+        depth = np.load(run_dir / "depth.npy").astype(np.float64)
+        K = calib_mod.get_rectified_K(json.loads((run_dir / "params.json").read_text()))
+        seg = np.load(run_dir / "sam2" / "segmap.npy")
+        r = self.reach()
+        names = list(getattr(r, "joint_names", [])) or [f"openarm_{self.arm}_joint{k}" for k in range(1, 8)]
+        q_home = self._q_home if self._q_home is not None else self.q_start()
+        np_ = plan_nudge(r, self.gm, self.scene, box, depth, K, load_T_body_cam(None), seg, obj_seg, box_seg,
+                         np.asarray(q_home, dtype=np.float64), zone=zone or DEFAULT_WORKSPACE,
+                         table_z=float(self._scene().table_top_z), joint_names=names, log=self.log,
+                         prior=self.nudge_prior, not_needed_gap_m=not_needed_gap_m,
+                         object_height_m=object_height_m, hover_prior=self.nudge_hover_prior)
+        if np_.ok:
+            w = np_.checks.get("winner") or {}
+            key = (w.get("face"), float(abs(w.get("lean", 0.0))), float(w.get("side_lean", 0.0)))
+            if key not in self.nudge_prior:
+                self.nudge_prior.insert(0, key)
+            h = w.get("hover") or {}
+            self.nudge_hover_prior[key] = (h.get("up_mm", 100) / 1e3, h.get("out_mm", 0) / 1e3)
+        self.nudge_plan = np_
+        self.history.append({"nudge_plan": np_.to_dict()})
+        return np_
+
     def _note_place(self, tgt: Any, ok: bool) -> None:
         """Remember how a drop release pose fared in full planning (orders the next trial's tries)."""
         if getattr(tgt, "kind", "") != "drop":
@@ -660,7 +700,27 @@ class CuroboPickExecutor:
         st["ok" if ok else "fail"] += 1
 
     # -- motion --------------------------------------------------------------------
+    def _move_leg(self, name: str, T_base: Any, leg: Optional[Leg]) -> None:
+        """A planned, guarded leg that is not part of the pick or place (the nudge)."""
+        from .autonomy import ExecutionError
+
+        if leg is None or not leg.guard.get("ok"):
+            raise ExecutionError(f"{name}: no planned, guarded leg")
+        entry = {"move": name, "leg": name, "points": int(len(leg.q)), "guard": leg.guard, "dry_run": self.dry_run,
+                 "duration_s": round(leg.duration_s(self.velocity_scale, self.acceleration_scale), 2)}
+        self.history.append(entry)
+        if self.dry_run:
+            self.log(f"  dry run: {name} ({len(leg.q)} points), guarded, NOT executed")
+            return
+        runner = getattr(getattr(self.inner, "inner", None), "_run_planned", None)  # pragma: no cover - hardware
+        if not callable(runner):
+            raise ExecutionError(f"{name}: no executor can run a joint trajectory")
+        runner(name, T_base, True, leg.to_ros(self.velocity_scale, self.acceleration_scale), "curobo")
+
     def move(self, name: str, T_base: np.ndarray) -> None:
+        if name.startswith("nudge_"):
+            return self._move_leg(name, T_base, (self.nudge_plan.legs if self.nudge_plan is not None
+                                                  and self.nudge_plan.ok else {}).get(name))
         phase = LEG_OF_PHASE.get(name)
         if name == "home" and self.place_plan is not None and self.place_plan.ok \
                 and "home_back" in self.place_plan.legs and not self.place_plan.legs["home_back"].guard.get("sent"):

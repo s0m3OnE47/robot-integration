@@ -245,10 +245,20 @@ def load_reach_map(path: Any = None) -> List[Dict[str, Any]]:
     import json
     from pathlib import Path
 
-    p = Path(path) if path is not None else REACH_MAP
-    if not p.exists():
-        return []
-    return list(json.loads(p.read_text()).get("entries", []))
+    if path is not None:
+        p = Path(path)
+        return list(json.loads(p.read_text()).get("entries", [])) if p.exists() else []
+    files = sorted(REACH_MAP.parent.glob("left_reach_map_*.json"))    # every offline map (one per box position)
+    key = tuple((str(p), p.stat().st_mtime) for p in files)
+    if _MAP_CACHE.get("key") != key:
+        out: List[Dict[str, Any]] = []
+        for p in files:
+            out += list(json.loads(p.read_text()).get("entries", []))
+        _MAP_CACHE.update(key=key, entries=out)
+    return list(_MAP_CACHE["entries"])
+
+
+_MAP_CACHE: Dict[str, Any] = {}
 
 
 def target_key(T_release: np.ndarray) -> Tuple[float, ...]:
