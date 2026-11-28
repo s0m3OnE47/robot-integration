@@ -32,5 +32,48 @@
     0.1686
    ]
   }
+ },
+ {
+  "session": "20261127_190646_closer10_final",
+  "box": {
+   "centre_xy": [
+    0.3488,
+    -0.03
+   ],
+   "yaw_deg": -4.4,
+   "inner_lw_mm": [
+    347.6,
+    90.6
+   ],
+   "rim_z": 0.3522,
+   "spread": {
+    "centre_x_mm": 6.14,
+    "centre_y_mm": 17.16,
+    "yaw_deg": 8.68,
+    "inner_l_mm": 14.71,
+    "inner_w_mm": 1.0,
+    "rim_mm": 1.62,
+    "floor_mm": 2.85
+   }
+  },
+  "remote": {
+   "centre_xy": [
+    0.295,
+    0.1459
+   ],
+   "yaw_deg": -175.6,
+   "length_width_mm": [
+    124.5,
+    37.3
+   ],
+   "x_extent": [
+    0.2315,
+    0.3585
+   ],
+   "y_extent": [
+    0.1226,
+    0.1693
+   ]
+  }
  }
 ]
