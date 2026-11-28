@@ -1043,3 +1043,51 @@ tightest), same box key, preflight OK.
 - If it runs: one trial per run (`--live --live-session 1 --dry-gate docs/pick_place_trials/20261127_190646_closer10_final
   --live-zone-1127`). After each trial the remote goes back to (0.295, 0.146): on the desk left of the box, about
   3.6 cm from the desk's front edge, long side along the desk, buttons up, 8–9 cm from the box.
+
+## 2026-11-28 — table touch-off prepared and dry-run offline (the user approved one supervised session)
+
+Nothing moved. The live run is gated: Bunty relays the user's confirmation (arm powered, CAN connected, bringup
+running, user at the e-stop) before `--execute`.
+
+**Code:**
+- `pipeline/touchoff.py`: point planning, the touch loop, aborts, plane fit, camera-vs-robot error,
+  `session_check` (2 mm), and a simulated arm.
+- `scripts/table_touchoff.py`: `--plan`, `--simulate`, and `--execute`. `--execute` needs `--user-present` and a
+  plan from the last 2 h; the gripper closes first, hovers go through MoveIt + the trajectory guard, and the 1 mm steps
+  are direct slow goals to the left trajectory controller.
+- Wired in (inactive until `config/table_touchoff.json` exists):
+  - the harness checks the camera's table against the touched plane each trial and stops at > 2 mm;
+  - the guards then use the touched plane's highest point;
+  - the layout preflight reports the same check.
+
+**Plan** (`outputs/touchoff/20261128_140854_plan`, camera table 0.2355 m from the 19:06 session):
+- The first defaults, (0.20, 0.00) etc., were refused: the box stands there, and the direct joint path to a hover
+  30 mm over the desk is refused by the guard (7.5–13.2 mm from the table).
+- The approach is now home → high hover (150 mm) → straight down to the hover (30 mm), both guarded.
+- A 6 × 9 grid over the stock zone shows where straight-down hovers are reachable; it is patchy.
+- With the remote and box removed, the 4 points: (0.20, 0.04), (0.29, 0.07), (0.29, 0.16), (0.20, 0.13). All
+  are plannable and on the white desk (grey 162–236; (0.29, 0.16) lies under the remote today).
+  - Guard minimum 26.9–27.0 mm on the paths.
+  - Joint margin 0.131–0.290 rad.
+  - Stiffness **0.42–0.63 N per mm** of overshoot (droop-model kp).
+  - 41 steps of 1 mm, from 30 mm over the estimate to 10 mm under it.
+
+**Dry runs** (simulated arm, true table 2 mm above the camera's estimate, 0.1 mm encoder noise):
+- Clean: 4/4 touches.
+  - Recovered heights are within 0.1 mm of the simulated table; the plane residual is 0.05 mm.
+  - Peak residual before stopping 1.5–2.7 mm (≈ 1–1.7 N).
+  - The arm is back at the high hover after every touch.
+- Faults injected at point 2 each abort, return high, stop the session, and save nothing:
+  - obstacle 12 mm up: "something is in the way";
+  - sideways drift: 3 mm against the 2 mm limit;
+  - torque jump at step 2;
+  - no table within 10 mm under the estimate;
+  - hover baseline 4.0 mm against the 3 mm limit.
+- Tests: `tests/test_touchoff.py` (14). They cover the table found within 0.5 mm for offsets of −6 … +6 mm, every
+  abort path, the plane fit, the 2 mm session check, the preflight refusal, and `--execute` refusing without the
+  user flag or a fresh plan. Suite: 531 passed, 4 skipped.
+
+**Untested until the session:** the ROS and CAN side (MoveIt joint goals, the direct step goals, the joint-state
+reads, the CAN torque read, the gripper close). The touch loop is the same code in simulation and live.
+
+**User procedure:** `~/OpenBot/Shared/table_touchoff_procedure.md`.

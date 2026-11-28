@@ -450,6 +450,19 @@ def _run_trial(rec: Dict[str, Any], t_trial: float, trial_id: str, run_dir: Path
             return rec
         rec["table_init_failed_but_continued"] = True      # development only: the trial still fails
     top = float(ti["top_z"])
+    from pipeline import touchoff as TO
+
+    if TO.FIXED_PLANE_PATH.exists():
+        # a touched (robot-frame) table plane exists: the camera's table is only CHECKED against it (2 mm), and the
+        # guards use the touched plane's highest point over the work area (conservative for the fingertip clearance)
+        fx = json.loads(TO.FIXED_PLANE_PATH.read_text())
+        chk = TO.session_check({"top_z": top, "plane": ti.get("plane")}, fx)
+        rec["table"]["fixed_plane_check"] = chk
+        if not chk["ok"]:
+            rec.update(stage="table_init", reason=chk["reason"])
+            return rec
+        top = max(TO.plane_z(fx["plane"], x, y) for x, y in fx["points_xy"])
+        rec["table"]["top_used"] = {"z": round(top, 5), "source": "touched plane (max over the touch points)"}
     live = _StaticLive(scene_with_top(top))
     log(f"  table init: top {top:.4f} m (spread {ti.get('spread_mm')} mm, delta {ti.get('delta_vs_config_mm')} mm)")
 

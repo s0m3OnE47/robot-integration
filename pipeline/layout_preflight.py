@@ -183,6 +183,11 @@ def verdict(meas: Dict[str, Any], rec: Optional[Dict[str, Any]], zones: Dict[str
     if meas.get("dark"):
         return {"ok": False, "verdict": "NOT OK", "reasons": [meas["dark"]],
                 "moves": ["switch the room lights on"], "estimate": False}
+    fx = meas.get("fixed_table_check") or {}
+    if fx.get("ok") is False:
+        return {"ok": False, "verdict": "NOT OK", "reasons": [f"table check against the touched plane: {fx.get('reason')}"],
+                "moves": ["nothing to move: the camera's table disagrees with the touched table plane; check the camera "
+                          "(exposure, mount) or re-do the touch-off"], "estimate": False}
     if not meas.get("table_ok", True):
         return {"ok": False, "verdict": "NOT OK", "reasons": [f"table check refused: {meas.get('table_reason')}"],
                 "moves": ["keep the desk clear and still; if it repeats, a matte textured mat under the work area "
@@ -289,6 +294,10 @@ def measure(run_dirs: Sequence[Path], table: Dict[str, Any], box_geo: Optional[D
     img = cv2.imread(str(r / "left.png"), 0)
     out: Dict[str, Any] = {"capture": r.name, "brightness": None if img is None else round(float(img.mean()), 1),
                            "table_ok": bool(table.get("ok")), "table_reason": table.get("reason")}
+    if table.get("top_z") is not None:
+        from .touchoff import session_check
+
+        out["fixed_table_check"] = session_check({"top_z": float(table["top_z"]), "plane": table.get("plane")})
     if img is not None and float(img.mean()) < MIN_MEAN_BRIGHTNESS:
         out["dark"] = f"the camera image is too dark (mean {float(img.mean()):.0f} of 255; needs {MIN_MEAN_BRIGHTNESS:.0f})"
         return out
