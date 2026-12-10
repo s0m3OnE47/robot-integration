@@ -10,6 +10,7 @@ Pick with ``make_segmenter(backend)`` or env ``OPENARM_SEG_BACKEND=sam3.1|gdino-
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -136,9 +137,19 @@ class Segmenter:
 
 # --- SAM 3.1 -------------------------------------------------------------------------
 
-SAM3_PYTHON = Path(__import__("os").environ.get("OPENARM_SAM3_PYTHON", ROOT / "sam3" / ".venv" / "bin" / "python"))
+SAM3_PYTHON = Path(os.environ.get("OPENARM_SAM3_PYTHON", ROOT / "sam3" / ".venv" / "bin" / "python"))
 SEG_WORKER = Path(__file__).resolve().parent / "seg_worker.py"
 SEG_BACKENDS = ("sam3.1", "gdino-sam2")
+
+# Full TensorRT C++ runner (sam3-cpp). It keeps the three engines and the
+# tokenizer loaded, and speaks a small binary protocol over stdin/stdout.
+SAM3CPP_BIN = Path(os.environ.get(
+    "OPENARM_SAM3CPP_BIN", Path.home() / "Projects/Work/sam3-cpp/build-trt/sam3_trt"))
+SAM3CPP_ENGINES = Path(os.environ.get(
+    "OPENARM_SAM3CPP_ENGINES", Path.home() / "Projects/Work/sam3-cpp/engines/trt"))
+SAM3CPP_GGML = Path(os.environ.get(
+    "OPENARM_SAM3CPP_GGML", Path.home() / "Projects/Work/sam3-cpp/models/sam3.1-f16.ggml"))
+SAM3CPP_READY = 0x53414D33  # "SAM3"
 DEFAULT_SEG_BACKEND = "sam3.1"
 
 
@@ -186,8 +197,11 @@ class Sam31Segmenter:
         self._json = _json
         self.threshold = float(threshold if threshold is not None else os.environ.get("OPENARM_SAM31_THRESH", 0.5))
         self.dtype = dtype or os.environ.get("OPENARM_SAM31_DTYPE", "bf16")
-        # "trt" (ViT trunk on TensorRT, default) or "pytorch"; env OPENARM_SAM31_RUNTIME
+        # "trt" (ViT trunk on TensorRT) or "pytorch"; env OPENARM_SAM31_RUNTIME.
+        # "cpp-trt" is handled by make_segmenter and never reaches this worker.
         self.requested_runtime = (runtime or os.environ.get("OPENARM_SAM31_RUNTIME") or "trt").lower()
+        if self.requested_runtime not in ("trt", "pytorch"):
+            self.requested_runtime = "trt"
         self.last_ms: dict = {}
         self.peak_mib = float("nan")
         self._lock = threading.Lock()
@@ -296,6 +310,135 @@ class Sam31Segmenter:
         return annotate_masks(left_bgr, masks, boxes, labels, confidences)
 
 
+class Sam3CppSegmenter:
+    """SAM 3.1 through the full TensorRT C++ runner, in a persistent process.
+
+    Same interface as ``Sam31Segmenter``. The C++ process keeps the vision,
+    text and detector engines loaded, so each request sends only the RGB frame
+    and a prompt list. The reply carries labels, scores, boxes and bit-packed
+    masks (least-significant bit first).
+    """
+
+    backend = "sam3.1"
+    runtime = "cpp-trt"
+
+    def __init__(self, *, threshold: Optional[float] = None, bin_path: Optional[str] = None,
+                 engines: Optional[str] = None, ggml: Optional[str] = None,
+                 startup_timeout_s: float = 180.0):
+        import struct
+        import subprocess
+        import threading
+
+        self._struct = struct
+        self.threshold = float(threshold if threshold is not None else os.environ.get("OPENARM_SAM31_THRESH", 0.5))
+        self.last_ms: dict = {}
+        self.peak_mib = float("nan")
+        self._lock = threading.Lock()
+
+        b = Path(bin_path or os.environ.get("OPENARM_SAM3CPP_BIN", SAM3CPP_BIN))
+        e = Path(engines or os.environ.get("OPENARM_SAM3CPP_ENGINES", SAM3CPP_ENGINES))
+        g = Path(ggml or os.environ.get("OPENARM_SAM3CPP_GGML", SAM3CPP_GGML))
+        missing = [str(p) for p in (b, e / "vision.engine", e / "text.engine",
+                                    e / "detector.engine", g) if not p.exists()]
+        if missing:
+            raise FileNotFoundError("SAM3 C++ TensorRT files missing: " + ", ".join(missing))
+
+        self._proc = subprocess.Popen(
+            [str(b), "--serve", "--engines", str(e), "--ggml", str(g)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
+
+        box: dict = {}
+
+        def _wait() -> None:
+            try:
+                box["magic"] = self._proc.stdout.read(4)
+            except Exception as e:  # noqa: BLE001
+                box["err"] = e
+
+        t = threading.Thread(target=_wait, daemon=True)
+        t.start()
+        t.join(startup_timeout_s)
+        want = struct.pack("<I", SAM3CPP_READY)
+        if t.is_alive() or "err" in box or box.get("magic") != want:
+            self.close()
+            reason = box.get("err") or "no ready handshake"
+            raise RuntimeError(f"SAM3 C++ TensorRT worker failed to start: {reason}")
+
+        self.model = f"SAM 3.1 C++ TensorRT ({e})"
+
+    def _recv_exact(self, n: int) -> bytes:
+        buf = bytearray()
+        while len(buf) < n:
+            chunk = self._proc.stdout.read(n - len(buf))
+            if not chunk:
+                raise EOFError(f"SAM3 C++ worker closed its output (exit {self._proc.poll()})")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    def segment(self, left_bgr: np.ndarray, prompts: List[str]):
+        rgb = np.ascontiguousarray(left_bgr[:, :, 2::-1])
+        h, w = rgb.shape[:2]
+        st = self._struct
+        with self._lock:
+            self._proc.stdin.write(st.pack("<IIIIf", 0, len(prompts), h, w, self.threshold))
+            for p in prompts:
+                b = str(p).encode("utf-8")
+                self._proc.stdin.write(st.pack("<I", len(b)) + b)
+            self._proc.stdin.write(rgb.tobytes())
+            self._proc.stdin.flush()
+
+            n = st.unpack("<I", self._recv_exact(4))[0]
+            image_ms, prompt_ms, total_ms = st.unpack("<fff", self._recv_exact(12))
+            labels: List[str] = []
+            scores: List[float] = []
+            boxes: List[Tuple[float, float, float, float]] = []
+            for _ in range(n):
+                ln = st.unpack("<I", self._recv_exact(4))[0]
+                labels.append(self._recv_exact(ln).decode("utf-8"))
+                scores.append(st.unpack("<f", self._recv_exact(4))[0])
+                boxes.append(st.unpack("<4f", self._recv_exact(16)))
+            nbytes = ((h * w + 7) // 8) * n
+            payload = self._recv_exact(nbytes) if nbytes else b""
+
+        masks = (np.unpackbits(np.frombuffer(payload, np.uint8), bitorder="little")[: n * h * w]
+                 .reshape(n, h, w).astype(bool) if n else np.zeros((0, h, w), bool))
+        self.last_ms = {"image": image_ms, "prompts": prompt_ms, "total": total_ms}
+        return labels, np.asarray(scores, np.float32), \
+            np.asarray(boxes, np.float32).reshape(-1, 4), masks
+
+    def run(self, left_bgr: np.ndarray, prompt: str):
+        labels, scores, boxes, masks = self.segment(left_bgr, split_prompt(prompt))
+        phrases = split_prompt(prompt)
+        order = sorted(range(len(labels)), key=lambda i: (phrases.index(labels[i]) if labels[i] in phrases else 99,
+                                                          -float(scores[i])))
+        labels = [labels[i] for i in order]
+        scores, boxes, masks = scores[order], boxes[order], masks[order]
+        h, w = left_bgr.shape[:2]
+        segmap = masks_to_segmap(masks if len(masks) else None, h, w, dilate_px=0)
+        return segmap, labels, boxes, masks, scores
+
+    def annotate(self, left_bgr: np.ndarray, masks, boxes, labels, confidences=None) -> np.ndarray:
+        return annotate_masks(left_bgr, masks, boxes, labels, confidences)
+
+    def close(self) -> None:
+        p, self._proc = getattr(self, "_proc", None), None
+        if p is None:
+            return
+        try:
+            if p.poll() is None:
+                p.stdin.write(self._struct.pack("<I", 1))
+                p.stdin.flush()
+            p.wait(timeout=10)
+        except Exception:  # noqa: BLE001
+            p.kill()
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def resolve_seg_backend(backend: Optional[str] = None) -> str:
     import os
 
@@ -308,10 +451,23 @@ def resolve_seg_backend(backend: Optional[str] = None) -> str:
 
 
 def make_segmenter(backend: Optional[str] = None, device: Optional[str] = None):
-    """Segmenter by name (``sam3.1`` | ``gdino-sam2``); default env OPENARM_SEG_BACKEND, else sam3.1."""
+    """Segmenter by name (``sam3.1`` | ``gdino-sam2``); default env OPENARM_SEG_BACKEND, else sam3.1.
+
+    For the SAM 3.1 backend, ``OPENARM_SAM31_RUNTIME=cpp-trt`` selects the full
+    TensorRT C++ runner. If its binary, engines or tokenizer are missing, the
+    call falls back to the normal Python worker instead of failing the pipeline.
+    """
     b = resolve_seg_backend(backend)
     if b == "gdino-sam2":
         seg = Segmenter(device=device)
         seg.backend = "gdino-sam2"
         return seg
+    runtime = (os.environ.get("OPENARM_SAM31_RUNTIME") or "cpp-trt").strip().lower()
+    if runtime in ("cpp-trt", "sam3cpp", "cpp"):
+        try:
+            return Sam3CppSegmenter()
+        except Exception as e:  # noqa: BLE001
+            print(f"[segment] SAM3 C++ TensorRT unavailable ({type(e).__name__}: {e}); "
+                  "falling back to the SAM 3.1 worker", file=sys.stderr, flush=True)
+            return Sam31Segmenter(device=device, runtime="trt")
     return Sam31Segmenter(device=device)

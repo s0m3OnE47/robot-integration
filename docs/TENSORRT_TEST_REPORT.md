@@ -3,6 +3,12 @@
 Branch `trt-perception` (from `sam31-perception` 55ab05e), 2026-11-09. Author: Tara. No robot
 motion, no bring-up, no CAN.
 
+> **2026-12-10 update:** a full TensorRT C++ SAM 3.1 backend now exists for image
+> text prompts. On the arm's two-prompt captures it cuts segmentation from about
+> 193 to 130 ms. It is the default when its files are present; set
+> `OPENARM_SAM31_RUNTIME=trt` to keep the path described below. Details and
+> parity: [SAM3CPP_INTEGRATION.md](SAM3CPP_INTEGRATION.md).
+
 **Summary**
 
 * **FFS is now a TensorRT FP16 engine by default, with the PyTorch path still selectable.**
