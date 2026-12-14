@@ -65,6 +65,27 @@ T_body_cam = T_body_assembly × T_assembly_optical_LEFT
 
 That maps a **point in the left camera frame** into **`openarm_body_link0`**.
 
+### Which camera frame does this map? (read before trusting the numbers)
+
+Depth is built from `Q` and back-projected with `P1`, i.e. in the **rectified**
+left image, which is the raw frame rotated by `R1` from `stereo_params.yaml`
+(1.24° on this rig). The pose above is *not* a bare CAD pose: its pitch was
+fitted on 2026-11-01 against physical ground-truth points seen through this
+pipeline, so it already carries that rotation.
+
+`pipeline.hand_eye.load_hand_eye` therefore returns the stored pose by default
+and exposes the alternative explicitly:
+
+```text
+T_base_cam      # default: the stored, fitted pose (what targets use)
+rectified=True  # T_base_cam @ R1.T, for a calibration experiment only
+```
+
+Do not compose `R1` on the live arm: on the reference capture it tilts the desk
+plane from 1.03° to 2.10° and moves targets ~11 mm sideways without matching the
+known-point residuals. Numbers and the deciding measurement:
+`docs/CAMERA_FRAME_RECTIFICATION.md`.
+
 Measured result (2026-10-29, mirrored in `hand_eye.yaml`):
 
 ```text

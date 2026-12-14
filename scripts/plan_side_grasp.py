@@ -30,18 +30,15 @@ if str(ROOT) not in sys.path:
 
 def load_positions(run_dir: Path):
     """Body-frame centres of the labelled segments in a run."""
-    import yaml
-    from scipy.spatial.transform import Rotation as Rot
+    from pipeline.hand_eye import load_hand_eye
 
     run_dir = Path(run_dir)
     seg = np.load(run_dir / "sam2" / "segmap.npy")
     depth = np.load(run_dir / "depth.npy")
     params = json.loads((run_dir / "params.json").read_text())
     meta = json.loads((run_dir / "meta.json").read_text())
-    he = yaml.safe_load((ROOT / "pipeline/calib/hand_eye.yaml").read_text())
-    T = np.eye(4)
-    T[:3, :3] = Rot.from_euler("xyz", he["rpy"]).as_matrix()
-    T[:3, 3] = he["xyz"]
+    # body -> rectified left camera (raw URDF pose composed with R1)
+    T = load_hand_eye(params=params)["T_base_cam"]
     Q = np.asarray(params["Q"])
     fx, cx, cy = Q[2, 3], -Q[0, 3], -Q[1, 3]
     h, w = seg.shape

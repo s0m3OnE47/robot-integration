@@ -149,15 +149,24 @@ def rpy_to_R(rpy: Sequence[float]) -> np.ndarray:
     return Rz @ Ry @ Rx
 
 
-def load_T_body_cam(path: Optional[Path] = None) -> np.ndarray:
-    import yaml
+def load_T_body_cam(
+    path: Optional[Path] = None,
+    *,
+    rectified: bool = False,
+    params: Optional[Dict[str, Any]] = None,
+) -> np.ndarray:
+    """Body -> camera transform for the frame the depth map was measured in.
 
-    with Path(path or DEFAULT_HAND_EYE).open("r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
-    T = np.eye(4)
-    T[:3, :3] = rpy_to_R(raw["rpy"])
-    T[:3, 3] = [float(v) for v in raw["xyz"]]
-    return T
+    The stored pose in ``hand_eye.yaml`` was fitted against physical ground
+    truth, so it already matches the frame ``depth.npy`` is measured in (the
+    rectified left image): keep the default. ``rectified=True`` composes ``R1``
+    and is for calibration experiments only - see
+    ``docs/CAMERA_FRAME_RECTIFICATION.md``.
+    """
+    from .hand_eye import load_hand_eye
+
+    he = load_hand_eye(path, rectified=rectified, params=params)
+    return np.asarray(he["T_base_cam"], dtype=np.float64)
 
 
 # ------------------------------------------------------------------ robot FK
@@ -706,7 +715,7 @@ def load_run(run_dir: Path, hand_eye: Optional[Path] = None) -> RunData:
     segmap = np.load(seg_path) if seg_path.is_file() else None
     if segmap is not None and segmap.shape != depth.shape:
         raise ValueError(f"segmap {segmap.shape} != depth {depth.shape}")
-    return RunData(run_dir, depth, params, K, load_T_body_cam(hand_eye), segmap)
+    return RunData(run_dir, depth, params, K, load_T_body_cam(hand_eye, params=params), segmap)
 
 
 def backproject_pixels(depth: np.ndarray, K: np.ndarray, T_body_cam: np.ndarray,

@@ -430,7 +430,7 @@ def _load_run(run_dir: Path, hand_eye: Optional[Path]):
     depth = np.load(run_dir / "depth.npy").astype(np.float64)
     params = json.loads((run_dir / "params.json").read_text())
     K = calib_mod.get_rectified_K(params)
-    T = load_T_body_cam(hand_eye)
+    T = load_T_body_cam(hand_eye, params=params)
     seg_path = run_dir / "sam2" / "segmap.npy"
     seg = np.load(seg_path) if seg_path.is_file() else None
     return depth, K, T, seg

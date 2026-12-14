@@ -176,6 +176,29 @@ def check_hand_eye() -> None:
     else:
         ok("hand_eye not placeholder")
 
+    # The stored pose is a fitted extrinsic (2026-11-01 ground-truth fit) and is
+    # what targets use. R1 is reported because the file looks like the bare URDF
+    # mount: composing it would tilt the desk 1.24 deg, so it stays off.
+    try:
+        import numpy as np
+
+        sys.path.insert(0, str(root))
+        from pipeline.hand_eye import load_rectification_R, rectification_angle_deg
+
+        ang = rectification_angle_deg(load_rectification_R())
+        if ang < 1e-6:
+            ok("no stereo R1; stored pose is the only camera frame")
+        else:
+            import math
+
+            lever = 2.0 * math.sin(math.radians(ang) / 2.0) * 0.7 * 1000.0
+            ok(
+                f"stored pose (fitted extrinsic); R1 {ang:.2f} deg not composed "
+                f"({lever:.1f} mm at 0.7 m)"
+            )
+    except Exception as e:  # noqa: BLE001
+        fail(f"cannot read the hand-eye composition: {e}")
+
 
 def check_collision_world() -> None:
     print("planning scene")
