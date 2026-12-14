@@ -70,11 +70,15 @@ def test_every_consumer_reads_the_same_table() -> None:
     for name, (lo, hi) in table.items():
         assert guard[name] == (lo, hi), name
         mlo, mhi = moveit.get(name, (None, None))
-        for a, b in ((lo, mlo), (hi, mhi)):
-            if a is None:
-                assert b is None, name
-            else:
-                assert b is not None and abs(a - b) < 1e-9, (name, a, b)
+        if lo is not None and name in sync.MOVEIT_SKIP_LOWER:
+            # documented exception: the start state would be outside a strict lower bound
+            assert mlo is None, (name, mlo)
+        else:
+            for a, b in ((lo, mlo), (hi, mhi)):
+                if a is None:
+                    assert b is None, name
+                else:
+                    assert b is not None and abs(a - b) < 1e-9, (name, a, b)
 
 
 def test_bounds_stay_inside_the_measured_stops() -> None:
@@ -104,6 +108,14 @@ def test_bounds_stay_inside_the_measured_stops() -> None:
             assert inside, f"J{j} {side} bound {bound} is inside the measured stop {stop}"
             checked += 1
     assert checked >= 4, f"only {checked} measured stops were compared"
+
+
+def test_moveit_skips_only_the_documented_lower_bound() -> None:
+    """Every joint MoveIt may not bound strictly must be named here, with a reason."""
+    assert sync.MOVEIT_SKIP_LOWER == {"openarm_left_joint4"}, (
+        "a new joint without a strict MoveIt lower bound needs its own justification")
+    scene = _guard().joint_limits["openarm_left_joint4"]
+    assert scene[0] == 0.04      # the runtime guard still refuses below it
 
 
 def test_right_arm_is_left_unmeasured_on_purpose() -> None:

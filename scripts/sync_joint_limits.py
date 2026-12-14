@@ -28,6 +28,16 @@ SCENE = ROOT / "config" / "static_scene.yaml"
 MOVEIT = (Path.home() / "Projects/Work/openarm_ros2" / "openarm_bimanual_moveit_config"
           / "config" / "openarm_v1.0" / "joint_limits.yaml")
 
+# The left elbow's model zero reads 0.0 while its measured near stop is +0.0097 rad:
+# the arm rests, and boots, at model 0, which is 0.56 deg (on the far side of) the stop.
+# A min_position of 0.04 (or even 0.0097) makes MoveIt refuse every plan from that start
+# state - "Joint 'openarm_left_joint4' from the starting state is outside bounds",
+# CheckStartStateBounds - which the 2026-12-14 moveit demo test caught. MoveIt therefore
+# gets no lower bound on this one joint; the runtime guard (config/static_scene.yaml,
+# checked in execute_pick and the cuRobo handoff) still refuses any commanded position
+# below 0.04 rad, so a plan that dips there is refused rather than sent.
+MOVEIT_SKIP_LOWER = {"openarm_left_joint4"}
+
 ENTRY = re.compile(r"^  (openarm_(?:left|right)_joint[1-7]):\s*$")
 # any new top-level joint entry ends the block (finger joints included)
 ANY_ENTRY = re.compile(r"^  \S+:")
@@ -70,7 +80,7 @@ def apply_limits(lines: list[str], limits: dict) -> list[str]:
         block = [b for b in block if not POSITION.match(b)]
         if name in limits:
             lo, hi = limits[name]
-            if lo is not None:
+            if lo is not None and name not in MOVEIT_SKIP_LOWER:
                 block.append(f"   min_position: {_fmt(lo)}\n")
             if hi is not None:
                 block.append(f"   max_position: {_fmt(hi)}\n")
