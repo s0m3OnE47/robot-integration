@@ -184,3 +184,83 @@ def test_builtin_pick_up_plan():
     ids = ["brush_1", "remote_control_2"]
     p = A.fallback_plans("pick up the remote", ids, ids)["pick up the remote"][0]["plan"]
     assert [s["skill"] for s in p] == ["scan", "grasp", "lift"] and p[1]["args"]["object"] == "remote_control_2"
+
+
+# ---------------------------------------------------------------- bimanual handoff
+class FakeBimanual:
+    """Records the legs it is asked about; optionally refuses one."""
+
+    def __init__(self, refuse_from: int | None = None):
+        self.calls, self.refuse_from = [], refuse_from
+
+    def __call__(self, name, qs):
+        self.calls.append((name, int(len(qs))))
+        if self.refuse_from is not None and len(self.calls) >= self.refuse_from:
+            raise RuntimeError("left hand touches the right forearm")
+
+
+def _legs():
+    return {n: CP.Leg(n, NAMES, np.zeros((3, 7)), 0.05) for n in ("approach", "grasp", "lift")}
+
+
+def test_bimanual_failure_refuses_the_candidate():
+    bi = FakeBimanual(refuse_from=2)          # approach passes, grasp hits the other arm
+    ex, _ = _executor(FakeReach(), FakeGuard(refuse_first=False), dry=False)
+    ex.bimanual = bi
+    ok, why = ex._guard_legs(_legs())
+    assert not ok and "bimanual" in why, why
+    assert [c[0] for c in bi.calls] == ["curobo_approach", "curobo_grasp"]
+
+
+def test_real_execution_without_a_bimanual_check_is_refused():
+    ex, _ = _executor(FakeReach(), FakeGuard(refuse_first=False), dry=False)
+    ok, why = ex._guard_legs(_legs())
+    assert not ok and "bimanual" in why, why
+
+
+def test_dry_run_records_that_bimanual_was_not_checked():
+    ex, _ = _executor(FakeReach(), FakeGuard(refuse_first=False), dry=True)
+    legs = _legs()
+    ok, why = ex._guard_legs(legs)
+    assert ok, why
+    assert all("not checked" in lg.guard["bimanual"] for lg in legs.values())
+
+
+def test_bimanual_evidence_is_required_at_handoff():
+    from pipeline.autonomy import ExecutionError
+
+    ex, _ = _executor(FakeReach(), FakeGuard(refuse_first=False), dry=False)
+    ex.legs = {"approach": CP.Leg("approach", NAMES, np.zeros((2, 7)), 0.05,
+                                  guard={"ok": True, "bimanual": "not checked"})}
+    with pytest.raises(ExecutionError, match="bimanual"):
+        ex.move("pregrasp", np.eye(4))
+
+
+def test_moveit_bimanual_check_covers_every_stride_and_names_the_waypoint():
+    class Client:
+        def __init__(self, bad=None):
+            self.bad, self.seen = bad, []
+
+        def state_valid(self, arm, q):
+            self.seen.append(float(q[0]))
+            return not (self.bad is not None and abs(float(q[0]) - self.bad) < 1e-9)
+
+    qs = np.zeros((9, 7))
+    qs[:, 0] = np.arange(9) * 0.01
+    check = CP.moveit_bimanual_check(Client(), "left", stride=4)
+    check("curobo_approach", qs)
+    client = Client()
+    CP.moveit_bimanual_check(client, "left", stride=4)("curobo_approach", qs)
+    assert client.seen[0] == 0.0 and client.seen[-1] == 0.08    # includes the last waypoint
+    assert len(client.seen) == 3                                 # 0, 4, 8
+    with pytest.raises(RuntimeError, match="waypoint 4/9"):
+        CP.moveit_bimanual_check(Client(bad=0.04), "left", stride=4)("curobo_approach", qs)
+
+
+def test_model_revision_invalidates_a_cached_plan():
+    """A cached plan made on a different robot model is not replayed."""
+    ex, _ = _executor(FakeReach(), FakeGuard(refuse_first=False), dry=True)
+    ex.scene_key = (("remote", 0.3, 0.0, 0.25, 0.0, None),)
+    hit = {"key": ex.scene_key, "model": "stale-model-key", "legs": _legs()}
+    assert ex._grasp_cache_hit(hit, run_dir=None, mask=None) is False
+    assert CP.model_key() != "stale-model-key"

@@ -174,6 +174,15 @@ def plan_pick(
     return plan
 
 
+def measured_scene() -> Any:
+    """The measured static scene: joint stops (config/static_scene.yaml) plus the table."""
+    import yaml
+
+    from pipeline import table_guard as tg
+
+    return tg.StaticScene.from_dict(yaml.safe_load(tg.DEFAULT_SCENE.read_text()))
+
+
 def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
     """Optionally send the planned MoveIt sequence to OpenArm."""
     moveit = plan.get("moveit") or {}
@@ -225,6 +234,7 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
         acceleration_scale=(plan.get("speed_scale") or {}).get("acceleration", 0.3),
     )
     exec_client = ActionClient(client, ExecuteTrajectory, "execute_trajectory")
+    scene = measured_scene()
     try:
         if not client.wait_for_servers(timeout_sec=30.0):
             raise RuntimeError("MoveGroup action server not available")
@@ -248,6 +258,14 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
                     sec=int(t), nanosec=int(round((t - int(t)) * 1e9))
                 )
                 traj.points.append(jp)
+            # This launcher used to skip the measured joint-stop guard the cuRobo and
+            # dry-run paths apply, so a plan holding the left shoulder at +80 deg went
+            # out against a measured +70.3 deg stop. Refuse here, before anything is sent.
+            from pipeline import table_guard as tg
+
+            bad = tg.check_joint_limits(scene, arm, tg.joint_trajectory_positions(traj, arm))
+            if bad:
+                raise RuntimeError(f"{name}: refused, {bad}")
             goal = ExecuteTrajectory.Goal()
             rt = RobotTrajectory()
             rt.joint_trajectory = traj

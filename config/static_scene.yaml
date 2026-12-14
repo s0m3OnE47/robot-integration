@@ -43,10 +43,29 @@ clearance:
 #   - {id: static_conveyor, center: [x, y, z], size: [dx, dy, dz]}
 extra_boxes: []
 
-# Measured hard stops that are tighter than the URDF limits (limp audit
-# 20261104_222031/230619). MoveIt still plans with the URDF limits until
-# openarm_description is edited; TrajectoryGuard refuses any trajectory that
-# goes past these. Left J1 back-stop measured at 70.3 deg vs URDF 80.0 deg;
-# 1.20 rad = 68.8 deg leaves 1.5 deg margin.
+# Measured joint limits, left arm. Source: outputs/joint_audit/20261104_230619
+# (left arm only; the right arm has never had a stop audit, so it keeps URDF).
+# Each bound is the measured stop minus a 0.03 rad (1.7 deg) margin, so a
+# compliant controller cannot rest on a hard stop. One table for every
+# consumer: table_guard.check_joint_limits, the cuRobo branch limits
+# (scripts/curobo_robot.py, which subtracts a further 0.03 rad) and the MoveIt
+# position limits in openarm_bimanual_moveit_config/config/openarm_v1.0/
+# joint_limits.yaml, which scripts/sync_joint_limits.py writes from this block.
+# tests/test_joint_limits_consistency.py fails if the copies disagree.
+#
+#   joint  measured stop (rad)         usable bound (rad)
+#   J1     upper +1.2274               upper +1.200  (1.57 deg in: the cap the
+#                                                 validated 2026-11 dry runs used)
+#   J2     gravity only, no stop       URDF (-3.316, +0.175)
+#   J3     -1.5814 / +1.5631           -1.551 / +1.533
+#   J4     +0.0097 / +2.4466           +0.040 / +2.416
+#   J5     -1.5681 / +1.5684           -1.538 / +1.538
+#   J6     -0.7876 / +0.7799           -0.757 / +0.749
+#   J7     -1.5753 / +1.5745           -1.545 / +1.544
 joint_limits:
-  openarm_left_joint1: {upper: 1.20}
+  openarm_left_joint1: {upper: 1.200}
+  openarm_left_joint3: {lower: -1.551, upper: 1.533}
+  openarm_left_joint4: {lower: 0.040, upper: 2.416}
+  openarm_left_joint5: {lower: -1.538, upper: 1.538}
+  openarm_left_joint6: {lower: -0.757, upper: 0.749}
+  openarm_left_joint7: {lower: -1.545, upper: 1.544}

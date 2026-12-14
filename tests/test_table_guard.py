@@ -327,8 +327,14 @@ def test_measured_joint_limit_is_enforced():
     s = StaticScene.load()
     assert s.joint_limits["openarm_left_joint1"] == (None, 1.20)
     q = np.zeros((3, 7))
+    q[:, 3] = 0.05                       # the measured elbow near stop is +0.0097 rad
     q[:, 0] = [0.87, 1.0, 1.25]          # last waypoint past the measured back-stop
     assert "joint1" in check_joint_limits(s, "left", q)
     q[2, 0] = 1.1
     assert check_joint_limits(s, "left", q) is None
     assert check_joint_limits(s, "right", np.full((2, 7), 1.3)) is None   # right arm not configured
+    # the near stop itself: 0 rad is 0.56 deg past where the elbow physically stops
+    elbow = np.tile([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], (1, 1))
+    assert "joint4" in check_joint_limits(s, "left", elbow)
+    elbow[0, 3] = 0.05
+    assert check_joint_limits(s, "left", elbow) is None

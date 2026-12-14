@@ -24,6 +24,9 @@ closed by ``select_candidate`` before cuRobo loads), then cuRobo. ``vram_log`` r
 
 from __future__ import annotations
 
+import functools
+import hashlib
+
 import json
 import math
 import os
@@ -123,6 +126,50 @@ class Leg:
         return jt
 
 
+@functools.lru_cache(maxsize=1)
+def model_key() -> str:
+    """Fingerprint of the robot model cuRobo planned on (URDF and robot yml bytes).
+
+    Cached pick/drop plans are reused only when this matches, so rebuilding the collision
+    spheres or editing a joint limit invalidates them instead of replaying a stale model.
+    """
+    h = hashlib.sha1()
+    model_dir = Path(__file__).resolve().parent / "model"
+    for path in [model_dir / "openarm_v10_bimanual.urdf",
+                 Path(__file__).resolve().parents[1] / "scripts" / "curobo_robot.py",
+                 *sorted(model_dir.glob("openarm_*_v10.yml"))]:
+        try:
+            h.update(Path(path).read_bytes())
+        except OSError:
+            h.update(str(path).encode())
+    return h.hexdigest()[:16]
+
+
+def moveit_bimanual_check(client: Any, arm: str, *, stride: int = 4
+                          ) -> Callable[[str, Any], None]:
+    """Bimanual collision check for a cuRobo leg, through MoveIt's ``/check_state_validity``.
+
+    ``client`` is ``moveit_client.MoveItClient``. ``is_diff`` state requests leave every
+    other joint as move_group sees it, so each waypoint is tested against the STATIONARY
+    arm and against the SRDF collision matrix (40 pairs MoveIt disables, the rest checked).
+    cuRobo's own model has neither, which is why this runs on every leg before handoff.
+
+    Raises ``RuntimeError`` on the first waypoint in collision.
+    """
+    def check(name: str, qs: Any) -> None:
+        arr = np.asarray(qs, dtype=np.float64).reshape(-1, 7)
+        if arr.size == 0:
+            raise RuntimeError(f"{name}: empty joint path")
+        covered = sorted(set(list(range(0, len(arr), max(1, int(stride)))) + [len(arr) - 1]))
+        for i in covered:
+            if not client.state_valid(arm, arr[i]):
+                raise RuntimeError(
+                    f"{name} waypoint {i}/{len(arr)} collides with the rest of the robot "
+                    f"(other arm or model); q={np.round(arr[i], 3).tolist()}"
+                )
+    return check
+
+
 class CuroboPickExecutor:
     """Executor wrapper that selects, plans and guards picks with cuRobo (see module doc)."""
 
@@ -130,6 +177,7 @@ class CuroboPickExecutor:
 
     def __init__(self, inner: Any, scene: Any, *, arm: str = "left", guard: Any = None,
                  dry_run: bool = False, log: Callable[[str], None] = print,
+                 bimanual: Optional[Callable[[str, Any], Any]] = None,
                  reach_factory: Optional[Callable[[], Any]] = None, q_home: Optional[Sequence[float]] = None,
                  home_xyz: Optional[Sequence[float]] = None, velocity_scale: float = 0.05,
                  acceleration_scale: float = 0.05, keep_perception_models: bool = False) -> None:
@@ -150,6 +198,9 @@ class CuroboPickExecutor:
         self.scene = scene
         self.arm = arm
         self.guard = guard
+        # cuRobo's own collision model leaves the other arm out and ignores more same-arm
+        # pairs than the SRDF, so a leg is only handed on when this check has passed too
+        self.bimanual = bimanual
         self.dry_run = bool(dry_run)
         self.log = log
         self.gm = GravityModel(model=ChainModel(BIMANUAL_URDF, arm=arm))
@@ -330,13 +381,30 @@ class CuroboPickExecutor:
             except Exception as exc:  # noqa: BLE001 - GuardError or anything else: refuse
                 leg.guard = {"ok": False, "reason": str(exc)}
                 return False, f"{name} refused by the guard: {exc}"
-        return True, "all phases pass the joint-stop and table guards"
+            if self.bimanual is not None:
+                try:
+                    self.bimanual(f"curobo_{name}", np.asarray(leg.q, dtype=np.float64))
+                    leg.guard["bimanual"] = "passed"
+                except Exception as exc:  # noqa: BLE001 - any refusal stops the candidate
+                    leg.guard = {"ok": False, "reason": f"bimanual check: {exc}"}
+                    return False, f"{name} refused by the bimanual collision check: {exc}"
+            elif self.dry_run:
+                leg.guard["bimanual"] = "not checked (dry run, no move_group)"
+            else:
+                leg.guard = {"ok": False, "reason": "no bimanual collision check configured"}
+                return False, (
+                    f"{name}: refusing to hand on a plan without a bimanual collision check "
+                    "(cuRobo's model omits the other arm); pass moveit_bimanual_check(...)")
+        return True, "all phases pass the joint-stop, table and bimanual checks"
 
     def _grasp_cache_hit(self, hit: Dict[str, Any], run_dir: Any, mask: Any) -> bool:
         """Re-run the collision and every guard on the current world; a cached plan is never trusted."""
         from .scene_cache import matches
 
         if not matches(self.scene_key, hit.get("key")):
+            return False
+        if hit.get("model") != model_key():
+            self.log("  grasp cache: the robot model changed since this plan was made; replanning")
             return False
         self._world_for(run_dir, mask)
         for name, leg in (hit.get("legs") or {}).items():
@@ -463,7 +531,8 @@ class CuroboPickExecutor:
                     self.last_selection = info
                     self.history.append({"select": info})
                     if self.scene_key is not None:
-                        self._cache_store["grasp"] = {"key": self.scene_key, "sid": sid, "cand": cand,
+                        self._cache_store["grasp"] = {"key": self.scene_key, "model": model_key(),
+                                                      "sid": sid, "cand": cand,
                                                       "plan": plan, "info": dict(info), "legs": legs}
                     return cand, plan, info
         info["reason"] = ("no candidate is reachable on the normal branch, plannable by MotionGen and "
@@ -523,7 +592,8 @@ class CuroboPickExecutor:
                 plan.attach["drop_candidates"] = {"n": len(drops), "ms": round((time.perf_counter() - td) * 1e3, 1),
                                                   **getattr(dp.drop_targets, "last_info", {})}
                 if self.scene_key is not None:
-                    self._cache_store["drop"] = {"key": self.scene_key, "held": held_key, "drops": list(drops)}
+                    self._cache_store["drop"] = {"key": self.scene_key, "model": model_key(),
+                                                 "held": held_key, "drops": list(drops)}
             targets = list(targets) + drops
         if not targets:
             plan.code = refused.code if refused is not None else "opening_too_small"
@@ -865,6 +935,12 @@ class CuroboPickExecutor:
             from .autonomy import ExecutionError
 
             raise ExecutionError(f"{name}: cuRobo leg was refused by the guard: {leg.guard}")
+        if not self.dry_run and leg.guard.get("bimanual") != "passed":
+            from .autonomy import ExecutionError
+
+            raise ExecutionError(
+                f"{name}: no bimanual collision evidence for this leg ({leg.guard.get('bimanual')!r}); "
+                "a plan that only passed the table/joint guard is not sent")
         if phase == "home_back":
             leg.guard["sent"] = True
         entry = {"move": name, "leg": phase, "points": int(len(leg.q)), "guard": leg.guard, "dry_run": self.dry_run,
