@@ -98,8 +98,10 @@ Start with the [vision-free guide](ZERO_GUIDE.md). The old powered stop search i
 `calibrate_zero_soft.py` has been replaced with offline practice, supervised
 disabled-encoder readings and independent FK / IK checks. For the older
 command-line audit, `joint_audit.py limp` now covers J1–J5 only. Its passive and
-saved-session analysis modes remain available. The guide avoids an inward shoulder
-swing and makes space before either wrist check.
+saved-session analysis modes remain available. The guide checks J2 inward by returning
+from a supported outward swing. It keeps the hand clear of the stand, makes
+space before the wrist checks and records J8 separately. Full J1, J2 and J4 stop
+checks require a separate fixture.
 
 ### Historical camera workflow
 

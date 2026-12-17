@@ -1,105 +1,110 @@
-# OpenArm V1 zero guide and vision-free kinematics
+# Visual zero checks and kinematics for OpenArm V1
 
-A guided way to check both arms' zero references, then explore forward and inverse kinematics, without a camera. All examples are offline. Measurement mode reads disabled motors' status packets only. It does not enable motors, move the arm, write encoder zeros or send controller commands.
-
-## Before you start
-
-You need a supported, hanging arm, a helper, an empty gripper, a clear desk and the emergency stop within reach. Stop the ROS bring-up and any other CAN tool first. The guide refuses to open a bus while `ros2_control_node` is running, and it rejects missing, stale or inconsistent motor replies.
-
-Keep the hanging display pose separate from the encoder zero. "Arms down" in RViz and simulation is shoulder J1 = ±0.878 rad and elbow J4 = 0.050 rad. It is the calibrated display seed, not the all-zero encoder vector, and it must never be used to reset a motor. On real hardware, activation holds the measured encoder feedback.
+Practice first. The guide shows where to look, what should move and how to compare a recorded position with the V1 model. It never enables motors, sends a motion command or writes an encoder zero.
 
 ## Open the guide
 
-From `robot-integration`:
+Run from the root of `robot-integration` in the Python environment with NumPy, PyYAML and PySide6 installed. If the window toolkit is missing, install it in your project environment with `python3 -m pip install PySide6`.
 
 ```bash
-python3 scripts/calibrate_zero_soft.py                 # offline practice, all 27 steps
-python3 scripts/calibrate_zero_soft.py --arm right     # choose the starting side
+python3 scripts/calibrate_zero_soft.py
 ```
 
-If Python reports that `PySide6` is missing, install the window toolkit with `python3 -m pip install PySide6` or use your project virtual environment.
+The window starts in **Offline practice**. Select the robot's left or right arm at the top. Facing the robot, its left is on your right. The **FK / IK lab** works without completing a calibration and without a camera.
 
-The window opens in **offline practice**. The 3D view uses decimated meshes rebuilt from the current V1 model. Choose the 3D, Front, Side or From above view, press **Show movement** to preview the expected joint motion, and tick **Close-up** when the wrist is near the stand. Every example is a target illustration, not a command to reach by force.
+## Find a motor and follow the movement
 
-### Zero guide tab
+For a quick visual check, open the [left arm motor map](images/zero-guide/motors-left.png) or the [right arm motor map](images/zero-guide/motors-right.png). Each map shows J1 to J4 across the top and J5 to J8 below.
 
-1. Work through the 27 steps at your own pace. **Skip** is available whenever a check is obstructed or uncertain.
-2. The first checks find the relaxed hanging pose. Matching the example angle is not required.
-3. Supported shoulder moves and gravity settles measure J1 and J2. Keep the elbow nearly straight.
-4. Bend and straighten the elbow at first resistance to check J4. Three elbow numbers are different things: the measured physical straight stop is near **+0.0097 rad**, the motion guard and IK command floor is **+0.040 rad**, and the hanging preview displays **+0.050 rad**. Do not ask the arm to reach the command or preview number by force.
-5. J3, J5, J6 and J7 each check both natural limits and a centre reference. Put a temporary witness mark across each joint on both adjacent parts and watch the marks separate as you move, then line them up for centre. Use the Body side and Front views to judge the movement. The guide first moves the arm out and back to clear the stand and desk; do not attempt the wrist checks if clearance is uncertain.
-6. Practice results are synthetic and never qualify as motor offsets. Use **Save report** to keep a practice JSON under `outputs/zero_guide/`.
+1. Choose **J1** through **J8** in **Practice by motor**, or choose a specific example from the step menu. Skipped examples stay unrecorded. Use **Next example** to walk through the complete sequence.
+2. Find the **orange housing** with the joint number. The **teal parts and arrow** show the movement. A dashed outline marks the starting pose. During measurement it represents encoder feedback.
+3. Select **Show movement** to play the example. Use **Front** to see a sideways swing, **Body side** for elbow bends or **From above** for twists. Turn on **Close-up** for the local mechanism. The display mesh is simplified.
+4. Review the stop prompts. The guide distinguishes a previously measured left stop, a nominal design reference and an operating limit. An example angle alone cannot establish a physical stop.
 
-### Reading real encoders
+![J6 drive above the wrist pivot, with its movement shown in teal](images/zero-guide/wrist.png)
 
-Tick all four preparation boxes on the setup page, then choose **Connect to disabled encoders** in measurement mode:
+## What each step checks
+
+Both sides have 30 in-place examples followed by 12 separate fixture checks. In practice, keep the real robot still.
+
+| Steps | Joint | What to look for |
+| --- | --- | --- |
+| 1–5 | J1 | Find the inner shoulder motor beside the stand. Check the relaxed arm, a small forward swing, a backward swing and the returns to rest. |
+| 6–8 | J2 | Check the outer shoulder motor. Swing outward once, move inward halfway, then settle. Keep the hand on the clear side of vertical. |
+| 9–10 | J4 | Compare a small elbow bend with the straight forearm reference. |
+| 11–14 | J8 | Empty jaws closed, open, closed again, open again. Both fingers move. Check travel, direction and repeatability with the arm steady. |
+| 15–20 | J3, J5 | For each twist, use a tape mark across adjacent parts. Observe both stops and recheck the centre. |
+| 21–22 | J2, J1 | These are clearance steps for the wrist. Skipping either removes the wrist sweep from the sequence. |
+| 23–28 | J6, J7 | Check both stops and the centre for each wrist axis. The J6 motor sits above the wrist. Its linkage moves the hand at a separate pivot. J7 sits at the wrist hinge. |
+| 29–30 | J1, J2 | Undo the clearance pose with support, then compare with the initial reference. |
+| 31–42 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. |
+
+The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference. The shoulder and elbow extremes therefore have **no installed-arm animation**. Their fixture screens show only the selected housing and reference range. Choose **Skip fixtures and finish** at step 30 when the required setup is unavailable. The report keeps the in-place results and marks the session incomplete.
+
+![J8 open example with both fingers and their starting positions](images/zero-guide/gripper.png)
+
+The J8 reading is the gripper motor angle. The V1 driver's nominal mapping is 0 rad closed and −1.0472 rad open, corresponding to 44 mm of travel per finger. The guide checks repeat readings within 0.02 motor radians, tests the direction and travel, and reports the gripper separately from the seven arm angles. A simulated opening does not establish the physical gap.
+
+## Read disabled encoders
+
+Only use measurement mode with an independently verified setup. Stop ROS control and all other CAN tools first. Verify arm identity, bus, emergency stop, support, empty jaws and a clear workspace with a helper. Never force a joint, use an obstruction as a reference or put fingers in a pinch gap. Skip a check if the arm cannot be supported, the mechanism binds or the actual stop is uncertain.
+
+Choose **one** of these commands for the arm being checked. The left uses `can0` and the right uses `can1`, both on classical CAN.
 
 ```bash
-python3 scripts/calibrate_zero_soft.py --arm left --measure --canport can0
-python3 scripts/calibrate_zero_soft.py --arm right --measure --canport can1
+python3 scripts/calibrate_zero_soft.py --measure --arm left
 ```
 
-A reading is accepted only when the arm is still, less than one joint moved beyond tolerance, and the observed motion matches the expected direction and limit. **Pause** closes the guide's socket; it never changes motor state. A saved measurement contains the URDF fingerprint and raw samples. It does not modify the URDF, planning limits or motor flash. Review repeatability and an independent physical reference before any model correction is proposed.
+```bash
+python3 scripts/calibrate_zero_soft.py --measure --arm right
+```
 
-### Replay and command-line checks
+- **Connect** only after confirming the checklist. The reader requests fresh status from all eight motor IDs. Missing, duplicate, enabled, faulted or inconsistent replies stop the session. A process check can detect ROS control but cannot rule out every other bus client.
+- **Record** only when the arm is steady. The guide checks the direction, adjacent joints and an additional fresh reading. Confirm each actual endpoint and reference individually. Going back clears affected readings and confirmations.
+- **Pause** before a setup change. The full-range fixture must support the loads, preserve the joint references and expose the stops independently of the desk or stand. Do not attempt those sweeps on the installed robot.
+- **Read the report** for low, high and estimated offset per joint. Shoulder offsets use four relaxed observations with endpoint checks for plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Arm corrections are withheld for missing, inconsistent or unconfirmed readings. The lab's **Readings** button compares estimates on screen only.
+
+Measurement sessions save after each step in `outputs/zero_guide/`. Practice uses simulated readings and saves only on request. Replay a saved file by passing its path in place of the example below.
+
+```bash
+python3 scripts/calibrate_zero_soft.py --replay outputs/zero_guide/example.json
+```
+
+Replay checks the model fingerprint, samples and confirmations again. Old seven-channel reports do not contain J8 or the new stop evidence. Keep them as historical records.
+
+## Try a gripper target
+
+The tool centre point (TCP) is the gripper centre. Positions are in millimetres in the robot body frame. Positive X is forward, positive Y is the robot's left and positive Z is up.
+
+1. **Forward kinematics** converts joint angles to a position. Drag a slider and watch the gripper coordinates change. **Use current** copies those coordinates into the target fields.
+2. **Inverse kinematics** finds angles for a target. Select **Example** for a target 30 mm forward and 20 mm up from hanging. Alternatively, edit X, Y and Z or use the 10 mm direction buttons. In a flat view, click to place the target. Front changes Y/Z, Body side changes X/Z and From above changes X/Y.
+3. Select **Keep hand orientation** to preserve the current hand angle. Choose **Solve target**. The window shows the position error after checking the solution with forward kinematics. **Undo solution** restores the previous pose. If the solver cannot find a solution from the current pose, it leaves the arm unchanged. Try raising Z or starting with a bent elbow.
+4. To compare a real measurement, set the model to the observed angles, enter the measured TCP position and choose **Compare measurement** without solving first.
+
+![Offline inverse kinematics example with target and current gripper markers](images/zero-guide/ik.png)
+
+The lab enforces the URDF and [configured joint limits](../config/static_scene.yaml). It does not plan a collision-free path or model payload, droop or physical accuracy. Check both arms and the desk in simulation before considering live motion.
+
+## Reference values and model changes
+
+- The hanging display uses J1 at ±0.878 rad and J4 at 0.050 rad. The gravity reference uses a straight elbow. Neither pose defines the motor zeros. Real activation holds measured feedback.
+- The left J1 stop was measured at +1.2274 rad and its operating cap is +1.200 rad. The left elbow straight stop is near +0.0097 rad and its operating floor is +0.040 rad. Right-arm physical stops and the left J2 stops still need measurement.
+- Around hanging, forward J1, outward J2 and bending J4 have signs −/−/+ on the left and +/+/+ on the right. Check one arm and axis at a time. Compare fresh stationary readings with the corresponding ROS joint states in separate sessions. Check TCP position and orientation independently at several known points, then use collision-checked planning without execution.
+- The neck, head, Jetson and stereo modules are included in the bimanual model. The historical camera calibration is separate. Recheck the physical optical fit before vision-guided motion. Changing a motor zero also requires reviewing the joint origins, limits and named poses together.
+
+## Verify a model change
+
+Run the command-line self-test and the offline GUI tests with PySide6 and pytest installed.
 
 ```bash
 python3 scripts/calibrate_zero_soft.py --dry-run
-python3 scripts/calibrate_zero_soft.py --replay outputs/zero_guide/<saved-file>.json
+QT_QPA_PLATFORM=offscreen python3 -m pytest -q tests/test_zero_guide.py tests/test_zero_ui.py tests/test_v1_model.py
 ```
 
-Replay recomputes every sample from its saved angles and rejects a file made for a different URDF or arm. The old powered stop-search and flash-write sequence was removed from this entry point.
-
-## Forward and inverse kinematics without vision
-
-Open the **FK / IK lab** tab. The sliders show the seven arm angles; the read-out and 3D view update from the current V1 model. Use this workflow:
-
-1. Pick a seed pose, either from the sliders after a saved guide session or from the hanging start.
-2. Copy the gripper centre (TCP) coordinates, then change them by a few millimetres for a small target, or enter a measured coordinate.
-3. Solve IK with orientation free or locked to the current gripper orientation. Solutions outside the joint limits are rejected and a failed iterate is never shown.
-4. Compare a measured TCP coordinate with the model to see the three-axis error in millimetres.
-
-The arm limits come from the active V1 URDF combined with the measured operating limits in the planning scene. The left shoulder stop is +1.2274 rad and its operating cap is +1.200 rad. The left elbow's physical straight stop is near +0.0097 rad, while the IK and motion command floor is +0.040 rad; the darker hanging display uses +0.050 rad. The right arm remains on nominal limits because its stops have not been measured. Forward and inverse kinematics here are position and orientation checks; they do not include droop, payload, camera calibration or dynamic effects.
-
-## Progression to a real arm without vision
-
-Keep the guide inspection-only until all of these pass on both arms:
-
-1. With ROS control stopped, compare fresh status feedback with stationary `/joint_states` readings after starting the normal bring-up. Every joint must match in sign and magnitude, and the bus mapping is fixed: `can0` is left, `can1` is right, both on classical CAN.
-2. Check one joint at a time and one side at a time: forward shoulder swing, outward shoulder lift and elbow bend must move the reading in the direction shown in the guide. At hanging, the expected encoder signs are minus/minus/plus for J1/J2/J4 on the left and plus/plus/plus on the right.
-3. Measure the open and closed gripper endpoints separately. They are not part of the seven arm angles.
-4. Put a tape mark or simple fixture at a few known points and measure the gripper centre position and tool orientation independently. Compare them with the FK / IK lab for both arms. Check position residual, orientation residual, joint limits and full two-arm collision validity in mock hardware.
-5. Use plan-only mode first. Execute on hardware only after the model, zero references, limits and paths have been reviewed together. If a motor zero reset changes the readings, update joint origins, limits and named states together rather than only one.
-
-## Verify the guide offline
-
-From `robot-integration`:
-
-```bash
-python3 -m pytest -q tests/test_zero_guide.py tests/test_v1_model.py
-python3 scripts/calibrate_zero_soft.py --dry-run
-```
-
-The tests cover both arms, URDF and mesh fingerprints, bad direction, coupled motion, skipped references, replay tampering, status-only CAN framing, stale or missing replies, limits and FK/IK round trips. The Qt test skips if PySide6 is absent. To check every example path, intermediate pose and gripper opening against the installed MoveIt model and static scene, source the matching ROS 2 workspace and run:
+With the matching ROS 2 and MoveIt workspace sourced, check the installed-arm examples against the model, other arm, desk and joint bounds. The checker samples intermediate poses and gripper openings. It excludes fixture steps and does not certify hardware clearance.
 
 ```bash
 python3 scripts/check_zero_clearance.py
 ```
 
-That check builds a temporary checker under `scripts/zero_clearance/` using MoveIt's collision library and leaves the project tree unchanged. It checks model clearance only, not the real arm.
-
-If the description or joint limits change, regenerate the planning chain and the display mesh:
-
-```bash
-python3 scripts/gen_kinematics_chain.py
-python3 scripts/build_guide_mesh.py
-```
-
-Both the kinematics manifest and the small display mesh store the expanded URDF fingerprint. The guide refuses to open if they disagree, so an old example cannot silently follow a changed model. Rebuilding the display mesh needs VTK (`python3-vtk9` on Ubuntu).
-
-## What changed with the new V1 model
-
-- The neck and head are now fixed mechanical parts with their own frames. The historical fitted `camera_mount`, `left_camera` and `right_camera` frames are preserved separately and were not changed by the zero guide. Recheck the physical camera fit before using vision for motion.
-- The hanging display pose keeps the arms close to vertical, away from the previous stretched-forward zero pose. The guide starts from that relaxed pose and never asks for an unsupported straight-joint return.
-- Active arm limits match the current URDF and guard, including the left shoulder cap. The wrist checks include explicit clearance steps before either wrist is turned.
-- Examples are checked in the full bimanual model with the other arm present and the camera head, stand, Jetson and faceplate included as collision geometry.
+After a description change, run [the chain generator](../scripts/gen_kinematics_chain.py) with `python3 scripts/gen_kinematics_chain.py`. It writes the chain, the test fixture and [the runtime URDF](../pipeline/model/openarm_v10_bimanual.urdf). Review the expanded model. Then run `python3 scripts/build_guide_mesh.py` with VTK installed. The chain and display mesh must match the runtime URDF fingerprint. Recheck the [housing locations](../pipeline/zero_view.py) if the mechanical design changes.
