@@ -1,0 +1,221 @@
+"""Offline V1 visual regression checks. No controller, camera, or hardware."""
+import os
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from pipeline import zero_guide as guide
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QColor, QImage, QPalette  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+from pipeline import zero_gui as gui, zero_view as view  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    yield gui.QApplication.instance() or gui.QApplication([])
+
+
+@pytest.fixture(params=["left", "right"])
+def window(app, request, tmp_path, monkeypatch):
+    monkeypatch.setattr(gui, "LimpReader", lambda *a: pytest.fail("Unexpected bus access"))
+    w = gui.Window(request.param, out=tmp_path)
+    w.resize(1220, 858)
+    w.show()
+    app.processEvents()
+    yield w
+    w.close()
+
+
+def test_housings_are_not_joint_numbers_or_child_covers(window):
+    m = window.model
+    arm = m.arm
+    prefix = f"openarm_{arm}_"
+    v = window.view
+    q = guide.hanging(m)
+    frames = m.fk(q)
+    # Independent installed V1 body-frame centres in mm, from the motor cylinders.
+    expected = np.array([[0, 61.5, 697], [0, 152.5, 697], [0, 152.5, 602.5],
+                         [0, 152.5, 477], [3.6, 152.5, 404.1], [7, 152.5, 336.2],
+                         [10.8, 152.5, 261.3], [14.2, 152.5, 193.9]])
+    if arm == "right":
+        expected[:, 1] *= -1
+    for j, index in enumerate((0, 1, 3, 3, 4, 5, 6, 7), 1):
+        owner, mask = v.housings[j]
+        assert owner == prefix + f"link{index}"
+        assert mask.any()
+        assert np.allclose(view.motor_centre(frames, arm, j)*1000, expected[j-1], atol=.2)
+        assert all(link.startswith(prefix) for link in v.driven[j])
+        assert prefix+"hand" in v.driven[j] if j < 8 else prefix+"hand" not in v.driven[j]
+    assert not (v.housings[3][1] & v.housings[4][1]).any()
+    assert prefix+"link2" in v.driven[2] and prefix+"link1" not in v.driven[2]
+    assert prefix+"link6" in v.driven[6] and prefix+"link5" not in v.driven[6]
+    assert v.driven[8] == {prefix+"left_finger", prefix+"right_finger"}
+
+
+def test_j2_single_outward_then_supported_inward(window):
+    rows = [r for r in window.rows if r.joint == 2 and r.kind == "move"]
+    assert [r.key for r in rows] == ["move2", "move3"]
+    a, b = [r.target[1]-window.model.guide_rest[1] for r in rows]
+    assert a*b > 0 and abs(a) > abs(b) > 0
+    assert "outward" in rows[0].title and "inward" in rows[1].title
+    assert window.rows.index(rows[1]) == window.rows.index(rows[0])+1
+
+
+def test_arm_view_uses_the_selected_step_and_gripper_travel(window, app):
+    w = window
+    side = w.model.arm
+    for j, b in enumerate(w.motors, 1):
+        b.click()
+        app.processEvents()
+        assert w.view.joint == j == w.rows[w.index].joint
+        assert w.motors[j-1].isChecked()
+        frame = w.view.grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+        bgr = np.frombuffer(frame.constBits(), dtype=np.uint8).reshape(frame.height(), frame.width(), 4)
+        blue, green, red = bgr[65:-45, :, :3].astype(int).transpose(2, 0, 1)
+        # Require rendered housing and driven surface below the legend.
+        assert ((red > 145) & (red > 1.5*green) & (blue < 75)).sum() > 100
+        assert ((green > 80) & (blue > 75) & (green > 2*red)).sum() > 100
+    assert w.rows[w.index].key == "close8"
+    w.stop_jump.click()
+    assert w.rows[w.index].key == "open8"
+    for f in (0., .5, 1.):
+        w.preview(fraction=f)
+        pose = view.display_frames(w.model, w.view.target, w.view.grip)
+        left, right = [pose[f"openarm_{side}_{dir}_finger"][:3, 3] for dir in ("left", "right")]
+        assert np.linalg.norm(left-right) == pytest.approx(.010+.088*f)
+    w.next.click()
+    w.preview(fraction=1.)
+    assert w.view.grip == 0.
+
+
+def test_navigation_jumps_do_not_manufacture_readings(window):
+    w = window
+    w.next.click()
+    w.motors[1].click()
+    w.stop_jump.click()
+    assert w.rows[w.index].key == "fixture2" and w.view.fixture
+    assert not w.demo.isEnabled() and w.view.start is None
+    w.skip.click()
+    assert w.rows[w.index].key == "fixture4"
+    w.partial.click()
+    assert w.summary["status"] == "INCOMPLETE"
+    assert list(w.data) == ["base"] and not w.confirmed
+    assert w.summary["software_offset_rad"] is None
+    w.retry.click()
+    assert w.rows[w.index].key == "fixture4"
+
+
+def test_no_installed_path_to_any_fixture_reference(window):
+    w = window
+    for i, step in enumerate(w.rows):
+        w.jump_to(i)
+        assert w.view.joint == step.joint
+        if step.fixture:
+            assert w.view.fixture and not w.demo.isEnabled()
+            assert w.view.start is None and w.view.actual is None
+            w.play()
+            assert not w.animation.isActive()
+        if step.kind in ("low", "high"):
+            assert "Operating limit" in w.ref.text()
+            assert ("Design reference" in w.ref.text()) == (
+                w.model.arm == "right" or step.key in ("low1", "low2", "high2"))
+
+
+def test_dark_desktop_still_gets_light_menus_and_visible_checks(app, tmp_path):
+    dark = QPalette()
+    dark.setColor(QPalette.ColorRole.Base, QColor("black"))
+    dark.setColor(QPalette.ColorRole.Text, QColor("blue"))
+    app.setPalette(dark)
+    w = gui.Window("right", True, tmp_path)
+    w.show()
+    app.processEvents()
+    for choice in (w.jump, w.viewmenu, w.side):
+        palette = choice.view().palette()
+        assert palette.base().color().lightness() > 225
+        assert palette.text().color().lightness() < 100
+        assert palette.highlightedText().color().lightness() > 225
+    check = w.checks[0]
+    before = check.grab().toImage()
+    check.click()
+    assert check.grab().toImage() != before
+    assert w.reader is None and not w.start.isEnabled()
+    w.close()
+
+
+def test_ik_preview_undo_and_failed_target(window):
+    w = window
+    w.tab.click()
+    w.lock.setChecked(True)
+    for delta in ([0, 0, 10], [10, 0, 10], [30, 0, 20]):
+        initial = w.lab_q.copy()
+        original_pose = w.model.tcp_pose(initial)
+        w.set_goal(w.current_xyz()+delta)
+        w.solve.click()
+        assert np.linalg.norm(w.goal()-w.current_xyz()) < .1
+        assert np.linalg.norm(original_pose[:3, :3]-w.model.tcp_pose(w.lab_q)[:3, :3]) < .001
+        assert w.undo.isEnabled()
+        w.undo.click()
+        assert np.allclose(w.lab_q, initial)
+    w.example_goal()
+    goal = w.goal().copy()
+    w.nudges[1][0].click()
+    assert np.allclose(w.goal()-goal, [0, -10, 0])
+    initial = w.lab_q.copy()
+    w.set_goal([1400, 1200, 1350])
+    w.solve.click()
+    assert "No solution" in w.answer.text()
+    assert np.array_equal(w.lab_q, initial)
+    w.side.setCurrentIndex(1-w.side.currentIndex())
+    assert w.lab and not w.undo.isEnabled()
+    assert np.allclose(w.goal(), w.current_xyz(), atol=.006)
+
+
+@pytest.mark.parametrize("plane,hidden", [(1, 0), (2, 1), (3, 2)])
+def test_click_target_keeps_hidden_axis(window, app, plane, hidden):
+    w = window
+    w.tab.click()
+    w.viewmenu.setCurrentIndex(plane)
+    app.processEvents()
+    initial = w.lab_q.copy()
+    goal = w.goal().copy()
+    QTest.mouseClick(w.view, Qt.MouseButton.LeftButton, pos=w.view.rect().center())
+    assert w.goal()[hidden] == goal[hidden]
+    assert np.linalg.norm(w.goal()-goal) > 10
+    assert np.array_equal(w.lab_q, initial)
+
+
+def test_confirmation_is_per_observation_and_rechecked_at_capture(app, tmp_path, monkeypatch):
+    w = gui.Window("right", True, tmp_path)
+    now = [0.]
+    monkeypatch.setattr(gui.time, "monotonic", lambda: now[0])
+    reader = SimpleNamespace(read_all=lambda: w.examples[w.rows[w.index].key], close=lambda: None)
+    monkeypatch.setattr(gui, "LimpReader", lambda iface: reader)
+    for c in w.checks:
+        c.click()
+    w.start.click()
+    for step in w.rows:
+        for _ in range(8):
+            now[0] += .11
+            w.poll()
+        if step.confirmation:
+            assert not w.confirm.isChecked() and not w.next.isEnabled()
+            w.confirm.click()
+            now[0] += .11
+            w.poll()
+            assert w.next.isEnabled()
+        w.next.click()
+        if step.key == "open8":
+            break
+    assert w.confirmed == {"close8", "open8"}
+    assert not w.confirm.isChecked()
+    w.previous()
+    assert w.confirmed == {"close8"} and "open8" not in w.data
+    w.disconnect()
+    assert not w.confirm.isChecked() and w.reader is None
+    w.close()

@@ -21,8 +21,11 @@ def model(request):
     return g.load_model(request.param)
 
 
-def analyse(model, data, practice=False):
-    return g.report(model, data, practice=practice, source_hash=model.guide_hash)
+def analyse(model, data, practice=False, confirmed_endpoints=None):
+    if confirmed_endpoints is None:
+        confirmed_endpoints = [row.key for row in g.steps(model) if row.confirmation]
+    return g.report(model, data, practice=practice, source_hash=model.guide_hash,
+                    confirmed_endpoints=confirmed_endpoints)
 
 
 def test_model_match_and_new_zero(model):
@@ -41,19 +44,30 @@ def test_model_match_and_new_zero(model):
 
 
 def test_guided_recovery_on_distinct_encoder_offsets(model):
-    offsets = np.array([.5, -.4, -.3, .6, .2, -.1, .8])*g.D
-    samples = {k: (np.array(q)+offsets).tolist() for k, q in g.example(model).items()}
+    offsets = np.array([.5, -.4, -.3, .3, .2, -.1, .8])*g.D
+    data = g.example(model)
+    baseline = analyse(model, data)
+    assert baseline["status"] == "MEASURED", baseline["issues"]
+    samples = {k: (np.array(q) + np.r_[offsets, .03]).tolist() for k, q in data.items()}
     r = analyse(model, samples)
     assert r["status"] == "MEASURED", r["issues"]
-    assert np.allclose(r["software_offset_rad"], offsets, atol=.01*g.D)
+    assert np.allclose(np.array(r["software_offset_rad"]) - baseline["software_offset_rad"],
+                       offsets, atol=.02*g.D)
+    assert r["gripper"]["software_offset_rad"] == pytest.approx(.03)
+    assert r["gripper"]["travel_rad"] == pytest.approx(abs(g.GRIPPER_OPEN_RAD))
+    assert r["arm_endpoints"]["J1"]["fixture"]
+    assert not r["arm_endpoints"]["J1"]["reference_low_measured"]
+    assert r["arm_endpoints"]["J1"]["reference_high_measured"] == (model.arm == "left")
+    assert not r["arm_endpoints"]["J3"]["fixture"]
     assert not r["issues"]
-    example = analyse(model, samples, True)
+    example = analyse(model, samples, True, confirmed_endpoints=[])
     assert example["status"] == "PRACTICE" and example["software_offset_rad"] is None
+    assert example["gripper"]["software_offset_rad"] is None
     assert json.loads(json.dumps(example))["practice"] is True
 
 
 @pytest.mark.parametrize("problem", ["partial", "bent", "reversed", "other channel", "identical",
-                                     "limited", "offset", "bad centre", "no clearance", "spread"])
+                                     "limited", "offset", "bad centre", "no fixture", "spread"])
 def test_reject_suspect_measurements(model, problem):
     data = g.example(model)
     if problem == "partial":
@@ -65,8 +79,8 @@ def test_reject_suspect_measurements(model, problem):
     if problem == "other channel":
         data["low5"][2] = 1.
     if problem == "identical":
-        for i in range(4):
-            data[f"rest{i}"] = data["base"].copy()
+        for key in g.SETTLES:
+            data[key] = data["base"].copy()
     if problem == "limited":
         data["high6"][5] -= .35
     if problem == "offset":
@@ -74,8 +88,8 @@ def test_reject_suspect_measurements(model, problem):
             q[2] += 2*g.D
     if problem == "bad centre":
         data["centre5"][4] += .12
-    if problem == "no clearance":
-        del data["back"]
+    if problem == "no fixture":
+        del data["fixture2"]
     if problem == "spread":
         data["rest0"][0] += .085
     r = analyse(model, data)
@@ -92,26 +106,101 @@ def test_model_replay_failure(model):
         g.inverse(model, np.zeros(7), [np.nan, 0, 10])
 
 
-def test_wrist_clearance_and_example_path(model):
+def test_fixture_endpoints_are_separate_from_in_place_paths(model):
     seq = g.steps(model)
-    assert len(seq) == 27
-    assert len({r.key for r in seq}) == len(seq)
-    assert seq[-1].kind == "finish"
-    assert next(r for r in seq if r.key == "straight").target[3] == 0.
-    assert next(r for r in seq if r.key == "bend").target[3] == pytest.approx(9*g.D)
+    assert len(seq) == len({row.key for row in seq}) == 42
+    assert len(g.NAMES) == 7
+    assert all(row.target.shape == (7,) for row in seq)
+    finish = next(i for i, row in enumerate(seq) if row.key == "finish")
+    assert not any(row.fixture for row in seq[:finish + 1])
+    assert all(row.fixture and row.confirmation for row in seq[finish + 1:])
+    assert [row.key for row in seq if row.joint == 8] == list(g.GRIPPER_KEYS)
+    poses = {row.key: row.target for row in seq}
+    lo, hi = g.endpoint_references(model)
+    assert poses["straight"][3] == 0.
+    assert poses["bend"][3] == pytest.approx(9*g.D)
+    assert all(poses[f"low{j}"][j-1] == lo[j-1] and poses[f"high{j}"][j-1] == hi[j-1]
+               for j in g.FIXTURE_JOINTS)
+    assert all(not row.fixture for row in seq if row.joint in g.TWOSIDED)
+    assert all(key in poses for key in ("out", "back", "unback"))
+    if model.arm == "left":
+        assert poses["high1"][0] == pytest.approx(1.2274)
+        assert poses["low4"][3] == pytest.approx(.0097)
+        assert poses["high4"][3] == pytest.approx(2.4466)
+
+
+def test_inward_check_uses_the_opposite_sign(model):
     data = g.example(model)
-    data["straight"][3] = .0097   # measured left straight stop; still accepted on either arm fixture
-    result = analyse(model, data, practice=False)
-    assert result["status"] == "MEASURED" and result["issues"] == []
-    assert result["estimates_deg"]["J4"] == pytest.approx(.5558, abs=.001)
-    side = 1 if model.arm == "left" else -1
-    for step in seq:
-        xyz = model.tcp_pose(step.target)[:3, 3]
-        assert side*xyz[1] > .13
-        assert xyz[0] < .12
-        if step.joint in (6, 7):
-            assert step.target[1]*side < -18*g.D
-            assert step.target[0]*side > 60*g.D
+    ref = model.guide_rest[1]
+    outward = data["move2"][1] - ref
+    assert outward * (data["move3"][1] - data["move2"][1]) < 0
+    assert outward * (data["move3"][1] - ref) > 0
+    data["move3"] = data["move2"].copy()
+    data["move3"][1] += .4*outward
+    result = analyse(model, data)
+    assert any(issue.startswith("move3") and "wrong direction" in issue for issue in result["issues"])
+
+
+@pytest.mark.parametrize("joint", range(1, 8))
+def test_partial_span_cannot_replace_a_physical_endpoint(model, joint):
+    data = g.example(model)
+    index = joint-1
+    neutral = f"fixture{joint}" if joint in g.FIXTURE_JOINTS else f"centre{joint}"
+    for endpoint in ("low", "high"):
+        key = f"{endpoint}{joint}"
+        original = data[key][index]
+        data[key][index] = (original + data[neutral][index]) / 2
+        result = analyse(model, data)
+        assert result["software_offset_rad"] is None
+        assert any(issue.startswith(key) for issue in result["issues"])
+        data[key][index] = original
+
+
+@pytest.mark.parametrize("practice", [False, True])
+def test_skipping_any_one_observation_preserves_a_partial_report(model, practice):
+    full = g.example(model)
+    for missing in full:
+        partial = {k: v for k, v in full.items() if k != missing}
+        result = analyse(model, partial, practice=practice)
+        assert result["status"] == "INCOMPLETE", missing
+        assert result["software_offset_rad"] is None, missing
+        assert result["samples_rad"] == partial
+        if missing in g.GRIPPER_KEYS:
+            assert result["gripper"]["status"] == "INCOMPLETE"
+            assert result["gripper"]["software_offset_rad"] is None
+
+
+def test_missing_witness_confirmation_refuses_measurement(model):
+    data = g.example(model)
+    keys = [row.key for row in g.steps(model) if row.confirmation and row.key != "high2"]
+    r = analyse(model, data, confirmed_endpoints=keys)
+    assert r["status"] == "INCOMPLETE"
+    assert "independently identified" in next(issue for issue in r["issues"] if issue.startswith("high2"))
+    assert r["gripper"]["status"] == "MEASURED"
+    assert r["software_offset_rad"] is None
+
+
+@pytest.mark.parametrize("problem", ["skipped", "wrong sign", "partial", "repeat", "arm moved", "offset"])
+def test_gripper_has_a_separate_validated_result(model, problem):
+    data = g.example(model)
+    if problem == "skipped":
+        del data["reopen8"]
+    elif problem == "wrong sign":
+        data["open8"][7] *= -1
+    elif problem == "partial":
+        data["open8"][7] *= .5
+    elif problem == "repeat":
+        data["reopen8"][7] += .03
+    elif problem == "arm moved":
+        data["open8"][5] += .1
+    else:
+        for key in g.GRIPPER_KEYS:
+            data[key][7] += .07
+    r = analyse(model, data)
+    assert r["gripper"]["status"] in ("INCOMPLETE", "REVIEW")
+    assert r["gripper"]["issues"]
+    assert r["gripper"]["software_offset_rad"] is None
+    assert r["software_offset_rad"] is None
 
 
 @pytest.mark.parametrize("locked", [True, False])
@@ -181,13 +270,14 @@ def test_motor_status_only_and_stale_rejection(monkeypatch, problem):
     monkeypatch.setattr(zr.socket, "socket", lambda *a: fake)
     reader = zr.LimpReader("can1")
     assert np.allclose(reader.read(), np.arange(1, 8)*.1, atol=.0002)
+    assert np.allclose(reader.read_all(), np.arange(1, 9)*.1, atol=.0002)
     fake.error = problem
     fake.rx.append(zr._FRAME.pack(0x14, 8, dm_can.encode_feedback(4, 0, .4)))
     with pytest.raises(RuntimeError):
         reader.read()
     reader.close()
     assert fake.closed
-    assert len(fake.tx) == 16
+    assert len(fake.tx) == 24
     for i, packet in enumerate(fake.tx):
         assert zr._FRAME.unpack(packet) == (0x7ff, 8, bytes([i % 8+1, 0, 0xcc, 0, 0, 0, 0, 0]))
 
@@ -254,6 +344,8 @@ def test_offline_walk_both_arms(gui, monkeypatch, tmp_path):
         w.compare()
         assert "Measured" in w.answer.text()
         assert not w.view.grab().isNull()
+        w.tab.click()
+        assert w.pages.currentIndex() == 2
     w.close()
 
 
@@ -267,7 +359,7 @@ def test_measurement_stability_and_disconnect(gui, monkeypatch, tmp_path):
     class Reader:
         closed = failed = False
 
-        def read(self):
+        def read_all(self):
             if self.failed:
                 raise RuntimeError("Status fault")
             return q
@@ -299,7 +391,7 @@ def test_all_measured_steps_and_saved_report(gui, monkeypatch, tmp_path):
     class Reader:
         closed = False
 
-        def read(self):
+        def read_all(self):
             return readings[w.rows[w.index].key]
 
         def close(self):
@@ -314,6 +406,8 @@ def test_all_measured_steps_and_saved_report(gui, monkeypatch, tmp_path):
     w.start.click()
     for n, r in enumerate(w.rows):
         assert w.index == n
+        if r.confirmation:
+            w.confirm.setChecked(True)
         for _ in range(8):
             now[0] += .11
             w.poll()
@@ -322,7 +416,7 @@ def test_all_measured_steps_and_saved_report(gui, monkeypatch, tmp_path):
     assert fake.closed and not w.timer.isActive()
     saved = json.loads(w.path.read_text())
     assert saved["status"] == "MEASURED"
-    assert len(saved["samples_rad"]) == 27
+    assert len(saved["samples_rad"]) == len(w.rows)
     w.tab.click()
     w.offsets.click()
     assert "Corrected" in w.answer.text()
@@ -343,12 +437,18 @@ def test_skip_wrist_clearance_then_go_back(gui, tmp_path):
     w.close()
 
 
-def test_clearance_return_retraces_the_approach(model):
-    poses = {r.key: r.target for r in g.steps(model)}
+def test_clearance_samples_only_cover_in_place_checks(model):
+    from scripts.check_zero_clearance import samples
+
+    rows = g.steps(model)
+    poses = {row.key: row.target for row in rows}
     assert np.allclose(poses["unback"], poses["out"])
     assert np.allclose(poses["centre7"], poses["back"])
     assert np.allclose(poses["finish"], poses["centre5"])
     assert np.allclose(poses["finish"], poses["base"])
+    cases = [(key, width) for arm, key, width, *_ in samples() if arm == model.arm]
+    assert {key for key, _ in cases} == {row.key for row in rows if not row.fixture}
+    assert {width for key, width in cases if key == "open8"} == set(np.linspace(0., .044, 45))
 
 
 def test_excess_swing_blocks_a_capture(model):

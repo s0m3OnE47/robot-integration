@@ -2,8 +2,8 @@
 """Check visual guide examples against both arms and the static scene, offline.
 
 Use a sourced ROS workspace with the matching V1 description, SRDF and MoveIt.
-No hardware, camera or running ROS node is needed. The joint endpoints are
-mechanical examples. They must never be sent to a motion controller.
+No hardware, camera or running ROS node is needed. Fixture-only endpoints
+have no mounted path. This check covers every in-place example, not a fixture.
 """
 from pathlib import Path
 import subprocess
@@ -22,11 +22,19 @@ from pipeline.table_guard import StaticScene  # noqa: E402
 def samples():
     for arm in ("left", "right"):
         rows = guide.steps(guide.load_model(arm))
-        start = rows[0].target
+        start = None
         for row in rows:
-            count = 1 + int(np.ceil(max(abs(row.target-start)) / guide.D))
-            for q in np.linspace(start, row.target, max(2, count)):
-                for travel in (0., .022, .044):
+            if row.fixture:
+                start = None
+                continue
+            origin = row.target if start is None else start
+            count = 1 + int(np.ceil(max(abs(row.target-origin)) / guide.D))
+            poses = np.linspace(origin, row.target, count)
+            # The checker takes finger displacement in metres, while J8 guide
+            # references use motor radians. Sweep the complete URDF jaw range.
+            travels = np.linspace(0., .044, 45) if row.joint == 8 else (0., .022, .044)
+            for q in poses:
+                for travel in travels:
                     yield (arm, row.key, travel, *q)
             start = row.target
 

@@ -39,10 +39,13 @@ def main(argv=None):
         parser.error("Select --arm left or --arm right for a measurement session.")
     if args.replay:
         data = json.loads(args.replay.read_text())
-        if data.get("format") != 1 or (side and data["arm"] != side):
-            parser.error("Wrong session type or side. Use a zero guide JSON for the correct arm.")
+        if data.get("format") != guide.REPORT_FORMAT:
+            parser.error("This session lacks the current endpoint and gripper format. Capture a new session.")
+        if side and data["arm"] != side:
+            parser.error("Wrong side. Use a zero guide JSON for the correct arm.")
         result = guide.report(guide.load_model(data["arm"]), data["samples_rad"],
-                              practice=data["practice"], source_hash=data["urdf_sha256"])
+                              practice=data["practice"], source_hash=data["urdf_sha256"],
+                              confirmed_endpoints=data.get("confirmed_endpoints", ()))
         print(json.dumps(result, indent=2, allow_nan=False))
         return 0 if result["status"] in ("PRACTICE", "MEASURED") else 2
     if args.dry_run:
@@ -50,7 +53,8 @@ def main(argv=None):
             model = guide.load_model(arm)
             data = guide.example(model)
             result = guide.report(model, data, practice=True, source_hash=model.guide_hash)
-            print(f"{arm} · {len(data)} synthetic poses · {result['status']}")
+            print(f"{arm} · {len(data)} synthetic captures · {result['status']} "
+                  f"· gripper {result['gripper']['status']}")
             print("Gravity estimate with J3–J7 at zero (deg)",
                   np.array2string(np.degrees(model.guide_rest), precision=2, suppress_small=True))
             print("Display pose (deg)", np.degrees(guide.hanging(model)).round(2))

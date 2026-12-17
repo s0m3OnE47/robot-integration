@@ -48,6 +48,11 @@ class LimpReader:
             raise
 
     def read(self) -> list[float]:
+        """Seven joint angles for joint_audit and other arm-only consumers."""
+        return self.read_all()[:7]
+
+    def read_all(self) -> list[float]:
+        """Return J1–J7 and the raw J8 motor angle, all in radians."""
         if bus_is_owned():
             raise RuntimeError("Controller detected or status unknown. Stop the check.")
         # Packets already queued cannot count toward this observation.
@@ -82,8 +87,8 @@ class LimpReader:
                 raise RuntimeError(f"Motor {idx + 1} reports {fb.state_name}. Stop the check.")
             positions[idx] = fb.position
             if len(positions) == len(table) and time.monotonic() - start < 0.035:
-                return [positions[i] for i in range(7)]
-        missing = [i + 1 for i in range(8) if i not in positions]
+                return [positions[i] for i in range(len(table))]
+        missing = [i + 1 for i in range(len(table)) if i not in positions]
         raise RuntimeError(f"{self.iface} status timed out. Missing motors {missing}. Check power and wiring.")
 
     def read_avg(self, seconds: float = 1.0, hz: float = 50.0) -> np.ndarray:
