@@ -11,9 +11,8 @@ passive   Bring-up RUNNING. Listens to the CAN bus (no writes) and compares the
               python3 scripts/joint_audit.py passive --iface can0 --arm left --ros
 
 limp      Bring-up STOPPED. Motors stay DISABLED (arm is limp, you move it by
-          hand). Guided procedure: gravity settles for J1/J2, hand sweeps to the
-          end-stops for J3-J7, directed moves for the sign check. Writes raw
-          data + a report + a corrected URDF to outputs/joint_audit/<ts>/.
+          hand). Partial audit for J1-J5. For the full seven-joint guide use
+          calibrate_zero_soft.py. Saves a report under outputs/joint_audit/.
           With --publish it also publishes /joint_states so RViz mirrors the
           limp arm live (see --help for the RViz command).
 
@@ -54,7 +53,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import subprocess
 import sys
 import threading
 import time
@@ -69,103 +67,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from pipeline import dm_can  # noqa: E402
+from pipeline.zero_reader import DEFAULT_IFACE, LimpReader, bus_is_owned  # noqa: E402
 from pipeline import joint_calib as jc  # noqa: E402
 from pipeline.droop import BIMANUAL_URDF, ChainModel  # noqa: E402
 
 OUT_ROOT = ROOT / "outputs" / "joint_audit"
-DEFAULT_IFACE = {"left": "can0", "right": "can1"}   # verified 2026-11-01, see RECREATE.md
-
-
-# ------------------------------------------------------------------ readers
-
-
-class LimpReader:
-    """Encoder positions of one arm with the motors DISABLED.
-
-    Uses the vendor ``openarm_can`` binding when importable (same calls as the
-    vendor calibration does before it enables anything), else a raw SocketCAN
-    fallback that sends the Damiao refresh request (id 0x7FF, cmd 0xCC).
-    """
-
-    def __init__(self, iface: str) -> None:
-        self.iface = iface
-        self._oa = None
-        self._sock = None
-        try:
-            import openarm_can as oa  # type: ignore
-
-            arm = oa.OpenArm(iface, False)
-            arm.init_arm_motors(
-                [getattr(oa.MotorType, t) for t, _s, _r in dm_can.OPENARM_MOTORS[:7]],
-                [s for _t, s, _r in dm_can.OPENARM_MOTORS[:7]],
-                [r for _t, _s, r in dm_can.OPENARM_MOTORS[:7]],
-            )
-            arm.init_gripper_motor(oa.MotorType.DM4310, 0x08, 0x18)
-            arm.set_callback_mode_all(oa.CallbackMode.STATE)
-            self._oa = arm
-            self.backend = "openarm_can"
-        except ImportError:
-            self._open_raw()
-            self.backend = "raw-socketcan"
-
-    def _open_raw(self) -> None:
-        import socket
-
-        s = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
-        s.bind((self.iface,))
-        s.settimeout(0.01)
-        self._sock = s
-        self._latest: Dict[int, dm_can.Feedback] = {}
-
-    def read(self) -> List[float]:
-        """Seven joint positions (rad). Raises if any motor is silent."""
-        if self._oa is not None:
-            for _ in range(2):
-                self._oa.refresh_all()
-                time.sleep(0.004)
-                self._oa.recv_all()
-            return [float(m.get_position()) for m in self._oa.get_arm().get_motors()]
-        import socket
-        import struct
-
-        table = dm_can.master_id_table()
-        for _t, send, _r in dm_can.OPENARM_MOTORS[:7]:
-            data = bytes([send & 0xFF, (send >> 8) & 0xFF, 0xCC, 0, 0, 0, 0, 0])
-            self._sock.send(struct.pack("=IB3x8s", 0x7FF, 8, data))
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < 0.02:
-            try:
-                frame = self._sock.recv(16)
-            except socket.timeout:
-                continue
-            can_id, dlc, data = struct.unpack("=IB3x8s", frame)
-            if can_id in table and dlc == 8:
-                idx, mtype = table[can_id]
-                fb = dm_can.decode_feedback(can_id, data, mtype)
-                if fb is not None:
-                    self._latest[idx] = fb
-        missing = [i + 1 for i in range(7) if i not in self._latest]
-        if missing:
-            raise RuntimeError(f"{self.iface}: no reply from joints {missing}")
-        return [self._latest[i].position for i in range(7)]
-
-    def read_avg(self, seconds: float = 1.0, hz: float = 50.0) -> np.ndarray:
-        rows = []
-        t0 = time.monotonic()
-        while time.monotonic() - t0 < seconds:
-            rows.append(self.read())
-            time.sleep(1.0 / hz)
-        return np.median(np.asarray(rows), axis=0)
-
-    def close(self) -> None:
-        try:
-            if self._oa is not None:
-                self._oa.disable_all()   # they are already disabled; belt and braces
-                self._oa.recv_all()
-        except Exception:  # noqa: BLE001
-            pass
-        if self._sock is not None:
-            self._sock.close()
 
 
 class JointStatePublisher:
@@ -199,14 +105,6 @@ class JointStatePublisher:
         self.node.destroy_node()
         if self._rclpy.ok():
             self._rclpy.shutdown()
-
-
-def bus_is_owned() -> bool:
-    try:
-        r = subprocess.run(["pgrep", "-f", "ros2_control_node"], capture_output=True, timeout=5)
-        return r.returncode == 0
-    except Exception:  # noqa: BLE001
-        return False
 
 
 def model_for(arm: str) -> ChainModel:
@@ -311,11 +209,11 @@ ELBOW_STRAIGHT_DEG = 5.0   # gravity settles are only valid with a straight elbo
 
 BANNER_GRAVITY = """
 [1/3] GRAVITY CHECK (shoulder J1, J2) - about 1 minute
-  What you do: four times, push the hanging arm a little in one direction and
-  let go. The script watches the encoders: it notices the push, waits until the
+  With a helper, move the arm slightly in each stated direction.
+  Stay ready to support the arm as it settles. Never swing toward the stand. The script watches the encoders: it notices the push, waits until the
   arm has stopped swinging on its own, records, and moves to the next direction.
   You never press Enter during this part.
-  Before starting: let the arm hang, push the forearm so the ELBOW IS STRAIGHT,
+  Before starting: let the arm hang, keep the elbow comfortably straight,
   wrist roughly neutral. Keep the table out of the swing.
   PUSH AT THE ELBOW / UPPER ARM, NOT AT THE HAND: pushing the hand bends the
   elbow, and the geared elbow then stays bent, which ruins the measurement.
@@ -323,8 +221,8 @@ BANNER_GRAVITY = """
 """
 
 BANNER_STOPS = """
-[2/3] END-STOPS (J3..J7, J2, J1) - about 5 minutes
-  What you do: for each joint, press Enter, then move ONLY that joint by hand,
+[2/3] END-STOPS (J3, J4, J5) - about 5 minutes
+  Use the GUI for wrist clearance. For each remaining joint, press Enter, then move ONLY that joint by hand,
   slowly, until it stops by itself against its hard stop (do not force it). The
   script shows the live angle and finishes by itself once you have returned to
   the start and held still for ~1.5 s.
@@ -462,19 +360,21 @@ def wait_move_and_hold(reader, pub, arm, ref, k, *, min_move_deg=10.0, still_deg
                 return np.median(win, axis=0)
             _live(f"     {label} moved {d:+6.1f} deg - hold it still ...")
         else:
-            _live(f"     {label} moved {d:+6.1f} deg (need ~20-30)")
+            _live(f"     {label} moved {d:+6.1f} deg (use a small move)")
         time.sleep(1.0 / hz)
     print()
     return None
 
 
 def cmd_limp(args) -> int:
-    if bus_is_owned() and not args.force_bus:
+    if bus_is_owned():
         print("REFUSING: ros2_control_node is running and owns the CAN bus.\n"
               "Stop the bring-up first:  zsh scripts/teardown.sh")
         return 2
     arm = args.arm
     iface = args.iface or DEFAULT_IFACE[arm]
+    if iface != DEFAULT_IFACE[arm]:
+        raise ValueError(f"Expected {DEFAULT_IFACE[arm]} for the {arm} arm.")
     model = model_for(arm)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = Path(args.out or OUT_ROOT / ts)
@@ -500,23 +400,23 @@ def cmd_limp(args) -> int:
         if "gravity" in args.steps:
             fwd = jc.expected_sign(model, 1, rest)     # sign of dJ1 for "forward"
             out_s = jc.expected_sign(model, 2, rest)   # sign of dJ2 for "outward"
-            steps = [("FRONT", 0, -fwd), ("BEHIND", 0, fwd), ("OUTSIDE", 1, -out_s), ("INSIDE", 1, out_s)]
+            steps = [("FRONT", 0, -fwd), ("BEHIND", 0, fwd), ("OUTSIDE", 1, -out_s), ("OUTSIDE AGAIN", 1, -out_s)]
             print(BANNER_GRAVITY)
-            _ask("  Arm hanging, elbow pushed straight? Press Enter to begin. ")
+            _ask("  Arm hanging, elbow comfortably straight? Press Enter to begin. ")
             settles, pushes = [], []
             ref = reader.read_avg(0.5)
             for name, k, release_sign in steps:
-                print(f"\n  >> Push the arm at the ELBOW towards the {name} (~10 cm), then LET GO completely.")
+                print(f"\n  >> Move slightly toward the {name} with support. Stay ready to catch it.")
                 res = None
                 for _attempt in range(4):
-                    res = wait_move_then_settle(reader, pub, arm, ref, idx=(0, 1), min_move_deg=5.0,
+                    res = wait_move_then_settle(reader, pub, arm, ref, idx=(0, 1), min_move_deg=3.0,
                                                 label=f"[{name:7s}]")
                     if res is None:
                         break
                     if abs(math.degrees(res[0][3])) <= ELBOW_STRAIGHT_DEG:
                         break
-                    print(f"     NOT recorded: elbow is bent {math.degrees(res[0][3]):+.0f} deg. Push the forearm "
-                          "down until the elbow is straight, then push again at the ELBOW.")
+                    print(f"     NOT recorded: elbow is bent {math.degrees(res[0][3]):+.0f} deg. Check the elbow reference. "
+                          "Skip if obstructed.")
                     ref = res[0]
                     res = None
                 if res is None:
@@ -544,14 +444,11 @@ def cmd_limp(args) -> int:
                 3: ("J3 upper-arm TWIST", "hold the upper arm, rotate it about its own long axis to one stop, "
                     "then the other stop, then back to the middle", True),
                 5: ("J5 forearm TWIST", "rotate the forearm about its own long axis to both stops, back to middle", True),
-                6: ("J6 wrist TILT", "tilt the hand to both stops, back to middle", True),
-                7: ("J7 wrist TURN", "turn the hand to both stops, back to middle", True),
-                4: ("J4 ELBOW", "straighten the elbow hard against its stop, bend to ~90 deg, straighten again", False),
-                2: ("J2 shoulder ROLL", "press the arm INWARD against the body-side stop, then let it hang", False),
-                1: ("J1 shoulder PITCH", "swing the arm BACKWARD until it stops, then let it hang", False),
+                4: ("J4 ELBOW", "with support, bend just a little and ease back to the straight reference", False),
             }
             for j in args.joints:
                 if j not in plan:
+                    print(f"J{j} omitted. Use calibrate_zero_soft.py for guided shoulder and wrist checks.")
                     continue
                 title, how, both = plan[j]
                 print(f"\n  >> {title}: {how}.")
@@ -571,11 +468,11 @@ def cmd_limp(args) -> int:
             directed: Dict[str, dict] = {}
             print(BANNER_SIGNS)
             for j in (1, 2, 4):
-                print(f"\n  >> From hanging: {jc.directed_label(model, j)} by ~20-30 deg and HOLD it still there.")
+                print(f"\n  >> From hanging: {jc.directed_label(model, j)} a few degrees and hold with support.")
                 if _ask("     Enter when the arm is hanging still (s = skip): ").strip().lower() == "s":
                     continue
                 a = reader.read_avg(0.5)
-                b = wait_move_and_hold(reader, pub, arm, a, j - 1, label=f"[J{j}]")
+                b = wait_move_and_hold(reader, pub, arm, a, j - 1, min_move_deg=3.0, label=f"[J{j}]")
                 if b is None:
                     print("     (timed out - skipped)")
                     continue
@@ -592,6 +489,8 @@ def cmd_limp(args) -> int:
 
     if args.merge:
         prev = json.loads(Path(args.merge).read_text())
+        if prev.get("arm") != arm:
+            raise ValueError("Refusing to mix readings from different arms.")
         for key in ("gravity_settles", "gravity_pushes", "sweeps", "directed"):
             if not session.get(key) and prev.get(key):
                 session[key] = prev[key]
@@ -606,6 +505,13 @@ def _analyse_and_write(session: Dict, out: Path) -> int:
     arm = session["arm"]
     model = model_for(arm)
     result = jc.analyse(model, session)
+    if (len(session.get("gravity_settles", [])) < 4
+            or any(str(j) not in session.get("sweeps", {}) for j in (3, 4, 5, 6, 7))
+            or any(str(j) not in session.get("directed", {}) for j in (1, 2, 4))
+            or any(f["flags"] for f in result["all_findings"])):
+        result["urdf_corrections"] = {}
+        if result["overall"] in ("OK", "CORRECT"):
+            result["overall"] = "REVIEW"
     (out / f"report_{arm}.json").write_text(json.dumps(result, indent=1))
     md = jc.render_report(result)
     (out / f"report_{arm}.md").write_text(md)
@@ -628,7 +534,7 @@ def cmd_analyse(args) -> int:
 
 
 def cmd_mirror(args) -> int:
-    if bus_is_owned() and not args.force_bus:
+    if bus_is_owned():
         print("REFUSING: ros2_control_node is running and owns the CAN bus.")
         return 2
     arms = ["left", "right"] if args.arm == "both" else [args.arm]
@@ -675,14 +581,13 @@ def main(argv=None) -> int:
     p = sub.add_parser("limp", help="guided limp-arm audit (bring-up stopped)")
     p.add_argument("--arm", choices=["left", "right"], default="left")
     p.add_argument("--iface", default=None, help="default: can0 for left, can1 for right")
-    p.add_argument("--joints", type=int, nargs="+", default=[3, 5, 6, 7, 4, 2, 1])
+    p.add_argument("--joints", type=int, nargs="+", default=[3, 5, 4])
     p.add_argument("--steps", nargs="+", choices=["gravity", "stops", "signs"],
                    default=["gravity", "stops", "signs"], help="which parts to run [all]")
     p.add_argument("--merge", default=None,
                    help="earlier session_<arm>.json: keep its parts that this run does not redo")
     p.add_argument("--publish", action="store_true", help="mirror to /joint_states for RViz")
     p.add_argument("--out", default=None)
-    p.add_argument("--force-bus", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(fn=cmd_limp)
 
     p = sub.add_parser("analyse", help="re-analyse a saved session")
@@ -691,7 +596,6 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("mirror", help="publish limp arm(s) for RViz only")
     p.add_argument("--arm", choices=["left", "right", "both"], default="both")
-    p.add_argument("--force-bus", action="store_true", help=argparse.SUPPRESS)
     p.set_defaults(fn=cmd_mirror)
 
     args = ap.parse_args(argv)

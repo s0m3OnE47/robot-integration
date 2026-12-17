@@ -75,13 +75,13 @@ CAN id maps to the right joint. Current state:
   consequences:
   * **Joint-space zero is no longer "hanging".** q = 0 is the arm pitched
     **~50 deg forward** (TCP at x = 0.48 m, z = 0.30 m). `scripts/goto_zero.py`
-    commanded q = 0, which swings the arm towards the table. It now targets
-    the computed rest pose by default and guard-checks the path.
+    commanded q = 0, which swings the arm towards the table. That separate motion tool now targets
+    the computed rest pose. Keep it off during all calibration checks.
   * The URDF's own gravity equilibrium is **0.869 rad**, not 0.878: the centre of
-    mass is not exactly under the axis. Today's snapshot
+    mass is not exactly under the axis. The previous snapshot
     (`tests/data/joints_20261104.json`) reads 0.847 (left) and -0.904 (right),
     i.e. **1.2 deg and 2.0 deg** from the model's hanging pose. That is within
-    friction for one reading. The limp audit's four-direction settle measures it
+    friction for one reading. The guide's four settling checks measure it
     properly.
 * **J2-J7** were only "verified by observation". A 3 deg error in J3 or J5 moves
   the TCP 20-35 mm at the work pose, which looks exactly like "RViz is a bit off".
@@ -92,30 +92,19 @@ the J1 back-stop is ~31 deg behind vertical, not 80 deg, which is the ~49-50 deg
 error later patched into the URDF. Single stop plus nominal travel is only as good
 as the assumption that this robot's stops are where the CAD puts them.
 
-### Method: two stages, chosen over the alternatives
+### Current zero checks
 
-**Stage 1: limp audit** (`scripts/joint_audit.py limp`). No motor torque, no fixtures, ~10 min per arm.
+Start with the [vision-free guide](ZERO_GUIDE.md). The old powered stop search in
+`calibrate_zero_soft.py` has been replaced with offline practice, supervised
+disabled-encoder readings and independent FK / IK checks. For the older
+command-line audit, `joint_audit.py limp` now covers J1–J5 only. Its passive and
+saved-session analysis modes remain available. The guide avoids an inward shoulder
+swing and makes space before either wrist check.
 
-* J1, J2: **gravity**. A limp arm settles with its CoM under the shoulder axes.
-  The URDF inertials predict that equilibrium (`joint_calib.gravity_equilibrium`).
-  The DM8009s (9:1) back-drive easily. Friction is cancelled by settling from the
-  front, back, outside and inside, then averaging. Offset = mean reading - predicted.
-* J3, J5, J6, J7: **two-stop midpoint**. Turn each by hand to both stops. The
-  midpoint is the URDF zero for these symmetric joints. It does not depend on
-  gravity or on how hard you push.
-* J4: the **straight-elbow stop** is q = 0 by definition.
-* J1 back-stop, J2 inward stop: checked against the URDF limit. If the URDF
-  limit is beyond the measured stop, MoveIt can drive into the hard stop. This is
-  flagged as `LIMIT`.
-* **Mapping**: during a sweep, only the swept channel may move.
-  **Sign**: "swing forward / outward / bend elbow" must change q in the direction
-  the URDF predicts.
-* Live check: `--publish` mirrors the limp arm into RViz. Move a joint by hand:
-  RViz must follow in the same direction by the same amount.
+### Historical camera workflow
 
-Synthetic verification (`tests/test_joint_calib.py`): offsets recovered to 0.05 deg
-from the stop midpoints and to 0.1 deg from the gravity settles. Sign errors,
-mapping errors and limits beyond the stops are all detected.
+These camera results predate the new housing measurements. Hold this stage until
+the optical fit has been reverified. It is outside the zero guide.
 
 **Stage 2: fiducial** (`scripts/fiducial_calib.py`). This one moves the arm. Use it
 after Stage 1 if sub-degree accuracy is needed. Tape an ArUco tag to the back of the
@@ -130,23 +119,23 @@ unobservable.
 
 | candidate | verdict |
 |---|---|
-| Vendor single-stop zero (`openarm-can-zero-position-calibration`, `calibrate_zero_soft.py`) | Kept for writing motor zeros. As a *measurement* it is what produced the 50 deg J1 error: it assumes nominal travel. |
+| Former powered single-stop search | Retired from the guide. Assuming nominal travel caused the prior J1 discrepancy. |
 | Eyeballing RViz | What "verified by observation" was. It cannot see 2-3 deg on J3/J5, which is 20-35 mm at the TCP. |
 | Printed alignment jigs per joint | Accurate and fixture-based, but a fabrication job per joint. Stage 1 gets ~0.5-1 deg with no fixtures. |
 | Touch-probing the table plane with the fingertip | Droop (65+ mm) and the soft wrist gains corrupt it. It needs force sensing. |
 | Laser tracker / CMM | Not available. |
 | **Limp gravity + stops (Stage 1)** | **Chosen first**: no motion, no torque, catches gross errors, mapping and sign errors. |
-| **Camera fiducial, measured joints (Stage 2)** | **Chosen second**: uses the already-validated camera (7.7 mm), immune to droop, sub-degree on J1-J5. |
+| **Camera fiducial, measured joints (Stage 2)** | On hold until the current camera pose is measured. |
 
 ### Applying a correction
 
 An offset `delta` (the encoder reads `delta` at the true zero) goes into the URDF
 joint origin as `R_origin' = R_origin @ Rot(axis, -delta)`. This is how J1 is
-already done. Both tools write `openarm_v10_bimanual.corrected.urdf` next to their
-report. Preview it in RViz with `robot_state_publisher` plus the limp mirror *before*
-editing `openarm_description`. Then copy the listed `origin rpy` values into the
-xacro, rebuild, and run `scripts/gen_kinematics_chain.py` so the pipeline's copy
-(`pipeline/model/`, `pipeline/calib/openarm_v10_chain.json`) matches.
+already done. The zero guide saves only a JSON session and previews any eligible
+offsets in the lab. Review repeatability against independent physical references
+before changing a model. Keep the raw encoder and planning limits consistent with
+any approved change. Rebuild the model and regenerate both downstream caches as
+described in the guide.
 
 Joint limits stay in encoder space. The vendor calibration makes them
 stop-referenced; the audit's `LIMIT` flags tell you if that is not true.
