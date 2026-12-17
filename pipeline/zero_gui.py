@@ -125,7 +125,7 @@ class Window(QMainWindow):
         self.view = ArmView()
         left.addWidget(self.view, 1)
         viewmenu = QComboBox()
-        viewmenu.addItems(["3D view", "Front", "Side", "From above"])
+        viewmenu.addItems(["3D view", "Front", "Body side", "From above"])
         viewmenu.currentIndexChanged.connect(self.view.set_view)
         self.demo = button("Show movement", self.play)
         self.closeup = QCheckBox("Close-up")

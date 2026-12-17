@@ -97,6 +97,13 @@ def test_wrist_clearance_and_example_path(model):
     assert len(seq) == 27
     assert len({r.key for r in seq}) == len(seq)
     assert seq[-1].kind == "finish"
+    assert next(r for r in seq if r.key == "straight").target[3] == 0.
+    assert next(r for r in seq if r.key == "bend").target[3] == pytest.approx(9*g.D)
+    data = g.example(model)
+    data["straight"][3] = .0097   # measured left straight stop; still accepted on either arm fixture
+    result = analyse(model, data, practice=False)
+    assert result["status"] == "MEASURED" and result["issues"] == []
+    assert result["estimates_deg"]["J4"] == pytest.approx(.5558, abs=.001)
     side = 1 if model.arm == "left" else -1
     for step in seq:
         xyz = model.tcp_pose(step.target)[:3, 3]

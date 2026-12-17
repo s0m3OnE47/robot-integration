@@ -86,8 +86,10 @@ def steps(model):
         "Keep the upper arm hanging. Support the wrist and bring the forearm a little forward. "
         "Keep clear of the desk.", "bend", 9*D)
     add("straight", 4, "Check the straight elbow",
-        "Support the wrist. Ease the elbow back to its natural straight limit. "
-        "Stop at first resistance. Never push through a stop.", "straight", lo[3])
+        "Support the wrist. Ease the elbow back until the forearm lines up with the upper arm. "
+        "Stop at the first natural resistance. This is the physical straight reference, near 0 deg; "
+        "it is not the 0.04 rad command floor or the 0.05 rad hanging display. Never push through a stop.",
+        "straight", 0.)
     for j in TWOSIDED:
         if j == 6:
             # In a vertical posture, J6 can hit the pedestal and J7 can hit the desk.
@@ -115,11 +117,13 @@ def steps(model):
             title = f"Turn {label}" if j in (3, 5) else (
                 f"Tilt toward {label}" if j == 6 else f"Bend the wrist {label}")
             add(f"{kind}{j}", j, title,
-                f"{action} Feel for the first natural limit. Never force the angle shown. "
+                f"{action} Put a tape witness mark across the joint on both moving parts and watch "
+                "the marks separate. Feel for the first natural limit. Never force the angle shown. "
                 "Skip if anything is in the way.", kind, value)
         add(f"centre{j}", j, "Return to centre",
-            "Line up the joint's centre marks or use a straight reference. Keep the other joints steady. "
-            "If you cannot identify centre, skip this check.", "centre", 0.)
+            "Line up the two witness marks, the joint's centre marks, or a straight reference. "
+            "Keep the other joints steady. If you cannot identify centre, skip this check.",
+            "centre", 0.)
     rest[0] = model.guide_rest[0]
     add("unback", 1, "Bring the shoulder forward",
         "Centre the wrist. Keep the arm out to the side. With your helper, undo only the backward "

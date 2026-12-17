@@ -6,7 +6,7 @@ A guided way to check both arms' zero references, then explore forward and inver
 
 You need a supported, hanging arm, a helper, an empty gripper, a clear desk and the emergency stop within reach. Stop the ROS bring-up and any other CAN tool first. The guide refuses to open a bus while `ros2_control_node` is running, and it rejects missing, stale or inconsistent motor replies.
 
-Keep the hanging display pose separate from the encoder zero. "Arms down" in RViz and simulation is shoulder J1 = ±0.878 rad and elbow J4 = 0.050 rad. It is not the all-zero encoder vector, and it must never be used to reset a motor.
+Keep the hanging display pose separate from the encoder zero. "Arms down" in RViz and simulation is shoulder J1 = ±0.878 rad and elbow J4 = 0.050 rad. It is the calibrated display seed, not the all-zero encoder vector, and it must never be used to reset a motor. On real hardware, activation holds the measured encoder feedback.
 
 ## Open the guide
 
@@ -26,8 +26,8 @@ The window opens in **offline practice**. The 3D view uses decimated meshes rebu
 1. Work through the 27 steps at your own pace. **Skip** is available whenever a check is obstructed or uncertain.
 2. The first checks find the relaxed hanging pose. Matching the example angle is not required.
 3. Supported shoulder moves and gravity settles measure J1 and J2. Keep the elbow nearly straight.
-4. Bend and straighten the elbow at first resistance to check J4.
-5. J3, J5, J6 and J7 each check both natural limits and a centre reference. The guide first moves the arm out and back to clear the stand and desk; do not attempt the wrist checks if clearance is uncertain.
+4. Bend and straighten the elbow at first resistance to check J4. Three elbow numbers are different things: the measured physical straight stop is near **+0.0097 rad**, the motion guard and IK command floor is **+0.040 rad**, and the hanging preview displays **+0.050 rad**. Do not ask the arm to reach the command or preview number by force.
+5. J3, J5, J6 and J7 each check both natural limits and a centre reference. Put a temporary witness mark across each joint on both adjacent parts and watch the marks separate as you move, then line them up for centre. Use the Body side and Front views to judge the movement. The guide first moves the arm out and back to clear the stand and desk; do not attempt the wrist checks if clearance is uncertain.
 6. Practice results are synthetic and never qualify as motor offsets. Use **Save report** to keep a practice JSON under `outputs/zero_guide/`.
 
 ### Reading real encoders
@@ -59,7 +59,17 @@ Open the **FK / IK lab** tab. The sliders show the seven arm angles; the read-ou
 3. Solve IK with orientation free or locked to the current gripper orientation. Solutions outside the joint limits are rejected and a failed iterate is never shown.
 4. Compare a measured TCP coordinate with the model to see the three-axis error in millimetres.
 
-The arm limits come from the active V1 URDF combined with the measured operating limits in the planning scene. The left shoulder is capped at 1.20 rad. The guide and motion guard keep the left elbow at or above 0.04 rad. The right arm remains on nominal limits because its stops have not been measured. Forward and inverse kinematics here are position-only checks; they do not include droop, payload, camera calibration or dynamic effects.
+The arm limits come from the active V1 URDF combined with the measured operating limits in the planning scene. The left shoulder stop is +1.2274 rad and its operating cap is +1.200 rad. The left elbow's physical straight stop is near +0.0097 rad, while the IK and motion command floor is +0.040 rad; the darker hanging display uses +0.050 rad. The right arm remains on nominal limits because its stops have not been measured. Forward and inverse kinematics here are position and orientation checks; they do not include droop, payload, camera calibration or dynamic effects.
+
+## Progression to a real arm without vision
+
+Keep the guide inspection-only until all of these pass on both arms:
+
+1. With ROS control stopped, compare fresh status feedback with stationary `/joint_states` readings after starting the normal bring-up. Every joint must match in sign and magnitude, and the bus mapping is fixed: `can0` is left, `can1` is right, both on classical CAN.
+2. Check one joint at a time and one side at a time: forward shoulder swing, outward shoulder lift and elbow bend must move the reading in the direction shown in the guide. At hanging, the expected encoder signs are minus/minus/plus for J1/J2/J4 on the left and plus/plus/plus on the right.
+3. Measure the open and closed gripper endpoints separately. They are not part of the seven arm angles.
+4. Put a tape mark or simple fixture at a few known points and measure the gripper centre position and tool orientation independently. Compare them with the FK / IK lab for both arms. Check position residual, orientation residual, joint limits and full two-arm collision validity in mock hardware.
+5. Use plan-only mode first. Execute on hardware only after the model, zero references, limits and paths have been reviewed together. If a motor zero reset changes the readings, update joint origins, limits and named states together rather than only one.
 
 ## Verify the guide offline
 
