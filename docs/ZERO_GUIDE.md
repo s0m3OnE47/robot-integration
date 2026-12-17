@@ -4,7 +4,7 @@ Practice first. The guide shows where to look, what should move and how to compa
 
 ## Open the guide
 
-Run from the root of `robot-integration` in the Python environment with NumPy, PyYAML and PySide6 installed. If the window toolkit is missing, install it in your project environment with `python3 -m pip install PySide6`.
+Run from the root of `robot-integration` in the Python environment with NumPy, PyYAML, PySide6 and VTK installed. VTK draws the detailed visual model; if the window toolkit is missing, install it in your project environment with `python3 -m pip install PySide6` (and `vtk` for the 3D view).
 
 ```bash
 python3 scripts/calibrate_zero_soft.py
@@ -18,7 +18,7 @@ For a quick visual check, open the [left arm motor map](images/zero-guide/motors
 
 1. Choose **J1** through **J8** in **Practice by motor**, or choose a specific example from the step menu. Skipped examples stay unrecorded. Use **Next example** to walk through the complete sequence.
 2. Find the **orange housing** with the joint number. The **teal parts and arrow** show the movement. A dashed outline marks the starting pose. During measurement it represents encoder feedback.
-3. Select **Show movement** to play the example. Use **Front** to see a sideways swing, **Body side** for elbow bends or **From above** for twists. Turn on **Close-up** for the local mechanism. The display mesh is simplified.
+3. Select **Show movement** to play the example. Use **Front** to see a sideways swing, **Body side** for elbow bends or **From above** for twists. Turn on **Close-up** for the local mechanism. The display uses the detailed visual CAD surfaces, including the head shell, Jetson, lenses and neck; orange and teal still override the natural colours for the motor and movement highlights.
 4. Review the stop prompts. The guide distinguishes a previously measured left stop, a nominal design reference and an operating limit. An example angle alone cannot establish a physical stop.
 
 ![J6 drive above the wrist pivot, with its movement shown in teal](images/zero-guide/wrist.png)
@@ -39,7 +39,7 @@ Both sides have 30 in-place examples followed by 12 separate fixture checks. In 
 | 29–30 | J1, J2 | Undo the clearance pose with support, then compare with the initial reference. |
 | 31–42 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. |
 
-The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference. The shoulder and elbow extremes therefore have **no installed-arm animation**. Their fixture screens show only the selected housing and reference range. Choose **Skip fixtures and finish** at step 30 when the required setup is unavailable. The report keeps the in-place results and marks the session incomplete.
+The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference. The shoulder and elbow extremes therefore have **no installed-arm animation**. Those last 12 checks are **fixture checks**: a fixture is a separate, approved support jig or test stand that carries the arm off the robot, locks the other links and exposes the joint's full travel without hitting the desk, body or stand. Their screens show only the selected housing and reference range. Choose **Skip fixtures and finish** at step 30 when no such jig is available. The report keeps the in-place results and marks the session incomplete.
 
 ![J8 open example with both fingers and their starting positions](images/zero-guide/gripper.png)
 

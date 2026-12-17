@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from .droop import BIMANUAL_URDF
@@ -111,6 +111,230 @@ def arrow(p, path):
                                  point(path[-1]-d*8-normal*5)]))
 
 
+class _VtkSurfaces:
+    """Offscreen VTK view of the detailed visual meshes.
+
+    The widget keeps painting labels, arrows and picking in Qt coordinates.
+    This helper only draws the solid model into a transparent RGBA image using
+    the same orthographic basis, scale and shift as the annotations.
+    """
+
+    ORANGE = np.array([255.0, 137.0, 41.0])
+    TEAL = np.array([26.0, 177.0, 169.0])
+    ACTIVE_DARK = np.array([56.0, 124.0, 158.0])
+    ACTIVE_LIGHT = np.array([95.0, 164.0, 186.0])
+    IDLE = np.array([197.0, 210.0, 222.0])
+
+    def __init__(self, mesh_data):
+        import vtk
+        from vtkmodules.util.numpy_support import (
+            numpy_to_vtk, numpy_to_vtkIdTypeArray, vtk_to_numpy)
+
+        self.vtk = vtk
+        self.numpy_to_vtk = numpy_to_vtk
+        self.numpy_to_vtkIdTypeArray = numpy_to_vtkIdTypeArray
+        self.vtk_to_numpy = vtk_to_numpy
+        self.mesh_data = mesh_data
+        self.nat = {}
+        self.lum = {}
+        self.pd = {}
+        self.color_arrays = {}
+        self.color_views = {}
+        self.actors = {}
+        self.matrix = {}
+        self.fixture_pd = {}
+
+        self.rw = vtk.vtkRenderWindow()
+        self.rw.SetOffScreenRendering(1)
+        self.rw.SetAlphaBitPlanes(1)
+        self.rw.SetMultiSamples(4)
+        self.rw.SetSize(640, 520)
+        self.ren = vtk.vtkRenderer()
+        self.ren.SetBackground(1.0, 1.0, 1.0)
+        self.ren.SetBackgroundAlpha(0.0)
+        self.ren.AutomaticLightCreationOff()
+        self.rw.AddRenderer(self.ren)
+        for pos, intensity in (((0.8, 0.7, 1.0), 0.92), ((-0.7, -0.5, 0.8), 0.34)):
+            light = vtk.vtkLight()
+            light.SetLightTypeToCameraLight()
+            light.SetPosition(*pos)
+            light.SetFocalPoint(0.0, 0.0, 0.0)
+            light.SetIntensity(intensity)
+            self.ren.AddLight(light)
+
+        for name, (pts, polys, normals, colors) in mesh_data.items():
+            pd, color_array = self._polydata(pts, polys, normals, colors)
+            mapper = vtk.vtkPolyDataMapper()
+            mapper.SetInputData(pd)
+            mapper.SetScalarModeToUseCellData()
+            mapper.SetColorModeToDirectScalars()
+            mapper.ScalarVisibilityOn()
+            actor = vtk.vtkActor()
+            actor.SetMapper(mapper)
+            prop = actor.GetProperty()
+            prop.SetAmbient(0.24)
+            prop.SetDiffuse(0.78)
+            prop.SetSpecular(0.10)
+            prop.SetSpecularPower(18.0)
+            prop.SetInterpolationToPhong()
+            prop.BackfaceCullingOff()
+            actor.SetVisibility(0)
+            actor.SetUserMatrix(vtk.vtkMatrix4x4())
+            self.ren.AddActor(actor)
+            self.actors[name] = actor
+            self.pd[name] = pd
+            self.color_arrays[name] = color_array
+            self.color_views[name] = vtk_to_numpy(color_array).reshape(-1, 3)
+            self.nat[name] = np.asarray(colors, dtype=np.float32)
+            self.lum[name] = np.clip((self.nat[name] @ np.array([0.299, 0.587, 0.114])) / 255.0, 0.0, 1.0)
+            self.matrix[name] = vtk.vtkMatrix4x4()
+
+        self.w2i = vtk.vtkWindowToImageFilter()
+        self.w2i.SetInput(self.rw)
+        self.w2i.SetInputBufferTypeToRGBA()
+        self.w2i.ReadFrontBufferOff()
+        self.w2i.Update()
+        self._fixture_actor = vtk.vtkActor()
+        mapper = vtk.vtkPolyDataMapper()
+        mapper.SetScalarModeToUseCellData()
+        mapper.SetColorModeToDirectScalars()
+        mapper.ScalarVisibilityOn()
+        self._fixture_actor.SetMapper(mapper)
+        prop = self._fixture_actor.GetProperty()
+        prop.SetAmbient(0.24)
+        prop.SetDiffuse(0.78)
+        prop.SetSpecular(0.10)
+        prop.SetSpecularPower(18.0)
+        prop.SetInterpolationToPhong()
+        prop.BackfaceCullingOff()
+        self._fixture_actor.SetVisibility(0)
+        self.ren.AddActor(self._fixture_actor)
+
+    def _polydata(self, pts, polys, normals, colors):
+        vtk = self.vtk
+        vtk_pts = vtk.vtkPoints()
+        vtk_pts.SetData(self.numpy_to_vtk(np.ascontiguousarray(pts, dtype=np.float32), deep=True))
+        cells = vtk.vtkCellArray()
+        n_tris = len(polys)
+        offsets = np.arange(0, 3 * n_tris + 1, 3, dtype=np.int64)
+        cells.SetData(self.numpy_to_vtkIdTypeArray(offsets, deep=True),
+                      self.numpy_to_vtkIdTypeArray(np.ascontiguousarray(polys.ravel(), dtype=np.int64),
+                                                   deep=True))
+        pd = vtk.vtkPolyData()
+        pd.SetPoints(vtk_pts)
+        pd.SetPolys(cells)
+        nrm = self.numpy_to_vtk(np.ascontiguousarray(normals, dtype=np.float32), deep=True)
+        nrm.SetName("Normals")
+        pd.GetPointData().SetNormals(nrm)
+        color_array = self.numpy_to_vtk(np.ascontiguousarray(colors, dtype=np.uint8), deep=True,
+                                        array_type=vtk.VTK_UNSIGNED_CHAR)
+        color_array.SetName("Colors")
+        pd.GetCellData().SetScalars(color_array)
+        return pd, color_array
+
+    def _set_mask(self, matrix, transform):
+        for row in range(4):
+            for col in range(4):
+                matrix.SetElement(row, col, float(transform[row, col]))
+
+    def _state_colours(self, name, active, driven, housing, joint):
+        natural = self.nat[name]
+        lum = self.lum[name]
+        if not name.startswith("openarm_"):
+            return np.clip(np.round(natural), 0, 255).astype(np.uint8)
+        if name.startswith(active):
+            if name in driven:
+                rgb = self.TEAL[None, :] * (0.58 + 0.42 * lum)[:, None]
+            else:
+                dark = name.endswith(("link0", "link3", "link5", "link7"))
+                base = self.ACTIVE_DARK if dark else self.ACTIVE_LIGHT
+                rgb = base[None, :] * (0.55 + 0.45 * lum)[:, None]
+            owner, mask = housing if housing else (None, None)
+            if name == owner and mask is not None and joint:
+                orange = self.ORANGE[None, :] * (0.62 + 0.38 * lum)[:, None]
+                rgb[mask] = orange[mask]
+            return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+        rgb = self.IDLE[None, :] * (0.55 + 0.45 * lum)[:, None]
+        return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+
+    def _fixture_colours(self, name, mask):
+        lum = self.lum[name][mask]
+        rgb = self.ORANGE[None, :] * (0.62 + 0.38 * lum)[:, None]
+        return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+
+    def _fixture_geometry(self, key, name, mask):
+        if key in self.fixture_pd:
+            return self.fixture_pd[key]
+        pts, polys, normals, _ = self.mesh_data[name]
+        selected = np.flatnonzero(mask)
+        sub_polys = polys[selected]
+        used, inverse = np.unique(sub_polys, return_inverse=True)
+        sub_pts = pts[used]
+        sub_normals = normals[used]
+        sub_polys = inverse.reshape(-1, 3).astype(np.int32)
+        colours = self._fixture_colours(name, selected)
+        pd, _ = self._polydata(sub_pts, sub_polys, sub_normals, colours)
+        self.fixture_pd[key] = pd
+        return pd
+
+    def render(self, width, height, basis, scale, shift, frames, active, driven,
+               housing, joint, fixture):
+        vtk = self.vtk
+        width, height = max(2, int(width)), max(2, int(height))
+        if tuple(self.rw.GetSize()) != (width, height):
+            self.rw.SetSize(width, height)
+
+        if fixture:
+            owner, mask = housing if housing else (None, None)
+            for actor in self.actors.values():
+                actor.SetVisibility(0)
+            if owner is not None and mask is not None:
+                key = (owner, float(mask.sum()), int(joint))
+                pd = self._fixture_geometry(key, owner, mask)
+                self._fixture_actor.GetMapper().SetInputData(pd)
+                self._set_mask(self.matrix[owner], frames[owner])
+                self._fixture_actor.SetUserMatrix(self.matrix[owner])
+                self._fixture_actor.GetMapper().Modified()
+                self._fixture_actor.SetVisibility(1)
+            else:
+                self._fixture_actor.SetVisibility(0)
+        else:
+            self._fixture_actor.SetVisibility(0)
+            for name, actor in self.actors.items():
+                actor.SetVisibility(1)
+                self._set_mask(self.matrix[name], frames[name])
+                actor.SetUserMatrix(self.matrix[name])
+                colours = self._state_colours(name, active, driven, housing, joint)
+                self.color_views[name][:] = colours
+                self.color_arrays[name].Modified()
+                self.pd[name].Modified()
+
+        camera = self.ren.GetActiveCamera()
+        camera.ParallelProjectionOn()
+        camera.SetParallelScale(height / (2.0 * scale))
+        focal = ((width / 2.0 - shift[0]) / scale) * basis[0] + \
+                ((height / 2.0 - shift[1]) / scale) * basis[1]
+        camera.SetFocalPoint(*focal)
+        camera.SetPosition(*(focal + 3.0 * basis[2]))
+        camera.SetViewUp(*(-basis[1]))
+        camera.SetClippingRange(0.05, 8.0)
+        self.ren.ResetCameraClippingRange()
+        self.rw.Render()
+        self.w2i.Modified()
+        self.w2i.Update()
+        image = self.w2i.GetOutput()
+        dims = image.GetDimensions()
+        scalars = image.GetPointData().GetScalars()
+        if scalars is None:
+            return None
+        arr = self.vtk_to_numpy(scalars).reshape(dims[1], dims[0], 4)
+        if arr.shape[0] != height or arr.shape[1] != width:
+            return None
+        top_down = np.ascontiguousarray(arr[::-1])
+        return QImage(top_down.data, width, height, width * 4,
+                      QImage.Format.Format_RGBA8888).copy()
+
+
 class ArmView(QWidget):
     """The target marker can be placed on a planar view without commanding motion."""
 
@@ -123,9 +347,18 @@ class ArmView(QWidget):
         self.mode = 0
         self.focus = False
         self.projection = None
+        self._hd = None
+        self._hd_error = None
         with np.load(BIMANUAL_URDF.with_name("zero_guide.npz"), allow_pickle=False) as data:
             self.digest = str(data["digest"])
-            self.meshes = {k: data[k] for k in data.files if k != "digest"}
+            names = sorted({k[:-len("__points")] for k in data.files if k.endswith("__points")})
+            self.mesh_data = {
+                name: (data[f"{name}__points"], data[f"{name}__polys"],
+                       data[f"{name}__normals"], data[f"{name}__colors"])
+                for name in names
+            }
+            self.meshes = {name: self.mesh_data[name][0][self.mesh_data[name][1]]
+                           for name in names}
 
     def arm(self, model):
         if model.guide_hash != self.digest:
@@ -141,6 +374,11 @@ class ArmView(QWidget):
             if not np.any(mask):
                 raise ValueError(f"Missing V1 motor surface for J{j}.")
             self.housings[j] = name, mask
+        if self._hd is None and self._hd_error is None:
+            try:
+                self._hd = _VtkSurfaces(self.mesh_data)
+            except Exception as exc:
+                self._hd_error = exc
         self.show_pose(hanging(model))
 
     def set_focus(self, enabled):
@@ -240,7 +478,8 @@ class ArmView(QWidget):
             for t in np.linspace(-.6, .6, 13):
                 for a, b in [([-.6, t, 0], [.6, t, 0]), ([t, -.6, 0], [t, .6, 0])]:
                     p.drawLine(point(uv(a)), point(uv(b)))
-        self._surfaces(p, frames, basis, scale, shift, active, region)
+        if not self._paint_surfaces(p, w, h, frames, basis, scale, shift, active):
+            self._surfaces(p, frames, basis, scale, shift, active, region)
         if not self.fixture:
             self._compare(p, uv)
         if j:
@@ -292,6 +531,28 @@ class ArmView(QWidget):
                     stroke(p, "#647e95", 2)
                     p.drawLine(point(origin), point(origin+d*22))
                     label(p, *(origin+d*33+[-4, 4]), title, MUTED, 11, True)
+
+    def _paint_surfaces(self, p, w, h, frames, basis, scale, shift, active):
+        if self._hd is None:
+            return False
+        try:
+            transforms = {
+                name: (frames[name] if name.startswith(active) else self.idle[name])
+                for name in self.mesh_data
+            }
+            housing = self.housings.get(self.joint)
+            driven = self.driven.get(self.joint, set()) if self.joint else set()
+            image = self._hd.render(w, h, basis, scale, shift, transforms, active, driven,
+                                    housing, self.joint, self.fixture)
+            if image is None:
+                return False
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            p.drawImage(0, 0, image)
+            return True
+        except Exception as exc:
+            self._hd_error = exc
+            self._hd = None
+            return False
 
     def _surfaces(self, p, frames, basis, scale, shift, active, region):
         shapes, colours = [], []

@@ -32,7 +32,15 @@ def test_model_match_and_new_zero(model):
     assert model.guide_hash == hashlib.sha256(BIMANUAL_URDF.read_bytes()).hexdigest()
     with np.load(BIMANUAL_URDF.with_name("zero_guide.npz"), allow_pickle=False) as mesh:
         assert str(mesh["digest"]) == model.guide_hash
-        assert f"openarm_{model.arm}_link7" in mesh and "camera_head" in mesh
+        for link in (f"openarm_{model.arm}_link7", f"openarm_{model.arm}_hand", "camera_head"):
+            assert f"{link}__points" in mesh and f"{link}__polys" in mesh
+        # Keep the detailed CAD view: the old guide used 196 triangles per
+        # arm link and hid the head electronics and lenses.
+        assert len(mesh[f"openarm_{model.arm}_link3__polys"]) > 3000
+        head_colours = {tuple(row) for row in mesh["camera_head__colors"]}
+        assert len(head_colours) > 2  # shell plus the Jetson's own materials
+        face_colours = {tuple(row) for row in mesh["camera_faceplate__colors"]}
+        assert any(blue > red + 20 for red, green, blue in face_colours)  # lens glass
     mirrored = 1 if model.arm == "left" else -1
     q = g.hanging(model)
     assert q[0] == mirrored*.878 and q[3] == .05

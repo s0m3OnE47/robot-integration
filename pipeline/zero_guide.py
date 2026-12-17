@@ -202,8 +202,10 @@ def steps(model):
         if j == 4:
             neutral[3] = 20*D  # Reference inside the elbow span for the separate fixture.
         name = NAMES[j-1]
-        fixture_cue = ("Off the stand only. Use an approved fixture that supports the load, "
-                       "keeps the joint reference and exposes both stops. Keep clear of gaps. ")
+        fixture_cue = ("Off-stand check only. A fixture is a sturdy support jig or test stand that "
+                       "carries the arm's weight and lets this joint move through its full range. "
+                       "Use only an approved setup that keeps the joint reference and exposes both stops. "
+                       "Keep clear of gaps. ")
         low_direction, high_direction = {
             1: ("forward", "back") if model.arm == "left" else ("back", "forward"),
             2: ("outward", "inward") if model.arm == "left" else ("inward", "outward"),

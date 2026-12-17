@@ -58,6 +58,40 @@ def test_housings_are_not_joint_numbers_or_child_covers(window):
     assert v.driven[8] == {prefix+"left_finger", prefix+"right_finger"}
 
 
+def test_hd_visual_view_matches_annotation_projection(window, app):
+    v = window.view
+    assert v._hd is not None and v._hd_error is None
+    assert len(v.mesh_data["camera_head"][1]) > 5000
+    import math
+    q = guide.hanging(window.model)
+    frames = view.display_frames(window.model, q, 0.)
+    active = f"openarm_{window.model.arm}_"
+    sign = 1 if window.model.arm == "left" else -1
+    yaw, pitch = sign*.60, .24
+    c, s, cp, sp = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch)
+    basis = np.array([[-s, c, 0], [sp*c, sp*s, -cp], [cp*c, cp*s, sp]])
+    scale, shift = 900., np.array([300., 260.])
+    width, height = 600, 520
+    transforms = {name: frames[name] if name.startswith(active) else v.idle[name]
+                  for name in v.mesh_data}
+    image = v._hd.render(width, height, basis, scale, shift, transforms, active,
+                         set(), None, 0, False)
+    assert image is not None
+    rgba = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+        height, image.bytesPerLine())[:, :width*4].reshape(height, width, 4)
+    ys, xs = np.where(rgba[:, :, 3] > 20)
+    expected = np.vstack([
+        (pts @ frames[name][:3, :3].T + frames[name][:3, 3]
+         if name.startswith(active) else
+         pts @ v.idle[name][:3, :3].T + v.idle[name][:3, 3])
+        for name, (pts, _, _, _) in v.mesh_data.items()
+    ]) @ basis[:2].T * scale + shift
+    lo = np.clip(expected.min(0), [1, 1], [width-1, height-1])
+    hi = np.clip(expected.max(0), [1, 1], [width-1, height-1])
+    assert np.allclose([xs.min(), ys.min(), xs.max(), ys.max()],
+                       [lo[0], lo[1], hi[0], hi[1]], atol=2.5)
+
+
 def test_j2_single_outward_then_supported_inward(window):
     rows = [r for r in window.rows if r.joint == 2 and r.kind == "move"]
     assert [r.key for r in rows] == ["move2", "move3"]
