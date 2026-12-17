@@ -235,6 +235,7 @@ def main(argv=None) -> int:
 
     payload = {
         "source": source,
+        "expanded_sha256": hashlib.sha256(xml.encode()).hexdigest(),
         "source_sha256": hashlib.sha256(
             Path(source).read_bytes() if Path(source).is_file() else xml.encode()
         ).hexdigest(),

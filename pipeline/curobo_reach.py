@@ -72,7 +72,7 @@ _HEAD_CUBOIDS: Optional[List[Dict[str, Any]]] = None
 
 
 def head_cuboids() -> List[Dict[str, Any]]:
-    """Camera head + faceplate as oriented boxes at their URDF pose (body frame); parsed once."""
+    """Camera housing, faceplate and exposed stand from the V1 model, in the body frame."""
     global _HEAD_CUBOIDS
     if _HEAD_CUBOIDS is None:
         _HEAD_CUBOIDS = _head_cuboids()
@@ -87,9 +87,10 @@ def _head_cuboids() -> List[Dict[str, Any]]:
     r = ET.parse(URDF).getroot()
     J = {j.find("child").get("link"): j for j in r.findall("joint")}
     out = []
+    stand_parts = []
     for link in r.findall("link"):
         name = link.get("name")
-        if name not in ("camera_head", "camera_faceplate"):
+        if name not in ("camera_head", "camera_faceplate", "camera_mount_stand"):
             continue
         T = np.eye(4)
         cur, chain = name, []
@@ -114,12 +115,28 @@ def _head_cuboids() -> List[Dict[str, Any]]:
                 Tc[:3, :3] = rpy_to_R([float(v) for v in (o.get("rpy") or "0 0 0").split()])
                 Tc[:3, 3] = [float(v) for v in (o.get("xyz") or "0 0 0").split()]
             Tl = T @ Tc
+            if name == "camera_mount_stand":
+                stand_parts.append(V @ Tl[:3, :3].T + Tl[:3, 3])
+                continue
             lo, hi = V.min(0), V.max(0)
             c = Tl[:3, :3] @ ((lo + hi) / 2) + Tl[:3, 3]
             from .curobo_worker import R_to_quat_wxyz
 
             q = R_to_quat_wxyz(Tl[:3, :3])
-            out.append({"name": name, "dims": [float(v) for v in (hi - lo)], "pose": [*map(float, c), *map(float, q)]})
+            # Multiple solids can share a link. Each world obstacle needs a unique key.
+            key = "jetson_orin_nano_super" if col.get("name") == "jetson_orin_nano_super_collision" else name
+            out.append({"name": key, "dims": [float(v) for v in (hi - lo)], "pose": [*map(float, c), *map(float, q)]})
+    if stand_parts:
+        # The neck goes through the fixed torso. A full world box would hit the
+        # robot's own base in every pose. Its highest fitted sphere ends at
+        # 0.781494 m across both V1 arms. Leave the 2.5 mm activation band clear.
+        vertices = np.vstack(stand_parts)
+        lo, hi = vertices.min(0), vertices.max(0)
+        lo[2] = max(lo[2], 0.785)
+        if hi[2] <= lo[2]:
+            raise ValueError("Camera stand lies below the V1 pedestal envelope")
+        out.append({"name": "camera_mount_stand", "dims": (hi - lo).tolist(),
+                    "pose": [*((lo + hi) / 2).tolist(), 1.0, 0.0, 0.0, 0.0]})
     return out
 
 

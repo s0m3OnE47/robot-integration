@@ -371,7 +371,7 @@ MARGIN_ENOUGH_RAD = 0.15         # beyond this more margin buys nothing, so sag 
 def is_normal_branch(q: Sequence[float], arm: str = "left") -> bool:
     """False for the folded branch (left J1 ~ -3.3, J2 ~ -2.5): arm behind the robot.
 
-    J1 uses the measured stop, 1.20 rad, not the URDF's 1.396 (config/static_scene.yaml).
+    Left J1 uses the same 1.20 rad cap as the V1 URDF and config/static_scene.yaml.
     Only the left arm is characterised; the right is not filtered.
     """
     if arm != "left":

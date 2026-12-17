@@ -1,6 +1,7 @@
 {
  "source": "/home/aniket/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/urdf/openarm_v10.urdf.xacro",
- "source_sha256": "db32983f0541e60bd99fa00b528c249262a9309b49b9d882ec7a36ef12dd4f96",
+ "expanded_sha256": "6e969fc2ff1949dbf2e21ced68cdc6a182ea580e62e4d8da5cd3a0ebbf3ddad7",
+ "source_sha256": "d5513b38eb797f1744ca3b185b61bc0eb41aabd8aecfeb29bf3956b7e9ece57c",
  "generated_by": "scripts/gen_kinematics_chain.py",
  "mappings": {
   "bimanual": "true",
@@ -75,7 +76,7 @@
     1.0
    ],
    "lower": -3.490659,
-   "upper": 1.3962629999999998
+   "upper": 1.2
   },
   {
    "name": "openarm_left_joint2",
@@ -607,19 +608,19 @@
    "upper": null
   },
   {
-   "name": "camera_mount_to_head",
-   "parent": "camera_mount",
+   "name": "openarm_body_to_head",
+   "parent": "openarm_body_link0",
    "child": "camera_head",
    "type": "fixed",
    "xyz": [
-    0.0,
-    0.0,
-    0.0
+    0.005727405524,
+    -0.09,
+    0.749307008948
    ],
    "rpy": [
-    0.0,
-    0.0,
-    0.0
+    -1.570796326795,
+    0.977384381117,
+    3.14159265359
    ],
    "axis": [
     0.0,
@@ -630,8 +631,8 @@
    "upper": null
   },
   {
-   "name": "camera_mount_to_faceplate",
-   "parent": "camera_mount",
+   "name": "head_to_faceplate",
+   "parent": "camera_head",
    "child": "camera_faceplate",
    "type": "fixed",
    "xyz": [
@@ -653,19 +654,19 @@
    "upper": null
   },
   {
-   "name": "camera_mount_to_neck_l",
-   "parent": "camera_mount",
+   "name": "openarm_body_to_neck_l",
+   "parent": "openarm_body_link0",
    "child": "neck_axel_l",
    "type": "fixed",
    "xyz": [
-    0.031642,
-    0.012132,
-    0.0
+    -0.025,
+    -0.09,
+    0.712832933238
    ],
    "rpy": [
-    0.0,
-    0.0,
-    0.801455
+    -1.570796326795,
+    1.570796326795,
+    3.14159265359
    ],
    "axis": [
     0.0,
@@ -676,19 +677,19 @@
    "upper": null
   },
   {
-   "name": "camera_mount_to_neck_r",
-   "parent": "camera_mount",
+   "name": "openarm_body_to_neck_r",
+   "parent": "openarm_body_link0",
    "child": "neck_axel_r",
    "type": "fixed",
    "xyz": [
-    0.031642,
-    0.012132,
-    0.0
+    -0.025,
+    -0.09,
+    0.712832933238
    ],
    "rpy": [
-    0.0,
-    0.0,
-    0.801455
+    -1.570796326795,
+    1.570796326795,
+    3.14159265359
    ],
    "axis": [
     0.0,
@@ -699,19 +700,19 @@
    "upper": null
   },
   {
-   "name": "camera_mount_to_stand",
-   "parent": "camera_mount",
+   "name": "head_to_stand",
+   "parent": "camera_head",
    "child": "camera_mount_stand",
    "type": "fixed",
    "xyz": [
-    0.013177,
-    -0.032779,
+    0.0,
+    0.0,
     0.0
    ],
    "rpy": [
     0.0,
     0.0,
-    -0.370272
+    0.0
    ],
    "axis": [
     0.0,
