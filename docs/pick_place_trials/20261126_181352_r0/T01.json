@@ -1,0 +1,34 @@
+{
+ "trial": "T01",
+ "capture": "20261112_130235",
+ "dry_run": true,
+ "ok": false,
+ "stage": "table_init",
+ "reason": "only 2 usable table fit(s), need 3",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": false,
+   "reason": "only 2 usable table fit(s), need 3",
+   "top_z": null,
+   "tilt_deg": null,
+   "spread_mm": null,
+   "config_top_z": 0.2385,
+   "delta_mm": null,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795697032.9549098,
+   "plane": [],
+   "n_points": 13473,
+   "captures": [
+    "20261112_130235",
+    "20261112_130259"
+   ],
+   "source": "pickplace_perception.table_init"
+  }
+ },
+ "timing_ms": {
+  "table_init": 184.3,
+  "capture": null
+ }
+}

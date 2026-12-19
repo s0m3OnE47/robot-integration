@@ -1,0 +1,55 @@
+{
+ "n": 1,
+ "passed": 1,
+ "consecutive_pass_from_end": 1,
+ "median_grasp_select_ms": 4063.4,
+ "median_place_plan_ms": 11387.7,
+ "median_trial_ms": 16409.0,
+ "median_end_to_end_ms": null,
+ "max_trial_ms": 16409.0,
+ "median_exec_s_at_speed": 35.8,
+ "min_place_margin_mm": 14.0,
+ "failures_by_stage": {},
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_123558_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 4063.4,
+   "grasp_motiongen_ms": 199.3,
+   "place_plan_ms": 11387.7,
+   "place_margin_mm": 14.0,
+   "place_error_xy_mm": [
+    -3.3,
+    4.7
+   ],
+   "drop_mm": 124.2,
+   "grasp_settled_err_mm": [
+    0.9,
+    -0.3,
+    0.1
+   ],
+   "exec_s_at_speed": 35.8,
+   "trial_ms": 16409.0,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3364,
+    -0.0038,
+    0.3847
+   ],
+   "landing_centre_xy": [
+    0.3865,
+    -0.02
+   ],
+   "watch_dz_mm": -1.36,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

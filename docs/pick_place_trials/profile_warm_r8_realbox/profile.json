@@ -1,0 +1,214 @@
+{
+ "cold_session_ms": 57672.2,
+ "trials": [
+  {
+   "trial": "P01",
+   "ok": false,
+   "stage": "plan",
+   "reason": "rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view",
+   "trial_ms": 1076.6,
+   "timing_ms": {
+    "table_init": 269.8,
+    "plan_runner": 77.2,
+    "trial": 1076.5
+   }
+  },
+  {
+   "trial": "P02",
+   "ok": false,
+   "stage": "plan",
+   "reason": "rejected: no plan after perception: plan is empty: after scanning: no graspable object matching 'remote' is in view",
+   "trial_ms": 939.8,
+   "timing_ms": {
+    "table_init": 138.7,
+    "plan_runner": 65.7,
+    "trial": 939.8
+   }
+  }
+ ],
+ "stages": [
+  {
+   "stage": "CuroboReach.plan_grasp",
+   "calls": 1,
+   "total_ms": 26322.2,
+   "first_ms": 26322.2,
+   "later_median_ms": null,
+   "per_trial_ms": 13161.1
+  },
+  {
+   "stage": "BranchFirstReach.__init__",
+   "calls": 1,
+   "total_ms": 14026.7,
+   "first_ms": 14026.7,
+   "later_median_ms": null,
+   "per_trial_ms": 7013.4
+  },
+  {
+   "stage": "CuroboReach.__init__",
+   "calls": 1,
+   "total_ms": 14026.7,
+   "first_ms": 14026.7,
+   "later_median_ms": null,
+   "per_trial_ms": 7013.4
+  },
+  {
+   "stage": "CuroboReach.attach",
+   "calls": 1,
+   "total_ms": 8141.6,
+   "first_ms": 8141.6,
+   "later_median_ms": null,
+   "per_trial_ms": 4070.8
+  },
+  {
+   "stage": "pipeline.perceive.perception_from_run",
+   "calls": 4,
+   "total_ms": 1032.2,
+   "first_ms": 473.0,
+   "later_median_ms": 38.3,
+   "per_trial_ms": 516.1
+  },
+  {
+   "stage": "run_instruction.world_from_capture",
+   "calls": 2,
+   "total_ms": 961.8,
+   "first_ms": 475.7,
+   "later_median_ms": 486.1,
+   "per_trial_ms": 480.9
+  },
+  {
+   "stage": "GravityModel.compensate",
+   "calls": 3,
+   "total_ms": 709.8,
+   "first_ms": 234.1,
+   "later_median_ms": 239.5,
+   "per_trial_ms": 354.9
+  },
+  {
+   "stage": "run_instruction.build_dry_backend",
+   "calls": 2,
+   "total_ms": 491.1,
+   "first_ms": 247.2,
+   "later_median_ms": 243.8,
+   "per_trial_ms": 245.5
+  },
+  {
+   "stage": "pipeline.pickplace_perception.table_init",
+   "calls": 2,
+   "total_ms": 408.5,
+   "first_ms": 269.8,
+   "later_median_ms": 138.7,
+   "per_trial_ms": 204.2
+  },
+  {
+   "stage": "CuroboReach.plan_cspace",
+   "calls": 2,
+   "total_ms": 177.2,
+   "first_ms": 89.2,
+   "later_median_ms": 88.0,
+   "per_trial_ms": 88.6
+  },
+  {
+   "stage": "RealBackend.scan",
+   "calls": 2,
+   "total_ms": 75.8,
+   "first_ms": 37.3,
+   "later_median_ms": 38.5,
+   "per_trial_ms": 37.9
+  },
+  {
+   "stage": "pipeline.pickplace_perception.box_geometry",
+   "calls": 2,
+   "total_ms": 66.3,
+   "first_ms": 39.4,
+   "later_median_ms": 26.9,
+   "per_trial_ms": 33.1
+  },
+  {
+   "stage": "CuroboReach.set_world",
+   "calls": 1,
+   "total_ms": 27.9,
+   "first_ms": 27.9,
+   "later_median_ms": null,
+   "per_trial_ms": 14.0
+  },
+  {
+   "stage": "CuroboReach.fk",
+   "calls": 1,
+   "total_ms": 0.7,
+   "first_ms": 0.7,
+   "later_median_ms": null,
+   "per_trial_ms": 0.4
+  },
+  {
+   "stage": "CuroboReach.detach",
+   "calls": 1,
+   "total_ms": 0.4,
+   "first_ms": 0.4,
+   "later_median_ms": null,
+   "per_trial_ms": 0.2
+  }
+ ],
+ "stage_by_trial_ms": {
+  "CuroboReach.__init__": [
+   0,
+   0
+  ],
+  "BranchFirstReach.__init__": [
+   0,
+   0
+  ],
+  "GravityModel.compensate": [
+   239.5,
+   236.2
+  ],
+  "CuroboReach.set_world": [
+   0,
+   0
+  ],
+  "CuroboReach.fk": [
+   0,
+   0
+  ],
+  "CuroboReach.plan_grasp": [
+   0,
+   0
+  ],
+  "CuroboReach.attach": [
+   0,
+   0
+  ],
+  "CuroboReach.plan_cspace": [
+   0,
+   0
+  ],
+  "CuroboReach.detach": [
+   0,
+   0
+  ],
+  "pipeline.pickplace_perception.table_init": [
+   269.8,
+   138.7
+  ],
+  "pipeline.perceive.perception_from_run": [
+   510.2,
+   522.0
+  ],
+  "run_instruction.world_from_capture": [
+   475.7,
+   486.1
+  ],
+  "run_instruction.build_dry_backend": [
+   247.2,
+   243.8
+  ],
+  "RealBackend.scan": [
+   37.3,
+   38.5
+  ],
+  "pipeline.pickplace_perception.box_geometry": [
+   39.4,
+   26.9
+  ]
+ },
+ "warm": true
+}

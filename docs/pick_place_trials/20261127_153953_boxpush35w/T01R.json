@@ -1,0 +1,370 @@
+{
+ "trial": "T01R",
+ "capture": "20261127_123601_boxpush35w",
+ "dry_run": true,
+ "ok": false,
+ "stage": "grasp",
+ "reason": "AttributeError: 'DryRunInner' object has no attribute '_timed'",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2385 m (config 0.2385, +0.0 mm), spread 1.1 mm over 5 captures, tilt 1.11 deg",
+   "top_z": 0.23851104737092355,
+   "tilt_deg": 1.106391792527533,
+   "spread_mm": 1.0857852555040681,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.0110473709235559,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795774193.9741187,
+   "plane": [
+    0.006895392466471013,
+    0.01709131998283661,
+    0.23670998435676738
+   ],
+   "n_points": 9794,
+   "captures": [
+    "20261127_123456",
+    "20261127_123456_2",
+    "20261127_123456_3",
+    "20261127_123457",
+    "20261127_123457_2"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 467.1
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (-1.2 mm, 0.10 deg)",
+   "top_z": 0.23727529065750502,
+   "dz_mm": -1.2357567134185232,
+   "dtilt_deg": 0.10498429699436596,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": -1.24
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 266.0,
+  "trial": 854.2
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 25.0,
+ "report": {
+  "status": "aborted",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "abort() executed: grasp failed (exception); retry budget for this task is spent",
+  "replans": 1,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   },
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "grasp failed (exception); retry budget for this task is spent",
+    "attempt": 2,
+    "replan_of": "grasp",
+    "continues": false,
+    "steps": 2,
+    "plan": [
+     {
+      "skill": "home",
+      "args": {}
+     },
+     {
+      "skill": "abort",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.1188,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601_boxpush35w"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.35215479196953337,
+         0.14525610757602866,
+         0.2475559893043171
+        ],
+        "yaw_rad": 0.1309,
+        "width_m": 0.0384,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.251,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3897796726586983,
+         -0.024697943949752832,
+         0.3447436228632079
+        ],
+        "yaw_rad": 0.0491,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3447436228632079,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "not_needed",
+     "detail": "rearrange already applied (dry run): box pushed 35 mm",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.0817,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601_boxpush35w"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.35215479196953337,
+         0.14525610757602866,
+         0.2475559893043171
+        ],
+        "yaw_rad": 0.1309,
+        "width_m": 0.0384,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.251,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.3897796726586983,
+         -0.024697943949752832,
+         0.3447436228632079
+        ],
+        "yaw_rad": 0.0491,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3447436228632079,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": false,
+     "skill": "grasp",
+     "code": "exception",
+     "detail": "AttributeError: 'DryRunInner' object has no attribute '_timed'",
+     "duration_s": 0.0639,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0004,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "abort",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "abort",
+     "code": "ok",
+     "detail": "stopped",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 118.8
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "not_needed",
+   "detail": "rearrange already applied (dry run): box pushed 35 mm",
+   "ms": 0.0
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 81.7
+  },
+  {
+   "skill": "grasp",
+   "ok": false,
+   "code": "exception",
+   "detail": "AttributeError: 'DryRunInner' object has no attribute '_timed'",
+   "ms": 63.9
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.4
+  },
+  {
+   "skill": "abort",
+   "ok": true,
+   "code": "ok",
+   "detail": "stopped",
+   "ms": 0.0
+  }
+ ],
+ "branches": [],
+ "legs": {},
+ "exec_s_total_at_speed": 0,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "any_outside": false
+ },
+ "zones": {
+  "pick": "dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+  "place": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)"
+ },
+ "grasp_sampler_cache_hits": 3,
+ "retried_from": {
+  "trial": "T01",
+  "capture": "20261127_123558_boxpush35w",
+  "stage": "grasp",
+  "reason": "AttributeError: 'DryRunInner' object has no attribute '_timed'"
+ }
+}

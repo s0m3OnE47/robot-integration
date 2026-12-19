@@ -56,6 +56,11 @@
   {
    "capture": "20261127_123622_boxpush35w",
    "from": "20261127_123622"
+  },
+  {
+   "capture": "20261127_111024",
+   "from": "moved scene: cache invalidation",
+   "note": "a different capture, not the pushed scene; must miss the cache"
   }
  ]
 }

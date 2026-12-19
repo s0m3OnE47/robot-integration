@@ -1,0 +1,2 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,motion_sent
+T01,20261112_130235,False,table_init,spread 4.9 mm (max 3.0) / delta 0.6 mm (max 15.0),0.2391,4.94,66534.8,330.6,15125.3,,,,"[0.0, 0.3, -0.3]",11.3,95619.4,0

@@ -1,0 +1,10 @@
+=== pick/place trials 20261126_181352_r0: 2 trial(s), DRY RUN, api tara ===
+
+--- T01 capture 20261112_130235
+--- T01: FAIL at table_init only 2 usable table fit(s), need 3
+
+--- T02 capture 20261112_130259
+--- T02: FAIL at table_init only 2 usable table fit(s), need 3
+
+=== 0/2 passed; failures by stage {'table_init': 2}; median select None ms, place plan None ms, trial None ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261126_181352_r0

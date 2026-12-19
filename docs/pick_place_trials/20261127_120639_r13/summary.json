@@ -1,0 +1,357 @@
+{
+ "n": 10,
+ "passed": 4,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": 3425.4,
+ "median_place_plan_ms": 7790.5,
+ "median_trial_ms": 11876.5,
+ "median_end_to_end_ms": null,
+ "max_trial_ms": 19572.9,
+ "median_exec_s_at_speed": 12.8,
+ "min_place_margin_mm": 17.9,
+ "failures_by_stage": {
+  "place_in": 6
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_111024",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3730.8,
+   "grasp_motiongen_ms": 202.9,
+   "place_plan_ms": 2141.5,
+   "place_margin_mm": 24.5,
+   "place_error_xy_mm": [
+    26.7,
+    -3.6
+   ],
+   "drop_mm": 126.1,
+   "grasp_settled_err_mm": [
+    0.5,
+    2.2,
+    -1.2
+   ],
+   "exec_s_at_speed": 29.3,
+   "trial_ms": 6708.7,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3729,
+    -0.125,
+    0.4159
+   ],
+   "landing_centre_xy": [
+    0.4157,
+    -0.1396
+   ],
+   "watch_dz_mm": 0.94,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261127_111025",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3353.3,
+   "grasp_motiongen_ms": 203.9,
+   "place_plan_ms": 2198.2,
+   "place_margin_mm": 24.6,
+   "place_error_xy_mm": [
+    26.8,
+    -3.6
+   ],
+   "drop_mm": 126.1,
+   "grasp_settled_err_mm": [
+    -1.2,
+    1.6,
+    -0.8
+   ],
+   "exec_s_at_speed": 29.3,
+   "trial_ms": 6344.5,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3729,
+    -0.125,
+    0.4159
+   ],
+   "landing_centre_xy": [
+    0.4158,
+    -0.1395
+   ],
+   "watch_dz_mm": 0.68,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T03",
+   "capture": "20261127_111025_2",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 2954.4,
+   "grasp_motiongen_ms": 210.4,
+   "place_plan_ms": 1731.9,
+   "place_margin_mm": 17.9,
+   "place_error_xy_mm": [
+    37.8,
+    -9.2
+   ],
+   "drop_mm": 156.6,
+   "grasp_settled_err_mm": [
+    -1.1,
+    1.2,
+    -1.3
+   ],
+   "exec_s_at_speed": 31.4,
+   "trial_ms": 5483.0,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3943,
+    -0.13,
+    0.4458
+   ],
+   "landing_centre_xy": [
+    0.4268,
+    -0.1451
+   ],
+   "watch_dz_mm": 0.93,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T04",
+   "capture": "20261127_111025_3",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: hand_tcp(-0.012, 0.04, 0.005) comes +30.7 mm from static_box_2_wall_w+ near waypoint 6 (need >= 40 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3215.5,
+   "grasp_motiongen_ms": 203.9,
+   "place_plan_ms": 7668.3,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.8,
+    2.2,
+    1.9
+   ],
+   "exec_s_at_speed": 12.6,
+   "trial_ms": 11677.5,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 0.32,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T05",
+   "capture": "20261127_111026",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: hand_tcp(-0.012, 0.04, 0.005) comes +29.4 mm from static_box_2_wall_w+ near waypoint 6 (need >= 40 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3284.9,
+   "grasp_motiongen_ms": 202.5,
+   "place_plan_ms": 7912.7,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    1.5,
+    2.3,
+    0.2
+   ],
+   "exec_s_at_speed": 12.5,
+   "trial_ms": 12075.5,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 1.06,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T06",
+   "capture": "20261127_111026_2",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: hand_tcp(-0.012, 0.04, 0.005) comes +33.3 mm from static_box_2_wall_w+ near waypoint 5 (need >= 40 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3566.4,
+   "grasp_motiongen_ms": 209.4,
+   "place_plan_ms": 10999.1,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.9,
+    3.2,
+    0.6
+   ],
+   "exec_s_at_speed": 12.7,
+   "trial_ms": 15400.0,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 1.08,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T07",
+   "capture": "20261127_111026_3",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: hand_tcp(-0.012, 0.04, 0.005) comes +36.0 mm from static_box_2_wall_w+ near waypoint 6 (need >= 39 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3425.5,
+   "grasp_motiongen_ms": 202.3,
+   "place_plan_ms": 12341.5,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.3,
+    3.0,
+    -0.1
+   ],
+   "exec_s_at_speed": 12.2,
+   "trial_ms": 16526.9,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 1.31,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T08",
+   "capture": "20261127_111027",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3425.4,
+   "grasp_motiongen_ms": 213.7,
+   "place_plan_ms": 2170.3,
+   "place_margin_mm": 24.7,
+   "place_error_xy_mm": [
+    26.8,
+    -3.6
+   ],
+   "drop_mm": 125.9,
+   "grasp_settled_err_mm": [
+    0.8,
+    1.4,
+    -0.3
+   ],
+   "exec_s_at_speed": 29.1,
+   "trial_ms": 6454.4,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3729,
+    -0.125,
+    0.4159
+   ],
+   "landing_centre_xy": [
+    0.4158,
+    -0.1396
+   ],
+   "watch_dz_mm": 1.48,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T09",
+   "capture": "20261127_111027_2",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: held remote_control_1 comes +38.8 mm from static_box_2_wall_w+ near waypoint 7 (need >= 40 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3972.4,
+   "grasp_motiongen_ms": 212.9,
+   "place_plan_ms": 14784.3,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.1,
+    -0.2,
+    0.3
+   ],
+   "exec_s_at_speed": 13.0,
+   "trial_ms": 19572.9,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 1.79,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T10",
+   "capture": "20261127_111028",
+   "ok": false,
+   "stage": "place_in",
+   "reason": "guard: place_carry: hand_tcp(-0.012, 0.04, 0.005) comes +34.1 mm from static_box_2_wall_w+ near waypoint 5 (need >= 39 mm, droop included)",
+   "table_top_z": 0.23637496524463134,
+   "table_spread_mm": 0.6409706892918365,
+   "grasp_select_ms": 3547.8,
+   "grasp_motiongen_ms": 204.4,
+   "place_plan_ms": 9457.6,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    -0.4,
+    3.3,
+    0.1
+   ],
+   "exec_s_at_speed": 12.6,
+   "trial_ms": 13827.1,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": null,
+   "release_tcp": null,
+   "landing_centre_xy": null,
+   "watch_dz_mm": 1.69,
+   "workspace": "pick: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

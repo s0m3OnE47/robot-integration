@@ -1,0 +1,38 @@
+warm session: {'seed_pool': 82.3, 'load': 15710.2, 'grasp_planner_build': 29017.4, 'place_planner_build': 8620.1, 'warm_check_plan_cspace': 88.9, 'graspgen_load': 8740.0}
+=== pick/place trials 20261127_165446_rearr_diag_ext: 2 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"live": true, "init_ms": 2190.8, "server_init": {"ok": true, "reason": "table 0.2388 m (config 0.2385, +0.3 mm), spread 1.4 mm over 5 captures, tilt 1.49 deg", "captures": ["20261127_165446", "20261127_165447", "20261127_165447_2", "20261127_165448", "20261127_165448_2"], "capture_timing_ms": [{"frame_wait": 60.26, "segment": 264.64, "depth": 100.87, "seg_and_depth": 264.78, "parallel": true, "save": 14.2, "grasps": null, "segment_detail": {"image": 144.75, "prompts": 116.8, "total": 261.55}, "depth_inference": 77.15, "total": 339.45, "wall": 339.73}, {"frame_wait": 0.01, "segment": 0.0, "dep
+
+--- T01 capture 20261127_165551
+  table init: top 0.2388 m (spread 1.356129812144613 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 16 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165551
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8020 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8020 MiB card total
+  FAIL nudge(object='remote_control_1', away_from='box_2') -> exception: ModuleNotFoundError: No module named 'scipy'
+  dry run: home not sent
+  ok   home()
+--- T01: FAIL at nudge ModuleNotFoundError: No module named 'scipy'  [680.8 ms planning, 985.6 ms end to end]
+
+--- T02 capture 20261127_165552
+  table init: top 0.2388 m (spread 1.356129812144613 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1440 px -> 18 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165552
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8020 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8020 MiB card total
+  FAIL nudge(object='remote_control_1', away_from='box_2') -> exception: ModuleNotFoundError: No module named 'scipy'
+  dry run: home not sent
+  ok   home()
+--- T02: FAIL at nudge ModuleNotFoundError: No module named 'scipy'  [669.2 ms planning, 954.7 ms end to end]
+
+=== 0/2 passed; failures by stage {'nudge': 2}; median select None ms, place plan None ms, trial 675.0 ms (max 680.8), end to end 970.2 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_165446_rearr_diag_ext

@@ -1,0 +1,424 @@
+{
+ "trial": "T01",
+ "capture": "20261127_123558_boxpush55",
+ "dry_run": true,
+ "ok": false,
+ "stage": "grasp",
+ "reason": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2385 m (config 0.2385, +0.0 mm), spread 1.1 mm over 5 captures, tilt 1.11 deg",
+   "top_z": 0.23851104737092355,
+   "tilt_deg": 1.106391792527533,
+   "spread_mm": 1.0857852555040681,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.0110473709235559,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795769547.436337,
+   "plane": [
+    0.006895392466471013,
+    0.01709131998283661,
+    0.23670998435676738
+   ],
+   "n_points": 9794,
+   "captures": [
+    "20261127_123456",
+    "20261127_123456_2",
+    "20261127_123456_3",
+    "20261127_123457",
+    "20261127_123457_2"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 672.7
+  },
+  "watch_before_grasp": {
+   "ok": true,
+   "stage": "grasp",
+   "reason": "table unchanged (-1.6 mm, 0.20 deg)",
+   "top_z": 0.23693094410439455,
+   "dz_mm": -1.5801032665289927,
+   "dtilt_deg": 0.19547951238680095,
+   "note": "dry run: watched on the trial's fresh capture (no new frame without motion)",
+   "delta_vs_init_mm": -1.58
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 4368.7,
+  "trial": 5044.2,
+  "capture": null
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 25.0,
+ "report": {
+  "status": "aborted",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "abort() executed: grasp failed (no_plan); retry budget for this task is spent",
+  "replans": 1,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   },
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "grasp failed (no_plan); retry budget for this task is spent",
+    "attempt": 2,
+    "replan_of": "grasp",
+    "continues": false,
+    "steps": 2,
+    "plan": [
+     {
+      "skill": "home",
+      "args": {}
+     },
+     {
+      "skill": "abort",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.2277,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush55"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3518218206004474,
+         0.14516932051200698,
+         0.24813012073735052
+        ],
+        "yaw_rad": 0.1221,
+        "width_m": 0.0386,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.251,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.40014208586878786,
+         -0.08751516010880392,
+         0.3492014586457075
+        ],
+        "yaw_rad": 0.0156,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3492014586457075,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": true,
+     "skill": "nudge",
+     "code": "not_needed",
+     "detail": "remote_control_1: 66 mm to the obstacle (>= 60 mm); no push needed",
+     "duration_s": 0.1503,
+     "evidence": {
+      "nudge_plan": {
+       "ok": false,
+       "code": "not_needed",
+       "reason": "66 mm to the obstacle (>= 60 mm)",
+       "push": null,
+       "legs": {},
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.3534,
+          0.1454
+         ],
+         "length_m": 0.1265,
+         "width_m": 0.0356,
+         "height_m": 0.0146,
+         "yaw_deg": -173.2
+        },
+        "obstacle_gap_m": 0.0659
+       },
+       "tried": [],
+       "n_tried": 0,
+       "plan_ms": 95.9
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.1272,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush55"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.3518218206004474,
+         0.14516932051200698,
+         0.24813012073735052
+        ],
+        "yaw_rad": 0.1221,
+        "width_m": 0.0386,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.251,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.40014208586878786,
+         -0.08751516010880392,
+         0.3492014586457075
+        ],
+        "yaw_rad": 0.0156,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3492014586457075,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "grasp",
+     "args": {
+      "object": "remote_control_1"
+     }
+    },
+    "result": {
+     "ok": false,
+     "skill": "grasp",
+     "code": "no_plan",
+     "detail": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+     "duration_s": 3.8621,
+     "evidence": {
+      "object": "remote_control_1",
+      "planner": "curobo",
+      "selection": {
+       "planner": "curobo",
+       "tried": [
+        {
+         "key": "seg1#0",
+         "source": "reach_aware",
+         "tcp_xyz": [
+          0.3137,
+          0.1416,
+          0.2544
+         ],
+         "width_mm": 29.5,
+         "branch": "normal",
+         "plan_ms": 194.6,
+         "plan_status": "Planning to lift pose succeeded.",
+         "guard": {
+          "approach": {
+           "ok": true,
+           "min_clearance_mm": 55.3
+          },
+          "grasp": {
+           "ok": false,
+           "reason": "curobo_grasp: hand_tcp(-0.012, 0.04, 0.005) comes +3.7 mm from static_table near waypoint 12 (need >= 4 mm, droop included)"
+          },
+          "lift": {}
+         },
+         "refused": "grasp refused by the guard: curobo_grasp: hand_tcp(-0.012, 0.04, 0.005) comes +3.7 mm from static_table near waypoint 12 (need >= 4 mm, droop included)"
+        }
+       ],
+       "reason": "no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+       "select_ms": 3798.4
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0002,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "abort",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "abort",
+     "code": "ok",
+     "detail": "stopped",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 227.7
+  },
+  {
+   "skill": "nudge",
+   "ok": true,
+   "code": "not_needed",
+   "detail": "remote_control_1: 66 mm to the obstacle (>= 60 mm); no push needed",
+   "ms": 150.3
+  },
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 127.2
+  },
+  {
+   "skill": "grasp",
+   "ok": false,
+   "code": "no_plan",
+   "detail": "dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",
+   "ms": 3862.1
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.2
+  },
+  {
+   "skill": "abort",
+   "ok": true,
+   "code": "ok",
+   "detail": "stopped",
+   "ms": 0.0
+  }
+ ],
+ "branches": [],
+ "legs": {},
+ "exec_s_total_at_speed": 0,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "any_outside": false
+ },
+ "zones": {
+  "pick": "dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+  "place": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)"
+ },
+ "grasp_sampler_cache_hits": 3
+}

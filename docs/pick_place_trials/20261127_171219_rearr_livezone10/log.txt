@@ -1,0 +1,1 @@
+session init refused: table height not stable: 4.2 mm spread over 5 captures (limit 3 mm); something is moving or the depth is bad

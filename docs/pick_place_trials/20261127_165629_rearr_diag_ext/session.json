@@ -1,0 +1,125 @@
+{
+ "live": true,
+ "init_ms": 2144.9,
+ "server_init": {
+  "ok": true,
+  "reason": "table 0.2394 m (config 0.2385, +0.9 mm), spread 1.1 mm over 5 captures, tilt 1.44 deg",
+  "captures": [
+   "20261127_165629",
+   "20261127_165630",
+   "20261127_165630_2",
+   "20261127_165631",
+   "20261127_165631_2"
+  ],
+  "capture_timing_ms": [
+   {
+    "frame_wait": 40.34,
+    "segment": 258.95,
+    "depth": 101.06,
+    "seg_and_depth": 259.1,
+    "parallel": true,
+    "save": 15.38,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.16,
+     "prompts": 111.67,
+     "total": 255.82
+    },
+    "depth_inference": 76.69,
+    "total": 315.03,
+    "wall": 315.36
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 44.9,
+    "seg_and_depth": 44.9,
+    "parallel": false,
+    "save": 14.13,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.16,
+     "prompts": 111.67,
+     "total": 255.82
+    },
+    "depth_inference": 36.8,
+    "total": 59.23,
+    "wall": 59.53
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 45.03,
+    "seg_and_depth": 45.04,
+    "parallel": false,
+    "save": 14.62,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.16,
+     "prompts": 111.67,
+     "total": 255.82
+    },
+    "depth_inference": 36.84,
+    "total": 59.89,
+    "wall": 60.23
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 45.77,
+    "seg_and_depth": 45.78,
+    "parallel": false,
+    "save": 15.08,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.16,
+     "prompts": 111.67,
+     "total": 255.82
+    },
+    "depth_inference": 36.98,
+    "total": 61.12,
+    "wall": 61.45
+   },
+   {
+    "frame_wait": 0.01,
+    "segment": 0.0,
+    "depth": 45.7,
+    "seg_and_depth": 45.7,
+    "parallel": false,
+    "save": 13.89,
+    "grasps": null,
+    "segment_detail": {
+     "image": 144.16,
+     "prompts": 111.67,
+     "total": 255.82
+    },
+    "depth_inference": 36.88,
+    "total": 59.86,
+    "wall": 60.2
+   }
+  ],
+  "timing_ms": {
+   "capture": 1612.7877829712816,
+   "table_init": 412.40755101898685,
+   "box_session": 119.6335349814035,
+   "total": 2144.828868971672
+  }
+ },
+ "init_captures": [
+  "20261127_165629",
+  "20261127_165630",
+  "20261127_165630_2",
+  "20261127_165631",
+  "20261127_165631_2"
+ ],
+ "harness_table_init_ms": 232.6,
+ "planner_cold_start_ms": 59887.6,
+ "planner_cold_start_detail_ms": {
+  "seed_pool": 72.2,
+  "load": 14831.8,
+  "grasp_planner_build": 27253.8,
+  "place_planner_build": 8566.4,
+  "warm_check_plan_cspace": 88.2,
+  "graspgen_load": 8864.3
+ }
+}

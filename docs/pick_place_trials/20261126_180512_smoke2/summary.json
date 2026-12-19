@@ -1,0 +1,38 @@
+{
+ "n": 1,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": 66534.8,
+ "median_place_plan_ms": 15125.3,
+ "median_trial_ms": 95619.4,
+ "median_exec_s_at_speed": 11.3,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "table_init": 1
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261112_130235",
+   "ok": false,
+   "stage": "table_init",
+   "reason": "spread 4.9 mm (max 3.0) / delta 0.6 mm (max 15.0)",
+   "table_top_z": 0.2391,
+   "table_spread_mm": 4.94,
+   "grasp_select_ms": 66534.8,
+   "grasp_motiongen_ms": 330.6,
+   "place_plan_ms": 15125.3,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": [
+    0.0,
+    0.3,
+    -0.3
+   ],
+   "exec_s_at_speed": 11.3,
+   "trial_ms": 95619.4,
+   "motion_sent": 0
+  }
+ ]
+}

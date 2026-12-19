@@ -1,0 +1,46 @@
+warm session: {'seed_pool': 36.5, 'load': 15113.0, 'grasp_planner_build': 26316.1, 'place_planner_build': 8219.2, 'warm_check_plan_cspace': 84.9, 'graspgen_load': 8561.9}
+=== pick/place trials 20261127_153953_boxpush35w: 10 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"source": "/home/aniket/Projects/Work/robot-integration/docs/pickplace_captures_1234_boxpush35w.json", "init_captures": ["20261127_123456", "20261127_123456_2", "20261127_123456_3", "20261127_123457", "20261127_123457_2"], "table_init_ms": 467.1, "planner_cold_start_ms": 58609.2, "planner_cold_start_detail_ms": {"seed_pool": 36.5, "load": 15113.0, "grasp_planner_build": 26316.1, "place_planner_build": 8219.2, "warm_check_plan_cspace": 84.9, "graspgen_load": 8561.9}}
+
+--- T01 capture 20261127_123558_boxpush35w
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush35w
+  ok   scan()
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush35w
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush35w
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['1']
+  FAIL grasp(object='remote_control_1') -> exception: AttributeError: 'DryRunInner' object has no attribute '_timed'
+  dry run: home not sent
+  ok   home()
+  grasp failed: re-perceiving on 20261127_123601_boxpush35w (one retry, dry run)
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601_boxpush35w
+  ok   scan()
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601_boxpush35w
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601_boxpush35w
+  cuRobo grasp selection: 13 perception candidate(s) on seg(s) ['1']
+  FAIL grasp(object='remote_control_1') -> exception: AttributeError: 'DryRunInner' object has no attribute '_timed'
+  dry run: home not sent
+  ok   home()

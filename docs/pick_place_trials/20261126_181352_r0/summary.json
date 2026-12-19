@@ -1,0 +1,53 @@
+{
+ "n": 2,
+ "passed": 0,
+ "consecutive_pass_from_end": 0,
+ "median_grasp_select_ms": null,
+ "median_place_plan_ms": null,
+ "median_trial_ms": null,
+ "median_exec_s_at_speed": null,
+ "min_place_margin_mm": null,
+ "failures_by_stage": {
+  "table_init": 2
+ },
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261112_130235",
+   "ok": false,
+   "stage": "table_init",
+   "reason": "only 2 usable table fit(s), need 3",
+   "table_top_z": null,
+   "table_spread_mm": null,
+   "grasp_select_ms": null,
+   "grasp_motiongen_ms": null,
+   "place_plan_ms": null,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": null,
+   "exec_s_at_speed": null,
+   "trial_ms": null,
+   "motion_sent": null
+  },
+  {
+   "trial": "T02",
+   "capture": "20261112_130259",
+   "ok": false,
+   "stage": "table_init",
+   "reason": "only 2 usable table fit(s), need 3",
+   "table_top_z": null,
+   "table_spread_mm": null,
+   "grasp_select_ms": null,
+   "grasp_motiongen_ms": null,
+   "place_plan_ms": null,
+   "place_margin_mm": null,
+   "place_error_xy_mm": null,
+   "drop_mm": null,
+   "grasp_settled_err_mm": null,
+   "exec_s_at_speed": null,
+   "trial_ms": null,
+   "motion_sent": null
+  }
+ ]
+}

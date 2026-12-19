@@ -1,0 +1,369 @@
+{
+ "ok": true,
+ "code": "",
+ "reason": "push -X lean +20 side +40: all legs collision-free and guarded",
+ "push": {
+  "direction_xy": [
+   -0.1183,
+   0.993
+  ],
+  "distance_m": 0.05,
+  "contact_xy": [
+   0.3554,
+   0.128
+  ],
+  "contact_z": 0.2535,
+  "hover_tcp": [
+   0.3424,
+   0.1875,
+   0.3606
+  ],
+  "start_tcp": [
+   0.3518,
+   0.108,
+   0.2606
+  ],
+  "end_tcp": [
+   0.3447,
+   0.1676,
+   0.2606
+  ],
+  "lift_tcp": [
+   0.3447,
+   0.1676,
+   0.3206
+  ],
+  "face": "-X",
+  "lean_deg": 20.0,
+  "side_lean_deg": 40.0,
+  "predicted_centre_xy": [
+   0.3474,
+   0.1952
+  ],
+  "predicted_yaw_deg": -173.2,
+  "obstacle_gap_before_mm": 10.2,
+  "obstacle_gap_after_mm": 60.2,
+  "notes": [
+   "face -X, lean +20 deg, side lean +40 deg; pushing face bottom 15.0 mm over the table (object 11.3 mm tall)"
+  ]
+ },
+ "legs": {
+  "nudge_approach": {
+   "points": 135,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "guard_min_clearance_mm": 53.5,
+    "guard_required_mm": 4.6,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   }
+  },
+  "nudge_descend": {
+   "points": 62,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   }
+  },
+  "nudge_push": {
+   "points": 27,
+   "dt": 0.23076923076923078,
+   "guard": {
+    "ok": true,
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   }
+  },
+  "nudge_lift": {
+   "points": 39,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   }
+  },
+  "nudge_home": {
+   "points": 153,
+   "dt": 0.05,
+   "guard": {
+    "ok": true,
+    "guard_min_clearance_mm": 53.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+   }
+  }
+ },
+ "checks": {
+  "object": {
+   "centre_xy": [
+    0.3533,
+    0.1456
+   ],
+   "length_m": 0.1261,
+   "width_m": 0.0354,
+   "height_m": 0.0113,
+   "yaw_deg": -173.2
+  },
+  "obstacle_gap_m": 0.0102,
+  "winner": {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "hover": {
+    "up_mm": 100,
+    "out_mm": 80
+   },
+   "nudge_approach": {
+    "guard_min_clearance_mm": 53.5,
+    "guard_required_mm": 4.6,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_descend": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_push": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_lift": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_home": {
+    "guard_min_clearance_mm": 53.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+   },
+   "push_line_dev_mm": 0.3,
+   "hand_to_swept_object_mm": 19.7
+  },
+  "ik_candidates": 72
+ },
+ "tried": [
+  {
+   "face": "+X",
+   "lean": -30.0,
+   "side_lean": -40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "end pose: cuRobo collision (closed fingers), +0.3 mm"
+  },
+  {
+   "face": "+X",
+   "lean": -30.0,
+   "side_lean": -30.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +3.8 mm"
+  },
+  {
+   "face": "+X",
+   "lean": -40.0,
+   "side_lean": -40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "end pose: cuRobo collision (closed fingers), +1.4 mm"
+  },
+  {
+   "face": "+X",
+   "lean": -40.0,
+   "side_lean": -30.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "end pose: cuRobo collision (closed fingers), +2.0 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 0.0,
+   "side_lean": 10.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +73.5 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 0.0,
+   "side_lean": 20.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +67.6 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 0.0,
+   "side_lean": 30.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +63.7 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 0.0,
+   "side_lean": 40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +83.1 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 10.0,
+   "side_lean": 10.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +43.2 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 10.0,
+   "side_lean": 20.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +32.8 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 10.0,
+   "side_lean": 30.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +17.3 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 10.0,
+   "side_lean": 40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +21.9 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 10.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +16.2 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 20.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +11.9 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 30.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "refused": "start pose: cuRobo collision (closed fingers), +7.7 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "hover": {
+    "up_mm": 100,
+    "out_mm": 40
+   },
+   "nudge_approach": {
+    "guard_min_clearance_mm": 53.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+   },
+   "refused": "nudge_descend: cuRobo collision (closed fingers), +4.7 mm"
+  },
+  {
+   "face": "-X",
+   "lean": 20.0,
+   "side_lean": 40.0,
+   "contact_band_mm": [
+    7.0,
+    11.3
+   ],
+   "hover": {
+    "up_mm": 100,
+    "out_mm": 80
+   },
+   "nudge_approach": {
+    "guard_min_clearance_mm": 53.5,
+    "guard_required_mm": 4.6,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_descend": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_push": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_lift": {
+    "guard_min_clearance_mm": 7.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(-0.012, 0.008, 0.005) vs static_table"
+   },
+   "nudge_home": {
+    "guard_min_clearance_mm": 53.0,
+    "guard_required_mm": 4.0,
+    "worst": "hand_tcp(0.012, -0.008, 0.005) vs static_table"
+   },
+   "push_line_dev_mm": 0.3,
+   "hand_to_swept_object_mm": 19.7
+  }
+ ],
+ "n_tried": 17,
+ "plan_ms": 47529.9
+}

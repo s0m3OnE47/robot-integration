@@ -1,0 +1,699 @@
+{
+ "trial": "T02",
+ "capture": "20261127_123601",
+ "dry_run": true,
+ "ok": false,
+ "stage": "nudge",
+ "reason": "start pose: cuRobo collision (closed fingers), +194.9 mm",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": true,
+   "reason": "table 0.2385 m (config 0.2385, +0.0 mm), spread 1.1 mm over 5 captures, tilt 1.11 deg",
+   "top_z": 0.23851104737092355,
+   "tilt_deg": 1.106391792527533,
+   "spread_mm": 1.0857852555040681,
+   "config_top_z": 0.2385,
+   "delta_mm": 0.0110473709235559,
+   "expected_cam_dist_mm": 519.8,
+   "expected_cam_angle_deg": 33.83,
+   "stamp": 1795767501.870438,
+   "plane": [
+    0.006895392466471025,
+    0.01709131998283661,
+    0.23670998435676738
+   ],
+   "n_points": 9794,
+   "captures": [
+    "20261127_123456",
+    "20261127_123456_2",
+    "20261127_123456_3",
+    "20261127_123457",
+    "20261127_123457_2"
+   ],
+   "source": "session table_init (once per session; reused while the watch passes)",
+   "session_init_ms": 372.4
+  }
+ },
+ "timing_ms": {
+  "table_init": 0.0,
+  "plan_runner": 21435.8,
+  "trial": 21945.7,
+  "capture": null
+ },
+ "warm_session": true,
+ "seed_pool": true,
+ "jaw_pitch_thin_deg": 25.0,
+ "report": {
+  "status": "aborted",
+  "instruction": "pick up the remote and put it in the box",
+  "reason": "abort() executed: nudge failed (no_push_plan); the hand is empty: home, abort, no second push",
+  "replans": 1,
+  "plans": [
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "template: remote_control_1 into box_2",
+    "attempt": 1,
+    "replan_of": null,
+    "continues": false,
+    "steps": 8,
+    "plan": [
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "nudge",
+      "args": {
+       "object": "remote_control_1",
+       "away_from": "box_2"
+      }
+     },
+     {
+      "skill": "scan",
+      "args": {}
+     },
+     {
+      "skill": "grasp",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "verify_hold",
+      "args": {
+       "object": "remote_control_1"
+      }
+     },
+     {
+      "skill": "place_in",
+      "args": {
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "verify_placed",
+      "args": {
+       "object": "remote_control_1",
+       "container": "box_2"
+      }
+     },
+     {
+      "skill": "home",
+      "args": {}
+     }
+    ]
+   },
+   {
+    "instruction": "pick up the remote and put it in the box",
+    "reason": "nudge failed (no_push_plan); the hand is empty: home, abort, no second push",
+    "attempt": 2,
+    "replan_of": "nudge",
+    "continues": false,
+    "steps": 2,
+    "plan": [
+     {
+      "skill": "home",
+      "args": {}
+     },
+     {
+      "skill": "abort",
+      "args": {}
+     }
+    ]
+   }
+  ],
+  "records": [
+   {
+    "plan": 1,
+    "call": {
+     "skill": "scan",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "scan",
+     "code": "ok",
+     "detail": "2 object(s)",
+     "duration_s": 0.084,
+     "evidence": {
+      "run_dir": "/home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601"
+     },
+     "outputs": {
+      "objects": {
+       "remote_control_1": {
+        "label": "remote_control_1",
+        "xyz": [
+         0.35215479196953337,
+         0.14525610757602866,
+         0.2475559893043171
+        ],
+        "yaw_rad": 0.1309,
+        "width_m": 0.0384,
+        "visible": true,
+        "graspable": true,
+        "label_yaw_rad": null,
+        "top_z": 0.251,
+        "label_up_possible": null
+       },
+       "box_2": {
+        "label": "box_2",
+        "xyz": [
+         0.39065148367939656,
+         0.010115926219656601,
+         0.3447436242428752
+        ],
+        "yaw_rad": 0.0178,
+        "width_m": null,
+        "visible": true,
+        "graspable": false,
+        "top_z": 0.3447436242428752,
+        "container": true
+       }
+      }
+     }
+    }
+   },
+   {
+    "plan": 1,
+    "call": {
+     "skill": "nudge",
+     "args": {
+      "object": "remote_control_1",
+      "away_from": "box_2"
+     }
+    },
+    "result": {
+     "ok": false,
+     "skill": "nudge",
+     "code": "no_push_plan",
+     "detail": "start pose: cuRobo collision (closed fingers), +194.9 mm",
+     "duration_s": 21.3508,
+     "evidence": {
+      "nudge_plan": {
+       "ok": false,
+       "code": "no_push_plan",
+       "reason": "start pose: cuRobo collision (closed fingers), +194.9 mm",
+       "push": null,
+       "legs": {},
+       "checks": {
+        "object": {
+         "centre_xy": [
+          0.3533,
+          0.1456
+         ],
+         "length_m": 0.1261,
+         "width_m": 0.0354,
+         "height_m": 0.0146,
+         "yaw_deg": -173.2
+        },
+        "obstacle_gap_m": 0.0102,
+        "ik_candidates": 141
+       },
+       "tried": [
+        {
+         "face": "-X",
+         "lean": 40.0,
+         "side_lean": 30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "end pose: cuRobo collision (closed fingers), +3.7 mm"
+        },
+        {
+         "face": "+X",
+         "lean": -30.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +4.1 mm"
+        },
+        {
+         "face": "+X",
+         "lean": -30.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +12.1 mm"
+        },
+        {
+         "face": "+X",
+         "lean": -40.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "end pose: cuRobo collision (closed fingers), +1.4 mm"
+        },
+        {
+         "face": "+X",
+         "lean": -40.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "end pose: cuRobo collision (closed fingers), +2.0 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 0.0,
+         "side_lean": 10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +264.2 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 0.0,
+         "side_lean": 20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +260.8 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 0.0,
+         "side_lean": 30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +342.6 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 0.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +403.9 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 10.0,
+         "side_lean": 10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +156.3 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 10.0,
+         "side_lean": 20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +143.1 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 10.0,
+         "side_lean": 30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +165.7 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 10.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +184.2 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +61.1 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +59.1 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +43.5 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 20.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +50.6 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 30.0,
+         "side_lean": 10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +6.5 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 30.0,
+         "side_lean": 20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +11.4 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 30.0,
+         "side_lean": 30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +10.5 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 30.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +3.9 mm"
+        },
+        {
+         "face": "-X",
+         "lean": 40.0,
+         "side_lean": 40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "end pose: cuRobo collision (closed fingers), +3.3 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 0.0,
+         "side_lean": -20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +234.8 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 0.0,
+         "side_lean": -10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +239.9 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 10.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +174.8 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 10.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +144.3 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 10.0,
+         "side_lean": -20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +135.6 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 10.0,
+         "side_lean": -10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +145.1 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 20.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +68.0 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 20.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +58.0 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 20.0,
+         "side_lean": -20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +56.1 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 20.0,
+         "side_lean": -10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +52.9 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 30.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +62.1 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 30.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +74.4 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 30.0,
+         "side_lean": -20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +48.9 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 30.0,
+         "side_lean": -10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +39.2 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 40.0,
+         "side_lean": -40.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +51.0 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 40.0,
+         "side_lean": -30.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +51.5 mm"
+        },
+        {
+         "face": "+Y",
+         "lean": 40.0,
+         "side_lean": -20.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +30.4 mm"
+        },
+        {
+         "face": "-Y",
+         "lean": 0.0,
+         "side_lean": 10.0,
+         "contact_band_mm": [
+          7.0,
+          14.6
+         ],
+         "refused": "start pose: cuRobo collision (closed fingers), +194.9 mm"
+        }
+       ],
+       "n_tried": 40,
+       "plan_ms": 21303.3
+      }
+     },
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "home",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "home",
+     "code": "ok",
+     "detail": "at home",
+     "duration_s": 0.0003,
+     "evidence": {},
+     "outputs": {}
+    }
+   },
+   {
+    "plan": 2,
+    "call": {
+     "skill": "abort",
+     "args": {}
+    },
+    "result": {
+     "ok": true,
+     "skill": "abort",
+     "code": "ok",
+     "detail": "stopped",
+     "duration_s": 0.0,
+     "evidence": {},
+     "outputs": {}
+    }
+   }
+  ]
+ },
+ "skills": [
+  {
+   "skill": "scan",
+   "ok": true,
+   "code": "ok",
+   "detail": "2 object(s)",
+   "ms": 84.0
+  },
+  {
+   "skill": "nudge",
+   "ok": false,
+   "code": "no_push_plan",
+   "detail": "start pose: cuRobo collision (closed fingers), +194.9 mm",
+   "ms": 21350.8
+  },
+  {
+   "skill": "home",
+   "ok": true,
+   "code": "ok",
+   "detail": "at home",
+   "ms": 0.3
+  },
+  {
+   "skill": "abort",
+   "ok": true,
+   "code": "ok",
+   "detail": "stopped",
+   "ms": 0.0
+  }
+ ],
+ "branches": [],
+ "legs": {},
+ "exec_s_total_at_speed": 0,
+ "speed_scale": 0.05,
+ "motion_sent": 0,
+ "workspace": {
+  "any_outside": false
+ },
+ "zones": {
+  "pick": "dry-run pick-zone extension 2026-11-27 (x <= 0.40)",
+  "place": "dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55)"
+ },
+ "grasp_sampler_cache_hits": 1
+}

@@ -1,0 +1,3 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,motion_sent
+T01,20261112_130235,False,table_init,"only 2 usable table fit(s), need 3",,,,,,,,,,,,
+T02,20261112_130259,False,table_init,"only 2 usable table fit(s), need 3",,,,,,,,,,,,

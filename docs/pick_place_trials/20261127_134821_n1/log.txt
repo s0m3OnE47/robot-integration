@@ -1,0 +1,63 @@
+warm session: {'seed_pool': 32.0, 'load': 14856.0, 'grasp_planner_build': 27018.9, 'place_planner_build': 8384.8, 'warm_check_plan_cspace': 89.0, 'graspgen_load': 8332.3}
+=== pick/place trials 20261127_134821_n1: 2 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"source": "docs/pickplace_captures_1234.json", "init_captures": ["20261127_123456", "20261127_123456_2", "20261127_123456_3", "20261127_123457", "20261127_123457_2"], "table_init_ms": 372.4, "planner_cold_start_ms": 58967.0, "planner_cold_start_detail_ms": {"seed_pool": 32.0, "load": 14856.0, "grasp_planner_build": 27018.9, "place_planner_build": 8384.8, "warm_check_plan_cspace": 89.0, "graspgen_load": 8332.3}}
+
+--- T01 capture 20261127_123558
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3460 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3460 MiB card total
+  nudge plan: OK (push -X lean +40 side +30: all legs collision-free and guarded) in 25601 ms, 24 tried
+  dry run: nudge_approach (151 points), guarded, NOT executed
+  dry run: nudge_descend (65 points), guarded, NOT executed
+  dry run: nudge_push (28 points), guarded, NOT executed
+  dry run: nudge_lift (55 points), guarded, NOT executed
+  dry run: nudge_home (185 points), guarded, NOT executed
+  nudge simulated: 20261127_123558_nudgesim_T01 (object moved [-6.  49.6] mm)
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1324 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    24 candidate(s) kept, 7 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_nudgesim_T01
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1324 px -> 31 candidates
+    24 candidate(s) kept, 7 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_nudgesim_T01
+  cuRobo grasp selection: 24 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 102 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 15 reachable grasp(s) (all_variants, elongation 4.05)
+  cuRobo reach seg 1: 4/32 feasible on the normal branch (1002 ms)
+    seg1#27: MotionGen failed (Planning to approach pose failed., 333.0 ms)
+    seg1#28: MotionGen failed (Planning to approach pose failed., 336.0 ms)
+    seg1#29: MotionGen failed (Planning to approach pose failed., 336.7 ms)
+    seg1#30: MotionGen failed (Planning to approach pose failed., 337.3 ms)
+  FAIL grasp(object='remote_control_1') -> no_plan: dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards
+  dry run: home not sent
+  ok   home()
+--- T01: FAIL at grasp dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards  [32048.9 ms planning]
+
+--- T02 capture 20261127_123601
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1298 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    13 candidate(s) kept, 18 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123601
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3462 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3462 MiB card total
+  nudge plan: REFUSED (start pose: cuRobo collision (closed fingers), +194.9 mm) in 21303 ms, 40 tried
+  FAIL nudge(object='remote_control_1', away_from='box_2') -> no_push_plan: start pose: cuRobo collision (closed fingers), +194.9 mm
+  dry run: home not sent
+  ok   home()
+--- T02: FAIL at nudge start pose: cuRobo collision (closed fingers), +194.9 mm  [21945.7 ms planning]
+
+=== 0/2 passed; failures by stage {'grasp': 1, 'nudge': 1}; median select None ms, place plan None ms, trial 26997.3 ms (max 32048.9), end to end None ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_134821_n1

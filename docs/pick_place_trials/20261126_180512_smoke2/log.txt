@@ -1,0 +1,32 @@
+=== pick/place trials 20261126_180512_smoke2: 1 trial(s), DRY RUN, api local ===
+
+--- T01 capture 20261112_130235
+  table init: top 0.2391 m (spread 4.94 mm, delta 0.6 mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (brush): 2393 px -> 22 candidates
+    seg 2 (remote control): 1718 px -> 33 candidates
+    19 candidate(s) kept, 36 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130235
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 2 (remote control): 1718 px -> 33 candidates
+    12 candidate(s) kept, 21 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261112_130235
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['2']
+  vram: perception models closed, before cuRobo: 1710 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 26.2 s
+  vram: cuRobo loaded: 3268 MiB card total
+  cuRobo world for seg 2: table + 2 head boxes + 342 FFS voxels (target cut out)
+  reach-aware sampler seg 2: 13 reachable grasp(s) (straight, elongation 3.44)
+  cuRobo reach seg 2: 23/23 feasible on the normal branch (1162 ms)
+  table guard curobo_approach: min clearance +53.9 mm (need 37) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.6 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.6 mm (need 4) at hand_tcp(0.0, 0.04, 0.005) -> ok
+    seg2#4 [perception] TCP [0.2845, 0.1235, 0.2521] width 39.6 mm: MotionGen ok in 330.6 ms; guards: approach ok (53.9 mm), grasp ok (4.6 mm), lift ok (4.6 mm)
+  ok   grasp(object='remote_control_2')
+  ok   verify_hold(object='remote_control_2')
+  place plan: REFUSED (droop compensation: cannot compensate: dls: 13 seeds, 2 unreachable, 0 not converged (best residual 0.2 mm), 0 off the normal branch, 11 within 0.03 rad of a stop, 0 rejected) in 15125 ms
+  FAIL place_in(container='box_900') -> unreachable: droop compensation: cannot compensate: dls: 13 seeds, 2 unreachable, 0 not converged (best residual 0.2 mm), 0 off the normal branch, 11 within 0.03 rad of a stop, 0 rejected
+--- T01: FAIL at table_init spread 4.9 mm (max 3.0) / delta 0.6 mm (max 15.0)
+
+=== 0/1 passed; failures by stage {'table_init': 1}; median select 66534.8 ms, place plan 15125.3 ms, trial 95619.4 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261126_180512_smoke2

@@ -1,0 +1,58 @@
+warm session: {'seed_pool': 72.2, 'load': 14831.8, 'grasp_planner_build': 27253.8, 'place_planner_build': 8566.4, 'warm_check_plan_cspace': 88.2, 'graspgen_load': 8864.3}
+=== pick/place trials 20261127_165629_rearr_diag_ext: 2 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"live": true, "init_ms": 2144.9, "server_init": {"ok": true, "reason": "table 0.2394 m (config 0.2385, +0.9 mm), spread 1.1 mm over 5 captures, tilt 1.44 deg", "captures": ["20261127_165629", "20261127_165630", "20261127_165630_2", "20261127_165631", "20261127_165631_2"], "capture_timing_ms": [{"frame_wait": 40.34, "segment": 258.95, "depth": 101.06, "seg_and_depth": 259.1, "parallel": true, "save": 15.38, "grasps": null, "segment_detail": {"image": 144.16, "prompts": 111.67, "total": 255.82}, "depth_inference": 76.69, "total": 315.03, "wall": 315.36}, {"frame_wait": 0.01, "segment": 0.0, "de
+
+--- T01 capture 20261127_165732
+  table init: top 0.2394 m (spread 1.051450183121666 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165732
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8006 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8006 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1441 px -> 27 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165732
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1441 px -> 27 candidates
+    14 candidate(s) kept, 13 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165732
+  cuRobo grasp selection: 14 perception candidate(s) on seg(s) ['1']
+  FAIL grasp(object='remote_control_1') -> exception: ModuleNotFoundError: No module named 'scipy'
+  dry run: home not sent
+  ok   home()
+--- T01: FAIL at grasp ModuleNotFoundError: No module named 'scipy'  [788.3 ms planning, 1125.4 ms end to end]
+
+--- T02 capture 20261127_165733
+  table init: top 0.2394 m (spread 1.051450183121666 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165733
+  ok   scan()
+  vram: perception models closed, before cuRobo: 8005 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 8005 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165733
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1439 px -> 29 candidates
+    23 candidate(s) kept, 6 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_165733
+  cuRobo grasp selection: 23 perception candidate(s) on seg(s) ['1']
+  FAIL grasp(object='remote_control_1') -> exception: ModuleNotFoundError: No module named 'scipy'
+  dry run: home not sent
+  ok   home()
+--- T02: FAIL at grasp ModuleNotFoundError: No module named 'scipy'  [795.2 ms planning, 1120.7 ms end to end]
+
+=== 0/2 passed; failures by stage {'grasp': 2}; median select None ms, place plan None ms, trial 791.8 ms (max 795.2), end to end 1123.1 ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_165629_rearr_diag_ext

@@ -1,45 +1,43 @@
 == geometry (checked, not assumed)
 desk plane z = 0.2123 m; shoulder z = 0.697
-fingertip in TCP frame = [-0.0, 0.0055, 0.0055]  (tool-axis offset +5.5 mm)
+fingertip in TCP frame = [0.0, 0.0055, 0.0055]  (tool-axis offset +5.5 mm)
   the brief said the tips hang 30 mm below the TCP; the URDF puts the finger
   mesh 0.0805 m along the tool axis from a link frame 0.075 m behind the TCP,
   and live TF agrees with that, so the tips are 5.5 mm PAST the TCP.
 
 tilt vs desk clearance at the grasp (fingertip = lowest point):
-    45 deg  -> tips z = 0.2462 m, clearance +33.9 mm
-    60 deg  -> tips z = 0.2474 m, clearance +35.1 mm
+    60 deg  -> tips z = 0.2374 m, clearance +25.1 mm
 
 == collision world: 19 objects from the live planning scene
-tilt   45 deg: 0/8 hops plan, fingertip clearance +33.9 mm, stopped at pregrasp/pregrasp (MoveIt error_code=99999)
-tilt   60 deg: 8/8 hops plan, fingertip clearance +35.1 mm
+tilt   60 deg: 8/8 hops plan, fingertip clearance +25.1 mm
 
-== chosen tilt: 60 deg (fingertip clearance +35.1 mm, grasp raised 10 mm, tolerance 3 mm)
+== chosen tilt: 60 deg (fingertip clearance +25.1 mm, grasp raised 0 mm, tolerance 3 mm)
 
-== per-hop clearance (20 mm threshold, every waypoint)
-  pregrasp/pregrasp  104 wp  10.21 s  min clearance    27.0 mm  OK
-  grasp/grasp        29 wp   2.77 s  min clearance   132.7 mm  OK
-  lift/lift          34 wp   3.28 s  min clearance   132.7 mm  OK
-  transit/transit_1   36 wp   3.45 s  min clearance   120.1 mm  OK
-  transit/transit_2   19 wp   1.71 s  min clearance    88.6 mm  OK
-  transit/transit_3   22 wp   2.02 s  min clearance    73.7 mm  OK
-  transit/transit_4   20 wp   1.87 s  min clearance    64.7 mm  OK
-  descend/descend_1   15 wp   1.36 s  min clearance    38.6 mm  OK
-  -- pregrasp  104 wp  10.21 s  worst    27.0 mm  OK
-  -- grasp      29 wp   2.77 s  worst   132.7 mm  OK
-  -- lift       34 wp   3.28 s  worst   132.7 mm  OK
-  -- transit    97 wp   9.05 s  worst    64.7 mm  OK
-  -- descend    15 wp   1.36 s  worst    38.6 mm  OK
+== per-hop clearance (15 mm threshold, every waypoint)
+  pregrasp/pregrasp  118 wp  11.64 s  min clearance    16.5 mm  OK
+  grasp/grasp        30 wp   2.85 s  min clearance   140.7 mm  OK
+  lift/lift          36 wp   3.41 s  min clearance   136.3 mm  OK
+  transit/transit_1   24 wp   2.22 s  min clearance   123.1 mm  OK
+  transit/transit_2   23 wp   2.16 s  min clearance    92.4 mm  OK
+  transit/transit_3   23 wp   2.17 s  min clearance    74.5 mm  OK
+  transit/transit_4   19 wp   1.79 s  min clearance    65.9 mm  OK
+  descend/descend_1   15 wp   1.35 s  min clearance    38.2 mm  OK
+  -- pregrasp  118 wp  11.64 s  worst    16.5 mm  OK
+  -- grasp      30 wp   2.85 s  worst   140.7 mm  OK
+  -- lift       36 wp   3.41 s  worst   136.3 mm  OK
+  -- transit    89 wp   8.34 s  worst    65.9 mm  OK
+  -- descend    15 wp   1.35 s  worst    38.2 mm  OK
 
 == droop compensation (GravityModel, predicted steady state)
-  pregrasp/pregrasp    target z 0.2951  commanded z 0.3163  predicted droop (-25.1, -0.5, -21.3) mm
-  grasp/grasp          target z 0.2501  commanded z 0.2926  predicted droop (-48.5, -4.1, -42.5) mm
-  lift/lift            target z 0.3523  commanded z 0.3933  predicted droop (-37.2, +8.7, -41.0) mm
-  transit/transit_1    target z 0.3523  commanded z 0.3948  predicted droop (-37.4, +10.2, -42.5) mm
+  pregrasp/pregrasp    target z 0.2851  commanded z 0.3066  predicted droop (-26.2, -0.7, -21.6) mm
+  grasp/grasp          target z 0.2401  commanded z 0.2826  predicted droop (-49.4, -6.0, -42.6) mm
+  lift/lift            target z 0.3523  commanded z 0.3933  predicted droop (-37.2, +8.8, -41.0) mm
+  transit/transit_1    target z 0.3523  commanded z 0.3949  predicted droop (-37.4, +10.3, -42.5) mm
   transit/transit_2    target z 0.3523  commanded z 0.3966  predicted droop (-37.8, +11.7, -44.3) mm
-  transit/transit_3    target z 0.3523  commanded z 0.3985  predicted droop (-38.2, +13.0, -46.2) mm
-  transit/transit_4    target z 0.3523  commanded z 0.4003  predicted droop (-38.1, +14.3, -48.0) mm
-  descend/descend_1    target z 0.3253  commanded z 0.3732  predicted droop (-40.3, +15.5, -47.9) mm
-  grasp: predicted ACTUAL z = 0.2501 m vs remote centre 0.2401 m (error +10.0 mm)
+  transit/transit_3    target z 0.3523  commanded z 0.3986  predicted droop (-38.2, +13.1, -46.2) mm
+  transit/transit_4    target z 0.3523  commanded z 0.4003  predicted droop (-38.1, +14.4, -48.0) mm
+  descend/descend_1    target z 0.3253  commanded z 0.3732  predicted droop (-40.3, +15.6, -47.9) mm
+  grasp: predicted ACTUAL z = 0.2400 m vs remote centre 0.2401 m (error -0.1 mm)
 
 == what the world looked like at planning time
   19 collision objects, source: live planning scene. The clearance check
@@ -47,16 +45,16 @@ tilt   60 deg: 8/8 hops plan, fingertip clearance +35.1 mm
   desk slab, remote and tape.
 
 == per-leg detail (hops inside)
-  pregrasp   104 wp  10.21 s  worst    27.0 mm  OK
-      pregrasp      104 wp  10.21 s     27.0 mm  OK
-  grasp       29 wp   2.77 s  worst   132.7 mm  OK
-      grasp          29 wp   2.77 s    132.7 mm  OK
-  lift        34 wp   3.28 s  worst   132.7 mm  OK
-      lift           34 wp   3.28 s    132.7 mm  OK
-  transit     97 wp   9.05 s  worst    64.7 mm  OK
-      transit_1      36 wp   3.45 s    120.1 mm  OK
-      transit_2      19 wp   1.71 s     88.6 mm  OK
-      transit_3      22 wp   2.02 s     73.7 mm  OK
-      transit_4      20 wp   1.87 s     64.7 mm  OK
-  descend     15 wp   1.36 s  worst    38.6 mm  OK
-      descend_1      15 wp   1.36 s     38.6 mm  OK
+  pregrasp   118 wp  11.64 s  worst    16.5 mm  OK
+      pregrasp      118 wp  11.64 s     16.5 mm  OK
+  grasp       30 wp   2.85 s  worst   140.7 mm  OK
+      grasp          30 wp   2.85 s    140.7 mm  OK
+  lift        36 wp   3.41 s  worst   136.3 mm  OK
+      lift           36 wp   3.41 s    136.3 mm  OK
+  transit     89 wp   8.34 s  worst    65.9 mm  OK
+      transit_1      24 wp   2.22 s    123.1 mm  OK
+      transit_2      23 wp   2.16 s     92.4 mm  OK
+      transit_3      23 wp   2.17 s     74.5 mm  OK
+      transit_4      19 wp   1.79 s     65.9 mm  OK
+  descend     15 wp   1.35 s  worst    38.2 mm  OK
+      descend_1      15 wp   1.35 s     38.2 mm  OK

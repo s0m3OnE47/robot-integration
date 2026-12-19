@@ -1,0 +1,455 @@
+{
+ "n": 11,
+ "passed": 11,
+ "consecutive_pass_from_end": 11,
+ "median_grasp_select_ms": 2589.3,
+ "median_place_plan_ms": 1898.0,
+ "median_trial_ms": 5503.2,
+ "median_end_to_end_ms": null,
+ "max_trial_ms": 23167.6,
+ "median_exec_s_at_speed": 37.7,
+ "min_place_margin_mm": 12.7,
+ "failures_by_stage": {},
+ "rows": [
+  {
+   "trial": "T01",
+   "capture": "20261127_123558_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 3727.1,
+   "grasp_motiongen_ms": 191.7,
+   "place_plan_ms": 10523.5,
+   "place_margin_mm": 13.3,
+   "place_error_xy_mm": [
+    47.9,
+    18.9
+   ],
+   "drop_mm": 124.2,
+   "grasp_settled_err_mm": [
+    0.7,
+    -3.3,
+    -0.5
+   ],
+   "exec_s_at_speed": 37.0,
+   "trial_ms": 15170.4,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4377,
+    -0.0058
+   ],
+   "watch_dz_mm": -1.36,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T02",
+   "capture": "20261127_123601_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2366.2,
+   "grasp_motiongen_ms": 190.5,
+   "place_plan_ms": 1862.4,
+   "place_margin_mm": 13.0,
+   "place_error_xy_mm": [
+    57.9,
+    19.2
+   ],
+   "drop_mm": 125.2,
+   "grasp_settled_err_mm": [
+    0.7,
+    -0.1,
+    0.3
+   ],
+   "exec_s_at_speed": 39.4,
+   "trial_ms": 5140.8,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4477,
+    -0.0055
+   ],
+   "watch_dz_mm": -1.24,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T03",
+   "capture": "20261127_123603_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2512.7,
+   "grasp_motiongen_ms": 194.7,
+   "place_plan_ms": 1900.7,
+   "place_margin_mm": 12.7,
+   "place_error_xy_mm": [
+    48.3,
+    19.0
+   ],
+   "drop_mm": 124.3,
+   "grasp_settled_err_mm": [
+    0.5,
+    -3.2,
+    -0.2
+   ],
+   "exec_s_at_speed": 37.0,
+   "trial_ms": 5286.0,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4381,
+    -0.0057
+   ],
+   "watch_dz_mm": -0.64,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T04",
+   "capture": "20261127_123606_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 5493.5,
+   "grasp_motiongen_ms": 196.0,
+   "place_plan_ms": 1948.3,
+   "place_margin_mm": 13.4,
+   "place_error_xy_mm": [
+    48.2,
+    19.2
+   ],
+   "drop_mm": 124.0,
+   "grasp_settled_err_mm": [
+    0.6,
+    -3.2,
+    -0.8
+   ],
+   "exec_s_at_speed": 37.1,
+   "trial_ms": 8317.8,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.438,
+    -0.0055
+   ],
+   "watch_dz_mm": -1.26,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T05",
+   "capture": "20261127_123608_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 6249.3,
+   "grasp_motiongen_ms": 196.4,
+   "place_plan_ms": 1877.8,
+   "place_margin_mm": 13.0,
+   "place_error_xy_mm": [
+    58.8,
+    19.5
+   ],
+   "drop_mm": 125.2,
+   "grasp_settled_err_mm": [
+    0.2,
+    -0.1,
+    0.1
+   ],
+   "exec_s_at_speed": 38.2,
+   "trial_ms": 9001.4,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4486,
+    -0.0052
+   ],
+   "watch_dz_mm": -1.37,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T06",
+   "capture": "20261127_123611_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2422.7,
+   "grasp_motiongen_ms": 196.2,
+   "place_plan_ms": 1898.0,
+   "place_margin_mm": 13.3,
+   "place_error_xy_mm": [
+    48.2,
+    18.7
+   ],
+   "drop_mm": 124.3,
+   "grasp_settled_err_mm": [
+    0.1,
+    -3.1,
+    -0.7
+   ],
+   "exec_s_at_speed": 37.2,
+   "trial_ms": 5319.9,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4379,
+    -0.006
+   ],
+   "watch_dz_mm": -1.18,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T07R",
+   "capture": "20261127_123616_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2516.3,
+   "grasp_motiongen_ms": 196.5,
+   "place_plan_ms": 1884.3,
+   "place_margin_mm": 12.9,
+   "place_error_xy_mm": [
+    58.2,
+    19.3
+   ],
+   "drop_mm": 125.2,
+   "grasp_settled_err_mm": [
+    -0.2,
+    -0.4,
+    0.4
+   ],
+   "exec_s_at_speed": 38.1,
+   "trial_ms": 5393.4,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.448,
+    -0.0054
+   ],
+   "watch_dz_mm": -1.43,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T08",
+   "capture": "20261127_123616_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2721.1,
+   "grasp_motiongen_ms": 197.9,
+   "place_plan_ms": 1946.9,
+   "place_margin_mm": 12.9,
+   "place_error_xy_mm": [
+    58.2,
+    19.3
+   ],
+   "drop_mm": 125.2,
+   "grasp_settled_err_mm": [
+    0.0,
+    0.1,
+    -0.6
+   ],
+   "exec_s_at_speed": 38.0,
+   "trial_ms": 5536.4,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.448,
+    -0.0054
+   ],
+   "watch_dz_mm": -1.43,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T09",
+   "capture": "20261127_123619_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2583.3,
+   "grasp_motiongen_ms": 193.1,
+   "place_plan_ms": 1888.8,
+   "place_margin_mm": 14.1,
+   "place_error_xy_mm": [
+    57.4,
+    19.1
+   ],
+   "drop_mm": 124.9,
+   "grasp_settled_err_mm": [
+    0.6,
+    0.1,
+    -0.1
+   ],
+   "exec_s_at_speed": 37.7,
+   "trial_ms": 5503.2,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.4472,
+    -0.0055
+   ],
+   "watch_dz_mm": -1.07,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T10",
+   "capture": "20261127_123622_boxpush35w",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2589.3,
+   "grasp_motiongen_ms": 194.8,
+   "place_plan_ms": 1885.3,
+   "place_margin_mm": 13.0,
+   "place_error_xy_mm": [
+    58.2,
+    19.5
+   ],
+   "drop_mm": 125.1,
+   "grasp_settled_err_mm": [
+    0.6,
+    -0.4,
+    -0.1
+   ],
+   "exec_s_at_speed": 37.9,
+   "trial_ms": 5459.3,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.3961,
+    -0.0026,
+    0.3835
+   ],
+   "landing_centre_xy": [
+    0.448,
+    -0.0052
+   ],
+   "watch_dz_mm": -0.71,
+   "workspace": "pick: inside approved workspace; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  },
+  {
+   "trial": "T11",
+   "capture": "20261127_111024",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "table_top_z": 0.23851104737092355,
+   "table_spread_mm": 1.0857852555040681,
+   "grasp_select_ms": 2970.5,
+   "grasp_motiongen_ms": 189.0,
+   "place_plan_ms": 19180.2,
+   "place_margin_mm": 19.0,
+   "place_error_xy_mm": [
+    -62.3,
+    -8.1
+   ],
+   "drop_mm": 114.6,
+   "grasp_settled_err_mm": [
+    0.3,
+    3.2,
+    0.0
+   ],
+   "exec_s_at_speed": 36.5,
+   "trial_ms": 23167.6,
+   "capture_ms": null,
+   "end_to_end_ms": null,
+   "place_kind": "drop",
+   "release_tcp": [
+    0.2935,
+    -0.1253,
+    0.4157
+   ],
+   "landing_centre_xy": [
+    0.3276,
+    -0.1441
+   ],
+   "watch_dz_mm": -1.19,
+   "workspace": "pick: outside approved workspace, dry-run extension; place: outside approved workspace, dry-run extension",
+   "motion_sent": 0
+  }
+ ]
+}

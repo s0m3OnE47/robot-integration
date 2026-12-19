@@ -1,0 +1,26 @@
+{
+ "trial": "T01",
+ "capture": "20261112_130235",
+ "dry_run": true,
+ "ok": false,
+ "stage": "table_init",
+ "reason": "spread 6.0 mm (max 3.0) / delta 0.6 mm (max 15.0)",
+ "phases": {},
+ "table": {
+  "init": {
+   "ok": false,
+   "top_z": 0.2391,
+   "spread_mm": 5.95,
+   "delta_vs_config_mm": 0.6,
+   "n_points": 1805,
+   "rms_mm": 9.8,
+   "tilt_deg": 0.65,
+   "source": "local",
+   "reason": "spread 6.0 mm (max 3.0) / delta 0.6 mm (max 15.0)"
+  }
+ },
+ "timing_ms": {
+  "table_init": 184.2,
+  "capture": null
+ }
+}

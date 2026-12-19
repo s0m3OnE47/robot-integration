@@ -1,0 +1,2 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,capture_ms,end_to_end_ms,place_kind,release_tcp,landing_centre_xy,watch_dz_mm,workspace,motion_sent
+T01,20261127_123558_boxpush50w,False,place_in,RuntimeError: cuRobo world failed: ValueError: Cuboid already exists with name: box_flap_0,0.23851104737092355,1.0857852555040681,3898.7,195.2,0.0,,,,"[-0.2, -0.9, -0.0]",13.9,28468.4,,,,,,-1.32,pick: inside approved workspace,0

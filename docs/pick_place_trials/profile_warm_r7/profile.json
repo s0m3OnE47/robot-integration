@@ -1,0 +1,462 @@
+{
+ "cold_session_ms": 67808.5,
+ "trials": [
+  {
+   "trial": "P01",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "trial_ms": 12615.0,
+   "timing_ms": {
+    "table_init": 281.8,
+    "plan_runner": 11547.6,
+    "trial": 12614.9
+   }
+  },
+  {
+   "trial": "P02",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "trial_ms": 8630.3,
+   "timing_ms": {
+    "table_init": 196.9,
+    "plan_runner": 7675.2,
+    "trial": 8630.2
+   }
+  },
+  {
+   "trial": "P03",
+   "ok": true,
+   "stage": "done",
+   "reason": "",
+   "trial_ms": 8313.0,
+   "timing_ms": {
+    "table_init": 155.3,
+    "plan_runner": 7411.1,
+    "trial": 8312.9
+   }
+  }
+ ],
+ "stages": [
+  {
+   "stage": "CuroboReach.plan_grasp",
+   "calls": 5,
+   "total_ms": 30060.0,
+   "first_ms": 28894.6,
+   "later_median_ms": 296.3,
+   "per_trial_ms": 10020.0
+  },
+  {
+   "stage": "CuroboReach.reach",
+   "calls": 12,
+   "total_ms": 17755.8,
+   "first_ms": 4793.6,
+   "later_median_ms": 804.3,
+   "per_trial_ms": 5918.6
+  },
+  {
+   "stage": "BranchFirstReach.__init__",
+   "calls": 1,
+   "total_ms": 17204.5,
+   "first_ms": 17204.5,
+   "later_median_ms": null,
+   "per_trial_ms": 5734.8
+  },
+  {
+   "stage": "CuroboReach.__init__",
+   "calls": 1,
+   "total_ms": 17204.5,
+   "first_ms": 17204.5,
+   "later_median_ms": null,
+   "per_trial_ms": 5734.8
+  },
+  {
+   "stage": "RealBackend.grasp",
+   "calls": 3,
+   "total_ms": 14883.6,
+   "first_ms": 7445.1,
+   "later_median_ms": 3916.1,
+   "per_trial_ms": 4961.2
+  },
+  {
+   "stage": "CuroboPickExecutor.select_candidate",
+   "calls": 3,
+   "total_ms": 14766.6,
+   "first_ms": 7407.2,
+   "later_median_ms": 3875.2,
+   "per_trial_ms": 4922.2
+  },
+  {
+   "stage": "RealBackend.place_in",
+   "calls": 3,
+   "total_ms": 11462.5,
+   "first_ms": 4008.7,
+   "later_median_ms": 3794.3,
+   "per_trial_ms": 3820.8
+  },
+  {
+   "stage": "CuroboPickExecutor.plan_place",
+   "calls": 3,
+   "total_ms": 11304.0,
+   "first_ms": 3945.6,
+   "later_median_ms": 3746.9,
+   "per_trial_ms": 3768.0
+  },
+  {
+   "stage": "CuroboReach.attach",
+   "calls": 7,
+   "total_ms": 9161.5,
+   "first_ms": 9144.8,
+   "later_median_ms": 2.8,
+   "per_trial_ms": 3053.8
+  },
+  {
+   "stage": "CuroboReach.set_world",
+   "calls": 7,
+   "total_ms": 8634.7,
+   "first_ms": 52.0,
+   "later_median_ms": 1427.6,
+   "per_trial_ms": 2878.2
+  },
+  {
+   "stage": "CuroboReach.ik",
+   "calls": 48,
+   "total_ms": 8117.2,
+   "first_ms": 3642.3,
+   "later_median_ms": 6.4,
+   "per_trial_ms": 2705.7
+  },
+  {
+   "stage": "CuroboPickExecutor._reach_aware",
+   "calls": 3,
+   "total_ms": 6449.3,
+   "first_ms": 4817.1,
+   "later_median_ms": 817.6,
+   "per_trial_ms": 2149.8
+  },
+  {
+   "stage": "pipeline.reach_aware_sampler.sample_reachable_long",
+   "calls": 3,
+   "total_ms": 6433.2,
+   "first_ms": 4811.6,
+   "later_median_ms": 811.8,
+   "per_trial_ms": 2144.4
+  },
+  {
+   "stage": "GravityModel.compensate",
+   "calls": 19,
+   "total_ms": 5152.5,
+   "first_ms": 211.5,
+   "later_median_ms": 270.3,
+   "per_trial_ms": 1717.5
+  },
+  {
+   "stage": "CuroboPickExecutor._world_for",
+   "calls": 3,
+   "total_ms": 4528.9,
+   "first_ms": 1478.3,
+   "later_median_ms": 1569.3,
+   "per_trial_ms": 1509.6
+  },
+  {
+   "stage": "CuroboReach.plan_cspace",
+   "calls": 17,
+   "total_ms": 2586.6,
+   "first_ms": 89.8,
+   "later_median_ms": 158.6,
+   "per_trial_ms": 862.2
+  },
+  {
+   "stage": "pipeline.perceive.perception_from_run",
+   "calls": 9,
+   "total_ms": 1730.2,
+   "first_ms": 525.3,
+   "later_median_ms": 40.8,
+   "per_trial_ms": 576.7
+  },
+  {
+   "stage": "run_instruction.world_from_capture",
+   "calls": 3,
+   "total_ms": 1499.6,
+   "first_ms": 527.9,
+   "later_median_ms": 490.9,
+   "per_trial_ms": 499.9
+  },
+  {
+   "stage": "run_instruction.build_dry_backend",
+   "calls": 3,
+   "total_ms": 769.5,
+   "first_ms": 250.0,
+   "later_median_ms": 259.8,
+   "per_trial_ms": 256.5
+  },
+  {
+   "stage": "pipeline.pickplace_perception.table_init",
+   "calls": 3,
+   "total_ms": 633.9,
+   "first_ms": 281.7,
+   "later_median_ms": 196.9,
+   "per_trial_ms": 211.3
+  },
+  {
+   "stage": "TrajectoryGuard.__call__",
+   "calls": 26,
+   "total_ms": 428.2,
+   "first_ms": 15.8,
+   "later_median_ms": 13.5,
+   "per_trial_ms": 142.7
+  },
+  {
+   "stage": "CuroboReach.collide",
+   "calls": 6,
+   "total_ms": 380.5,
+   "first_ms": 368.5,
+   "later_median_ms": 2.5,
+   "per_trial_ms": 126.8
+  },
+  {
+   "stage": "pipeline.pickplace_perception.table_watch",
+   "calls": 6,
+   "total_ms": 317.5,
+   "first_ms": 52.3,
+   "later_median_ms": 50.6,
+   "per_trial_ms": 105.8
+  },
+  {
+   "stage": "CuroboPickExecutor._guard_legs",
+   "calls": 4,
+   "total_ms": 140.1,
+   "first_ms": 33.7,
+   "later_median_ms": 35.9,
+   "per_trial_ms": 46.7
+  },
+  {
+   "stage": "RealBackend.scan",
+   "calls": 3,
+   "total_ms": 122.7,
+   "first_ms": 39.5,
+   "later_median_ms": 42.2,
+   "per_trial_ms": 40.9
+  },
+  {
+   "stage": "pipeline.place_box.check_held_object",
+   "calls": 6,
+   "total_ms": 105.0,
+   "first_ms": 26.9,
+   "later_median_ms": 11.1,
+   "per_trial_ms": 35.0
+  },
+  {
+   "stage": "CuroboReach.detach",
+   "calls": 7,
+   "total_ms": 4.3,
+   "first_ms": 0.6,
+   "later_median_ms": 0.6,
+   "per_trial_ms": 1.4
+  },
+  {
+   "stage": "CuroboReach.fk",
+   "calls": 5,
+   "total_ms": 4.1,
+   "first_ms": 1.0,
+   "later_median_ms": 0.7,
+   "per_trial_ms": 1.4
+  },
+  {
+   "stage": "pick_place_trials.predicted_placement",
+   "calls": 6,
+   "total_ms": 2.8,
+   "first_ms": 0.6,
+   "later_median_ms": 0.4,
+   "per_trial_ms": 0.9
+  },
+  {
+   "stage": "RealBackend.verify_placed",
+   "calls": 3,
+   "total_ms": 1.5,
+   "first_ms": 0.6,
+   "later_median_ms": 0.5,
+   "per_trial_ms": 0.5
+  },
+  {
+   "stage": "RealBackend.home",
+   "calls": 3,
+   "total_ms": 0.9,
+   "first_ms": 0.3,
+   "later_median_ms": 0.3,
+   "per_trial_ms": 0.3
+  },
+  {
+   "stage": "RealBackend.verify_hold",
+   "calls": 3,
+   "total_ms": 0.3,
+   "first_ms": 0.1,
+   "later_median_ms": 0.1,
+   "per_trial_ms": 0.1
+  }
+ ],
+ "stage_by_trial_ms": {
+  "CuroboReach.__init__": [
+   0,
+   0,
+   0
+  ],
+  "BranchFirstReach.__init__": [
+   0,
+   0,
+   0
+  ],
+  "GravityModel.compensate": [
+   1794.1,
+   1558.1,
+   1588.9
+  ],
+  "CuroboReach.set_world": [
+   2853.9,
+   2858.3,
+   2870.5
+  ],
+  "CuroboReach.fk": [
+   0.7,
+   1.8,
+   0.6
+  ],
+  "CuroboReach.plan_grasp": [
+   278.0,
+   588.3,
+   299.1
+  ],
+  "CuroboReach.attach": [
+   5.7,
+   5.6,
+   5.4
+  ],
+  "CuroboReach.plan_cspace": [
+   792.3,
+   806.1,
+   810.1
+  ],
+  "CuroboReach.detach": [
+   1.3,
+   1.2,
+   1.2
+  ],
+  "pipeline.pickplace_perception.table_init": [
+   281.7,
+   196.9,
+   155.2
+  ],
+  "pipeline.perceive.perception_from_run": [
+   602.2,
+   569.7,
+   558.4
+  ],
+  "run_instruction.world_from_capture": [
+   527.9,
+   490.9,
+   480.8
+  ],
+  "run_instruction.build_dry_backend": [
+   250.0,
+   259.7,
+   259.8
+  ],
+  "RealBackend.scan": [
+   39.5,
+   41.0,
+   42.2
+  ],
+  "pipeline.pickplace_perception.table_watch": [
+   115.1,
+   104.7,
+   97.6
+  ],
+  "CuroboPickExecutor._world_for": [
+   1478.3,
+   1569.3,
+   1481.3
+  ],
+  "CuroboReach.ik": [
+   5110.0,
+   1496.8,
+   1510.4
+  ],
+  "CuroboReach.collide": [
+   371.0,
+   5.1,
+   4.4
+  ],
+  "CuroboReach.reach": [
+   11184.5,
+   3266.9,
+   3304.3
+  ],
+  "pipeline.reach_aware_sampler.sample_reachable_long": [
+   4811.6,
+   809.9,
+   811.8
+  ],
+  "CuroboPickExecutor._reach_aware": [
+   4817.1,
+   814.7,
+   817.6
+  ],
+  "TrajectoryGuard.__call__": [
+   138.8,
+   161.2,
+   128.2
+  ],
+  "CuroboPickExecutor._guard_legs": [
+   33.7,
+   69.7,
+   36.7
+  ],
+  "CuroboPickExecutor.select_candidate": [
+   7407.2,
+   3875.2,
+   3484.1
+  ],
+  "RealBackend.grasp": [
+   7445.1,
+   3916.1,
+   3522.4
+  ],
+  "RealBackend.verify_hold": [
+   0.1,
+   0.1,
+   0.1
+  ],
+  "pipeline.place_box.check_held_object": [
+   38.0,
+   34.4,
+   32.7
+  ],
+  "CuroboPickExecutor.plan_place": [
+   3945.6,
+   3611.5,
+   3746.9
+  ],
+  "RealBackend.place_in": [
+   4008.7,
+   3659.5,
+   3794.3
+  ],
+  "pick_place_trials.predicted_placement": [
+   1.0,
+   0.9,
+   0.9
+  ],
+  "RealBackend.verify_placed": [
+   0.6,
+   0.4,
+   0.5
+  ],
+  "RealBackend.home": [
+   0.3,
+   0.3,
+   0.3
+  ]
+ },
+ "warm": true
+}

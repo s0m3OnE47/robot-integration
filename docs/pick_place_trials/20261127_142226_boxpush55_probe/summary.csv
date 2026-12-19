@@ -1,0 +1,2 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,capture_ms,end_to_end_ms,place_kind,release_tcp,landing_centre_xy,watch_dz_mm,workspace,motion_sent
+T01,20261127_123558_boxpush55,False,grasp,"dry run: no plannable grasp for remote_control_1: no candidate is reachable on the normal branch, plannable by MotionGen and accepted by the guards",0.23851104737092355,1.0857852555040681,,,,,,,,0,5044.2,,,,,,-1.58,,0

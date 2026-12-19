@@ -1,0 +1,42 @@
+warm session: {'seed_pool': 34.4, 'load': 14876.9, 'grasp_planner_build': 26685.2, 'place_planner_build': 8121.2, 'warm_check_plan_cspace': 89.6, 'graspgen_load': 8216.7}
+=== pick/place trials 20261127_144704_boxpush50w: 1 trial(s), DRY RUN, api session, warm planner, zones pick=dry-run pick-zone extension 2026-11-27 (x <= 0.40) place=dry-run place-zone extension 2026-11-27 (x <= 0.40, y >= -0.16, z <= 0.55) ===
+session: {"source": "/home/aniket/Projects/Work/robot-integration/docs/pickplace_captures_1234_boxpush50w.json", "init_captures": ["20261127_123456", "20261127_123456_2", "20261127_123456_3", "20261127_123457", "20261127_123457_2"], "table_init_ms": 560.3, "planner_cold_start_ms": 58337.2, "planner_cold_start_detail_ms": {"seed_pool": 34.4, "load": 14876.9, "grasp_planner_build": 26685.2, "place_planner_build": 8121.2, "warm_check_plan_cspace": 89.6, "graspgen_load": 8216.7}}
+
+--- T01 capture 20261127_123558_boxpush50w
+  table init: top 0.2385 m (spread 1.0857852555040681 mm, delta None mm)
+pick planner: curobo (dry run: nothing is sent to the arm)
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush50w
+  ok   scan()
+  vram: perception models closed, before cuRobo: 3488 MiB card total
+  cuRobo: BranchFirstReach(left, normal branch only) loaded in 0.0 s
+  vram: cuRobo loaded: 3488 MiB card total
+  ok   nudge(object='remote_control_1', away_from='box_2')
+  perceive[scan #1]: 'remote control. box.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    seg 2 (box): no grasp sampling (skip_grasp_labels)
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush50w
+  ok   scan()
+  perceive[pick #1]: 'remote control.'
+    seg 1 (remote control): 1301 px -> 31 candidates
+    12 candidate(s) kept, 19 rejected -> /home/aniket/Projects/Work/robot-integration/outputs/grasp_runs/20261127_123558_boxpush50w
+  cuRobo grasp selection: 12 perception candidate(s) on seg(s) ['1']
+  cuRobo world for seg 1: table + 2 head boxes + 98 FFS voxels (target cut out)
+  reach-aware sampler seg 1: 5 reachable grasp(s) (all_variants, elongation 3.74)
+  cuRobo reach seg 1: 3/15 feasible on the normal branch (969 ms)
+  table guard curobo_approach: min clearance +42.3 mm (need 36) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +3.8 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> REFUSED
+    seg1#0 [reach_aware] TCP [0.3137, 0.1416, 0.2544] width 29.5 mm: MotionGen ok in 194.2 ms; guards: approach ok (42.3 mm), grasp REFUSED, lift not checked
+  table guard curobo_approach: min clearance +41.1 mm (need 36) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_grasp: min clearance +4.6 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+  table guard curobo_lift: min clearance +4.6 mm (need 4) at hand_tcp(-0.012, 0.04, 0.005) -> ok
+    seg1#1 [reach_aware] TCP [0.3037, 0.1407, 0.2544] width 29.2 mm: MotionGen ok in 195.2 ms; guards: approach ok (41.1 mm), grasp ok (4.6 mm), lift ok (4.6 mm)
+  ok   grasp(object='remote_control_1')
+  ok   verify_hold(object='remote_control_1')
+  FAIL place_in(container='box_2') -> exception: RuntimeError: cuRobo world failed: ValueError: Cuboid already exists with name: box_flap_0
+--- T01: FAIL at place_in RuntimeError: cuRobo world failed: ValueError: Cuboid already exists with name: box_flap_0  [28468.4 ms planning]
+
+=== 0/1 passed; failures by stage {'place_in': 1}; median select 3898.7 ms, place plan 0.0 ms, trial 28468.4 ms (max 28468.4), end to end None ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261127_144704_boxpush50w

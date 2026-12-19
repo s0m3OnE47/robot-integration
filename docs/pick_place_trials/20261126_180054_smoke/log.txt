@@ -1,0 +1,7 @@
+=== pick/place trials 20261126_180054_smoke: 1 trial(s), DRY RUN, api local ===
+
+--- T01 capture 20261112_130235
+--- T01: FAIL at table_init spread 6.0 mm (max 3.0) / delta 0.6 mm (max 15.0)
+
+=== 0/1 passed; failures by stage {'table_init': 1}; median select None ms, place plan None ms, trial None ms; min settled place margin None mm
+wrote /home/aniket/Projects/Work/robot-integration/docs/pick_place_trials/20261126_180054_smoke

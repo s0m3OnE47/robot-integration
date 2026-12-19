@@ -1,0 +1,3 @@
+trial,capture,ok,stage,reason,table_top_z,table_spread_mm,grasp_select_ms,grasp_motiongen_ms,place_plan_ms,place_margin_mm,place_error_xy_mm,drop_mm,grasp_settled_err_mm,exec_s_at_speed,trial_ms,capture_ms,end_to_end_ms,place_kind,release_tcp,landing_centre_xy,watch_dz_mm,workspace,motion_sent
+T01,20261127_165551,False,nudge,ModuleNotFoundError: No module named 'scipy',0.23883712286662265,1.356129812144613,,,,,,,,0,680.8,304.8,985.6,,,,,,0
+T02,20261127_165552,False,nudge,ModuleNotFoundError: No module named 'scipy',0.23883712286662265,1.356129812144613,,,,,,,,0,669.2,285.5,954.7,,,,,,0
