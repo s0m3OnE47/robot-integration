@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
 from pipeline import hand_eye as he_mod  # noqa: E402
 
 HAND_EYE = ROOT / "pipeline" / "calib" / "hand_eye.yaml"
-RECORDED_RUN = ROOT / "outputs" / "grasp_runs" / "20261127_190646"
+RECORDED_RUN = ROOT / "tests" / "fixtures" / "hand_eye"
 
 RAW = yaml.safe_load(HAND_EYE.read_text())
 TOL_MM = 0.2
@@ -110,8 +110,9 @@ def _run_geometry():
     from pipeline import calib as calib_mod
 
     K = calib_mod.get_rectified_K(params)
-    depth = np.load(RECORDED_RUN / "depth.npy").astype(np.float64)
-    seg = np.load(RECORDED_RUN / "sam2" / "segmap.npy")
+    with np.load(RECORDED_RUN / "geometry.npz", allow_pickle=False) as data:
+        depth = data["depth"].astype(np.float64)
+        seg = data["seg"]
     h, w = depth.shape
     u, v = np.meshgrid(np.arange(w), np.arange(h))
     return params, K, depth, seg, u, v
@@ -119,10 +120,6 @@ def _run_geometry():
 
 def test_recorded_points_shift_by_the_lever_arm() -> None:
     """Composing R1 moves the recorded 20261127_190646 points by ~1 cm sideways."""
-    if not (RECORDED_RUN / "depth.npy").is_file():
-        print("    (no recorded run in this clone; skipping)")
-        return
-
     params, K, depth, seg, u, v = _run_geometry()
     T_raw = he_mod.load_hand_eye(params=params)["T_base_cam"]
     T_rec = he_mod.load_hand_eye(params=params, rectified=True)["T_base_cam"]
@@ -153,10 +150,6 @@ def test_composing_r1_makes_the_desk_less_level() -> None:
     that lands known points within 3.5 mm cannot also be 1.24 deg out, so the
     stored pose already absorbs the rectification.
     """
-    if not (RECORDED_RUN / "depth.npy").is_file():
-        print("    (no recorded run in this clone; skipping)")
-        return
-
     params, K, depth, seg, u, v = _run_geometry()
     valid = depth > 0
     P = np.stack([(u[valid] - K[0, 2]) / K[0, 0] * depth[valid],

@@ -27,10 +27,18 @@ I built this prototype on [Enactic’s OpenArm](https://github.com/enactic/opena
 With Python 3 and pytest installed, run these commands from a fresh checkout. This example uses synthetic object positions and needs no submodules, GPU, camera or robot.
 
 ```sh
-python3 -m pytest -q tests/test_scene_cache.py
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q tests/test_scene_cache.py
 ```
 
-The six tests check when the planner can reuse a previous scene. Small measurement variations should match. Moving the remote, turning it too far or changing an object label should invalidate the match.
+The six tests check when the planner can reuse a previous scene. Small measurement variations should match. Moving the remote, turning the box too far or changing an object label should invalidate the match.
+
+### Reproduce the 11 mm camera shift
+
+With NumPy and PyYAML installed, run the camera checks directly. The [recorded geometry](tests/fixtures/hand_eye/) includes the depth map and object labels for the remote control and box. The test prints the change in each object’s estimated position and the desk tilt under both calibration choices.
+
+```sh
+python3 tests/test_hand_eye_rectified.py
+```
 
 ## Explore the 3D model
 
