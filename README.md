@@ -1,4 +1,40 @@
-# OpenArm V1 integration
+# OpenArm V1 · Dual-arm manipulation and test automation
+
+**Aniket Dhere** · [System overview](https://github.com/s0m3OnE47/openarm) · [Mechanical design](https://github.com/s0m3OnE47/openarm_description) · [ROS 2](https://github.com/s0m3OnE47/openarm_ros2) · [CAN](https://github.com/s0m3OnE47/openarm_can)
+
+I built this prototype on [Enactic’s OpenArm](https://github.com/enactic/openarm) to investigate how a robot can pick up everyday objects on a crowded desk. Each arm has seven joints and a gripper. My work connects a 3D-printed stereo head, perception, motion planning and motor diagnostics. Recorded scenes let me test a change against the same inputs before I try it on hardware.
+
+## Three engineering decisions
+
+| Question | What I measured and changed | Evidence |
+| --- | --- | --- |
+| Why did a stationary remote appear to move? | A proposed camera correction shifted the remote sideways by 11 mm and increased the apparent desk tilt from 1.03° to 2.15°. The fitted calibration already included the rotation. I kept the original transform and added a regression test. | [Investigation](docs/CAMERA_FRAME_RECTIFICATION.md) · [Test](tests/test_hand_eye_rectified.py) |
+| Can an operator check every joint with the arms mounted? | In simulation, moving the shoulder just 4° inward from hanging brought the hand into the stand. I split the 42 checks per arm into 30 mounted steps and 12 requiring a separate fixture. | [Operator guide](docs/ZERO_GUIDE.md) · [Clearance checker](scripts/check_zero_clearance.py) |
+| Did faster inference preserve the detections? | On an RTX 3080, mean time for segmentation, depth and grasp generation fell from 402 to 339 ms. The TensorRT and PyTorch runs both detected all 74 objects across 18 captures. | [Benchmark and accuracy checks](docs/TENSORRT_TEST_REPORT.md) |
+
+[![Calibration guide with the selected motor in orange and the moving linkage in teal](docs/images/zero-guide/wrist.png)](docs/ZERO_GUIDE.md)
+
+## From a stereo pair to a motion plan
+
+1. **Perception.** A Jetson streams camera images to the workstation. The [perception pipeline](pipeline/README.md) combines object masks and stereo depth to reconstruct objects in the robot frame.
+2. **Planning.** The planner evaluates candidate grasps, reachability and collisions. The [table guard](pipeline/table_guard.py) checks clearance before a descent. The [trial log](docs/PICK_PLACE_LOG.md) records both rejected and accepted plans.
+3. **Hardware.** ROS 2 connects the arms to separate CAN buses. The [guided checks](pipeline/zero_guide.py) compare feedback with the model and flag incomplete measurements.
+
+**Scope of the results.** A successful dry run means that a plan passed the software checks. Measuring physical pick success requires separate hardware trials. The [placement search](docs/drop_search/) and [diagnostic scripts](scratch/) document experiments on specific desk layouts.
+
+## Run a small test offline
+
+With Python 3 and pytest installed, run these commands from a fresh checkout. This example uses synthetic object positions and needs no submodules, GPU, camera or robot.
+
+```sh
+python3 -m pytest -q tests/test_scene_cache.py
+```
+
+The six tests check when the planner can reuse a previous scene. Small measurement variations should match. Moving the remote, turning it too far or changing an object label should invalidate the match.
+
+## Explore the 3D model
+
+Install NumPy, PyYAML, PySide6 and VTK in your Python environment.
 
 Start with the [visual zero guide](docs/ZERO_GUIDE.md). It opens in offline practice on the calibrated, two-arm model. No camera, controller or robot connection is needed for practice or the kinematics lab.
 

@@ -34,3 +34,12 @@ venv/
 # vendored / generated dependencies (never commit these)
 tools/curobo_spike/vendor/
 tools/curobo_spike/.venv/
+
+# Local credentials and generated inference engines
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.engine
+*.safetensors
