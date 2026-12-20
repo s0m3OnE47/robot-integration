@@ -1,6 +1,22 @@
 # OpenArm motor communication and diagnostics benchmark
 
-[Technical article](https://aniketdhere.com/posts/openarm-can-benchmark/) · [PDF report](OpenArm-CAN-Benchmark.pdf) · [All nine runs](summary.csv) · [Raw traces and per-motor results](results/) · [Regression tests](test_bench.py)
+[Technical article](https://aniketdhere.com/posts/openarm-can-benchmark/) · [PDF report](OpenArm-CAN-Benchmark.pdf) · [Nine virtual trials](summary.csv) · [Virtual traces and per-motor results](results/) · [Regression tests](test_bench.py)
+
+## Physical test with the InnoMaker USB2CAN-X2
+
+**Both arms returned all 196,800 status replies.** At a target of 100 rounds per second the slowest full round took 4.78 ms, within the 10 ms allowance. At 250, four of 7,500 rounds exceeded 4 ms. Both channels finished late together in those rounds. I could see the delay at the computer but could not identify which component caused it.
+
+[Timing data](hardware.csv.gz) · [Summary](hardware-summary.csv) · [Analysis](hardware_analysis.py) · [Adapter specifications](https://www.inno-maker.com/product/usb2can-x2-device/)
+
+![Times for individual answers from the 16 disabled motors](hardware.png)
+
+On 20 December 2026 I used the two Linux gs_usb interfaces at 1 Mbit/s per channel, Classical CAN. I sent only the [status request used in the calibration reader](../../pipeline/zero_reader.py). Each round queried J1 to J8, alternating channels 0 and 1 at each ID. I checked each reply ID, payload length, motor ID and disabled status. No controller was driving the arms. I used no fault injection or motion commands on the robot.
+
+The three sets targeted 10, 50, 100 and 250 rounds per second, rotating the starting rate by one each set. Each trial had ten seconds’ worth of rounds. I excluded setup probes and short pilot runs. I waited for every reply before the next round, allowed at least the target interval between starts and did not catch up after delays. No queries timed out, no socket overflow was reported and the interface error and drop counters did not increase. These short observations cannot exclude link retries or establish performance during motion.
+
+The compressed CSV contains elapsed monotonic nanoseconds within each trial. Each row records one request and its matching read. The reader sent all 16 requests before consuming replies. For each target, pool individual times from just before send to just after read. Round time runs from earliest send to latest read in that round. Count either duration above one nominal period separately. Jitter is the absolute difference between the observed interval for the same motor and the target period. The mean rate averages the three first-to-last start rates. To recompute from the archive, run `python3 hardware_analysis.py` and then `python3 hardware_plot.py` with Matplotlib installed. No hardware is needed for analysis.
+
+## Earlier virtual experiment
 
 **How many late motor replies are actually missing?** In trial 500-1, the host observed 60 apparently empty time slots across eight motor IDs. Matching sequence numbers accounted for all but the 12 replies deliberately withheld. Three enabled replies then cleared a timeout in 0.305 ms. A backlog can satisfy a count-based recovery rule.
 
