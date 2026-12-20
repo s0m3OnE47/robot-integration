@@ -4,6 +4,8 @@
 
 I built this prototype on [Enactic’s OpenArm](https://github.com/enactic/openarm) to investigate how a robot can pick up everyday objects on a crowded desk. Each arm has seven joints and a gripper. My work connects a 3D-printed stereo head, perception, motion planning and motor diagnostics. Recorded scenes let me test a change against the same inputs before I try it on hardware.
 
+**Hardware test** · [16 motors, 24,000 replies and a pause in the host sampler](benchmarks/arm_health/) · Python capture, C++17 timing monitor, recorded timing, replayed faults and model checks.
+
 ## Four engineering decisions
 
 | Question | What I measured and changed | Evidence |
