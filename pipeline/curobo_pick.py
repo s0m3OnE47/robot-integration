@@ -27,7 +27,6 @@ from __future__ import annotations
 import functools
 import hashlib
 
-import json
 import math
 import os
 import subprocess
@@ -306,8 +305,8 @@ class CuroboPickExecutor:
         from .obstacles import load_T_body_cam
 
         run_dir = Path(run_dir)
-        depth = np.load(run_dir / "depth.npy").astype(np.float64)
-        K = calib_mod.get_rectified_K(json.loads((run_dir / "params.json").read_text()))
+        depth, params = calib_mod.load_capture_depth(run_dir)
+        K = calib_mod.get_rectified_K(params)
         T = load_T_body_cam(None)
         pts = ob.backproject_body(depth, K, T)
         excl = None
@@ -329,8 +328,8 @@ class CuroboPickExecutor:
         from .reach_aware_sampler import sample_reachable_long
 
         run_dir = Path(run_dir)
-        depth = np.load(run_dir / "depth.npy").astype(np.float64)
-        K = calib_mod.get_rectified_K(json.loads((run_dir / "params.json").read_text()))
+        depth, params = calib_mod.load_capture_depth(run_dir)
+        K = calib_mod.get_rectified_K(params)
         seg = np.load(run_dir / "sam2" / "segmap.npy")
         T = load_T_body_cam(None)
         m = seg == int(seg_id)
@@ -619,8 +618,8 @@ class CuroboPickExecutor:
             from .grasp_sampler import mask_points
             from .obstacles import load_T_body_cam
 
-            depth = np.load(Path(run_dir) / "depth.npy").astype(np.float64)
-            K = calib_mod.get_rectified_K(json.loads((Path(run_dir) / "params.json").read_text()))
+            depth, params = calib_mod.load_capture_depth(run_dir)
+            K = calib_mod.get_rectified_K(params)
             T = load_T_body_cam(None)
             pts = ob.backproject_body(depth, K, T)
             pts = pts[~box.outer_contains_xy(pts, pad=0.03)]
@@ -863,8 +862,8 @@ class CuroboPickExecutor:
             return NudgePlan(ok=False, code="outside_workspace",
                              reason=f"{getattr(zone, 'name', 'extension')} is for dry runs only")
         run_dir = Path(run_dir)
-        depth = np.load(run_dir / "depth.npy").astype(np.float64)
-        K = calib_mod.get_rectified_K(json.loads((run_dir / "params.json").read_text()))
+        depth, params = calib_mod.load_capture_depth(run_dir)
+        K = calib_mod.get_rectified_K(params)
         seg = np.load(run_dir / "sam2" / "segmap.npy")
         r = self.reach()
         names = list(getattr(r, "joint_names", [])) or [f"openarm_{self.arm}_joint{k}" for k in range(1, 8)]

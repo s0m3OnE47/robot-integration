@@ -16,6 +16,71 @@ DEFAULT_REMOTE_YAML = (
 )
 DEFAULT_LOCAL_CACHE = Path(__file__).resolve().parent / "calib" / "stereo_params.yaml"
 
+
+def stereo_eye_size(params: Dict[str, Any]) -> Optional[tuple[int, int]]:
+    """Read the dimensions of the calibrated eye, excluding native calibration provenance."""
+    if not isinstance(params, dict):
+        raise ValueError("camera calibration must be a mapping")
+    sizes = set()
+    for prefix in ("eye", "image", "stream"):
+        width, height = params.get(f"{prefix}_width"), params.get(f"{prefix}_height")
+        if width is None and height is None:
+            continue
+        try:
+            w, h = int(width), int(height)
+            valid = (not isinstance(width, bool) and not isinstance(height, bool)
+                     and w == float(width) and h == float(height) and w > 0 and h > 0)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"invalid {prefix} resolution {width}x{height}") from exc
+        if not valid or (prefix == "stream" and w % 2):
+            raise ValueError(f"invalid {prefix} resolution {width}x{height}")
+        sizes.add((w // 2 if prefix == "stream" else w, h))
+    if len(sizes) > 1:
+        raise ValueError(f"conflicting calibration resolutions: {sorted(sizes)}")
+    return next(iter(sizes), None)
+
+
+def validate_live_calibration(params: Dict[str, Any], *, require_resolution: bool = False) -> None:
+    """Validate the projection and depth conversion inputs before opening the receiver."""
+    if stereo_eye_size(params) is None and require_resolution:
+        raise ValueError("camera calibration has no eye resolution")
+    for key, shape in (("K1", (3, 3)), ("K2", (3, 3)), ("P1", (3, 4)), ("P2", (3, 4)), ("Q", (4, 4))):
+        if params.get(key) is None:
+            continue
+        try:
+            matrix = _as_np(params[key])
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"invalid {key} calibration matrix") from exc
+        if matrix.shape not in (shape, (shape[0] * shape[1],)) or not np.isfinite(matrix).all():
+            raise ValueError(f"invalid {key} calibration matrix")
+        matrix = matrix.reshape(shape)
+        if key == "Q":
+            if matrix[2, 3] <= 0 or matrix[3, 2] == 0:
+                raise ValueError("invalid Q depth projection")
+        elif matrix[0, 0] <= 0 or matrix[1, 1] <= 0:
+            raise ValueError(f"invalid {key} focal length")
+    if all(params.get(key) is None for key in ("P1", "Q", "K1")):
+        raise ValueError("camera calibration lacks usable left intrinsics")
+    if params.get("Q") is None:
+        try:
+            baseline = get_baseline_m(params)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("camera calibration lacks a usable stereo baseline") from exc
+        if not np.isfinite(baseline) or baseline <= 0:
+            raise ValueError("invalid stereo baseline")
+
+
+def load_capture_depth(run_dir: Union[str, Path]) -> tuple[np.ndarray, Dict[str, Any]]:
+    """Read depth and calibration together, rejecting mismatched recorded eye sizes."""
+    run_dir = Path(run_dir)
+    params = load_json(run_dir / "params.json")
+    size = stereo_eye_size(params)
+    depth = np.load(run_dir / "depth.npy").astype(np.float64)
+    if depth.ndim != 2 or (size is not None and depth.shape != size[::-1]):
+        raise ValueError(f"capture depth shape {depth.shape} does not match calibration resolution {size} (width, height)")
+    return depth, params
+
+
 def _as_np(x: Any) -> np.ndarray:
     return np.asarray(x, dtype=np.float64)
 
@@ -63,8 +128,10 @@ def scale_stereo_params(
     Native calib is typically 1920x1200; rectified stream eyes are 640x400.
     Scaling matches Jetson ``stereo_calib.scale_params``.
     """
-    src_w = int(src_w or params.get("calib_image_width") or params.get("image_width") or eye_w)
-    src_h = int(src_h or params.get("calib_image_height") or params.get("image_height") or eye_h)
+    current = stereo_eye_size(params) or (params.get("calib_image_width") or eye_w,
+                                           params.get("calib_image_height") or eye_h)
+    src_w = int(src_w or current[0])
+    src_h = int(src_h or current[1])
     if src_w <= 0 or src_h <= 0:
         raise ValueError(f"invalid calib size {src_w}x{src_h}")
     sx = float(eye_w) / float(src_w)
@@ -75,10 +142,12 @@ def scale_stereo_params(
     out["image_height"] = int(eye_h)
     out["eye_width"] = int(eye_w)
     out["eye_height"] = int(eye_h)
-    out["calib_image_width"] = int(src_w)
-    out["calib_image_height"] = int(src_h)
-    out["scale_sx"] = sx
-    out["scale_sy"] = sy
+    if "stream_width" in out or "stream_height" in out:
+        out["stream_width"], out["stream_height"] = 2 * int(eye_w), int(eye_h)
+    native_w = int(params.get("calib_image_width") or src_w)
+    native_h = int(params.get("calib_image_height") or src_h)
+    out["calib_image_width"], out["calib_image_height"] = native_w, native_h
+    out["scale_sx"], out["scale_sy"] = eye_w / native_w, eye_h / native_h
 
     for key in ("K1", "K2"):
         if key in params and params[key] is not None:
@@ -159,8 +228,8 @@ def load_calib(
         params = load_json(path)
 
     if scale and eye_w and eye_h:
-        src_w = int(params.get("image_width") or params.get("calib_image_width") or eye_w)
-        src_h = int(params.get("image_height") or params.get("calib_image_height") or eye_h)
+        src_w, src_h = stereo_eye_size(params) or (int(params.get("calib_image_width") or eye_w),
+                                                   int(params.get("calib_image_height") or eye_h))
         if src_w != eye_w or src_h != eye_h:
             params = scale_stereo_params(params, eye_w, eye_h, src_w=src_w, src_h=src_h)
     return params

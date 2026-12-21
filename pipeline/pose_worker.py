@@ -80,8 +80,12 @@ class PoseRunner:
         return np.asarray(pose, dtype=np.float32).reshape(4, 4), (time.perf_counter() - t) * 1e3
 
     def register(self, K, rgb, depth, mask, iters=5):
-        return self._timed(lambda: self.est.register(K=K, rgb=rgb, depth=depth, ob_mask=mask.astype(bool),
-                                                     iteration=iters))
+        self.est.pose_last = None
+        result = self._timed(lambda: self.est.register(K=K, rgb=rgb, depth=depth, ob_mask=mask.astype(bool),
+                                                      iteration=iters))
+        if self.est.pose_last is None:
+            raise RuntimeError("registration found too little valid target depth")
+        return result
 
     def track(self, K, rgb, depth, iters=2):
         return self._timed(lambda: self.est.track_one(rgb=rgb, depth=depth, K=K, iteration=iters))

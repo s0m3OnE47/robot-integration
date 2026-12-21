@@ -108,6 +108,7 @@ class StereoSource:
         self._shm_dir: Optional[Path] = None
         self._mode: Optional[str] = None  # "opencv" | "worker"
         self._lock = threading.Lock()
+        self._lifecycle_lock = threading.RLock()
         self._latest: Optional[StereoFrame] = None
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -116,29 +117,30 @@ class StereoSource:
     def load_params(self) -> Dict[str, Any]:
         if not self._skip_tcp:
             try:
-                self.params = fetch_matrices_tcp(self.jetson, self.matrix_port)
+                params = fetch_matrices_tcp(self.jetson, self.matrix_port)
+                calib_mod.validate_live_calibration(params, require_resolution=True)
+                self.params = params
                 print(
                     f"TCP matrices: eye "
                     f"{self.params.get('eye_width')}x{self.params.get('eye_height')}, "
                     f"baseline={self.params.get('baseline_measured_m')} m"
                 )
                 return self.params
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 print(f"Warning: TCP matrices unavailable ({exc})")
 
-        eye_w = int(self.params["eye_width"]) if self.params.get("eye_width") else None
-        eye_h = int(self.params["eye_height"]) if self.params.get("eye_height") else None
+        eye_w, eye_h = calib_mod.stereo_eye_size(self.params) or (None, None)
 
         try:
             if self._calib_yaml:
-                self.params = calib_mod.load_calib(
+                params = calib_mod.load_calib(
                     yaml_path=self._calib_yaml,
                     eye_w=eye_w,
                     eye_h=eye_h,
                     scale=bool(eye_w and eye_h),
                 )
             elif self._ssh_calib:
-                self.params = calib_mod.load_calib(
+                params = calib_mod.load_calib(
                     ssh=True,
                     ssh_host=calib_mod.DEFAULT_SSH_HOST,
                     eye_w=eye_w,
@@ -146,46 +148,51 @@ class StereoSource:
                     scale=bool(eye_w and eye_h),
                 )
             elif calib_mod.DEFAULT_LOCAL_CACHE.is_file():
-                self.params = calib_mod.load_calib(
+                params = calib_mod.load_calib(
                     yaml_path=calib_mod.DEFAULT_LOCAL_CACHE,
                     eye_w=eye_w,
                     eye_h=eye_h,
                     scale=bool(eye_w and eye_h),
                 )
             else:
-                self.params = calib_mod.load_calib(
+                params = calib_mod.load_calib(
                     ssh=True,
                     ssh_host=calib_mod.DEFAULT_SSH_HOST,
                     eye_w=eye_w,
                     eye_h=eye_h,
                     scale=bool(eye_w and eye_h),
                 )
+            calib_mod.validate_live_calibration(params)
+            self.params = params
             print(
                 f"Loaded calib YAML (eye "
                 f"{self.params.get('eye_width') or self.params.get('image_width')}x"
                 f"{self.params.get('eye_height') or self.params.get('image_height')})"
             )
         except Exception as exc:
-            if self.params and "K1" in self.params:
-                print(f"Warning: calib YAML failed ({exc}); keeping existing params")
-            else:
+            try:
+                calib_mod.validate_live_calibration(self.params)
+            except ValueError:
                 raise RuntimeError(
                     "No camera matrices. Start Jetson matrix TCP, or use "
                     "--ssh-calib / --calib-yaml."
                 ) from exc
+            print(f"Warning: calib YAML failed ({exc}); keeping existing params")
         return self.params
 
     def _try_opencv(self) -> bool:
         desc = build_receive_pipeline(self.port)
         cap = cv2.VideoCapture(desc, cv2.CAP_GSTREAMER)
+        self._cap = cap
         if not cap.isOpened():
+            cap.release()
+            self._cap = None
             return False
         # Confirm a frame can be read (some builds open then fail).
         deadline = time.time() + 2.0
         while time.time() < deadline:
             ok, frame = cap.read()
             if ok and frame is not None:
-                self._cap = cap
                 self._mode = "opencv"
                 left, right = split_sbs(frame)
                 self._maybe_rescale_params(left)
@@ -194,6 +201,7 @@ class StereoSource:
                 return True
             time.sleep(0.05)
         cap.release()
+        self._cap = None
         return False
 
     def _start_worker(self) -> None:
@@ -241,9 +249,11 @@ class StereoSource:
         raise TimeoutError("gst_worker produced no frames within 10s")
 
     def _read_worker_frame(self) -> Optional[np.ndarray]:
-        assert self._shm_dir is not None
-        meta_path = self._shm_dir / "meta.json"
-        frame_path = self._shm_dir / "frame.npy"
+        shm_dir = self._shm_dir
+        if shm_dir is None:
+            return None
+        meta_path = shm_dir / "meta.json"
+        frame_path = shm_dir / "frame.npy"
         if not meta_path.is_file() or not frame_path.is_file():
             return None
         try:
@@ -258,54 +268,64 @@ class StereoSource:
             return None
 
     def start(self) -> None:
-        if not self.params:
-            self.load_params()
-        if not self._try_opencv():
-            self._start_worker()
-        self._running = True
-        self._thread = threading.Thread(target=self._grab_loop, name="stereo-grab", daemon=True)
-        self._thread.start()
+        with self._lifecycle_lock:
+            if self._running:
+                if self._thread is not None and self._thread.is_alive():
+                    return
+                self.stop()
+            if self._thread is not None and self._thread.is_alive():
+                raise RuntimeError("previous stereo receiver is still stopping")
+            self._last_seq = -1
+            try:
+                if not self.params:
+                    self.load_params()
+                else:
+                    calib_mod.validate_live_calibration(self.params)
+                if not self._try_opencv():
+                    self._start_worker()
+                self._running = True
+                self._thread = threading.Thread(target=self._grab_loop, name="stereo-grab", daemon=True)
+                self._thread.start()
+            except Exception:
+                self.stop()
+                raise
 
     def _maybe_rescale_params(self, left: np.ndarray) -> None:
         h, w = left.shape[:2]
         if not self.params:
             return
-        cur_w = int(self.params.get("eye_width") or self.params.get("image_width") or w)
-        cur_h = int(self.params.get("eye_height") or self.params.get("image_height") or h)
-        if cur_w == w and cur_h == h:
-            self.params["eye_width"] = w
-            self.params["eye_height"] = h
+        if self.params.get("eye_width") == w and self.params.get("eye_height") == h:
             return
-        src_w = int(self.params.get("calib_image_width") or self.params.get("image_width") or cur_w)
-        src_h = int(self.params.get("calib_image_height") or self.params.get("image_height") or cur_h)
-        if src_w != w or src_h != h:
-            self.params = calib_mod.scale_stereo_params(self.params, w, h, src_w=src_w, src_h=src_h)
+        if calib_mod.stereo_eye_size(self.params) not in (None, (w, h)):
+            self.params = calib_mod.scale_stereo_params(self.params, w, h)
+        else:
+            self.params["eye_width"], self.params["eye_height"] = w, h
 
     def _grab_loop(self) -> None:
-        while self._running:
-            frame = None
-            if self._mode == "opencv" and self._cap is not None:
-                ok, frame = self._cap.read()
-                if not ok:
-                    frame = None
-            elif self._mode == "worker":
-                frame = self._read_worker_frame()
+        cap = self._cap
+        try:
+            while self._running:
+                frame = None
+                if self._mode == "opencv" and cap is not None:
+                    ok, frame = cap.read()
+                    if not ok:
+                        frame = None
+                elif self._mode == "worker":
+                    frame = self._read_worker_frame()
                 if frame is None:
                     time.sleep(0.005)
                     continue
-            if frame is None:
-                time.sleep(0.005)
-                continue
-            left, right = split_sbs(frame)
-            self._maybe_rescale_params(left)
-            stereo = StereoFrame(
-                left_bgr=left,
-                right_bgr=right,
-                sbs_bgr=frame,
-                timestamp=time.time(),
-            )
-            with self._lock:
-                self._latest = stereo
+                left, right = split_sbs(frame)
+                with self._lock:
+                    if not self._running:
+                        return
+                    self._maybe_rescale_params(left)
+                    self._latest = StereoFrame(left, right, frame, time.time())
+        finally:
+            # Only the reader releases a capture that could still be inside read().
+            if cap is not None:
+                cap.release()
+                self._cap = None
 
     def get_latest(self, timeout: float = 5.0) -> StereoFrame:
         deadline = time.time() + timeout
@@ -326,31 +346,39 @@ class StereoSource:
         return self.get_latest(timeout=0.1)
 
     def stop(self) -> None:
-        self._running = False
-        if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
-        if self._cap is not None:
-            self._cap.release()
-            self._cap = None
-        if self._worker is not None:
-            self._worker.terminate()
-            try:
-                self._worker.wait(timeout=2.0)
-            except subprocess.TimeoutExpired:
-                self._worker.kill()
-            self._worker = None
-        if self._shm_dir is not None:
-            for p in self._shm_dir.glob("*"):
+        with self._lifecycle_lock:
+            with self._lock:
+                self._running = False
+                self._latest = None
+            if self._thread is not None and self._thread.is_alive():
+                self._thread.join(timeout=2.0)
+            if self._thread is not None and not self._thread.is_alive():
+                self._thread = None
+            if self._thread is None and self._cap is not None:
+                self._cap.release()
+                self._cap = None
+            if self._worker is not None:
+                if self._worker.poll() is None:
+                    self._worker.terminate()
                 try:
-                    p.unlink()
+                    self._worker.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    self._worker.kill()
+                    self._worker.wait()
+                self._worker = None
+            if self._shm_dir is not None:
+                for p in self._shm_dir.glob("*"):
+                    try:
+                        p.unlink()
+                    except OSError:
+                        pass
+                try:
+                    self._shm_dir.rmdir()
                 except OSError:
                     pass
-            try:
-                self._shm_dir.rmdir()
-            except OSError:
-                pass
-            self._shm_dir = None
+                self._shm_dir = None
+            self._mode = None
+            self._last_seq = -1
 
     def __enter__(self) -> "StereoSource":
         self.start()

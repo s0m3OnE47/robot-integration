@@ -94,6 +94,10 @@ def box_mesh_path(name: str) -> Path:
     return p
 
 
+class PoseEstimationError(RuntimeError):
+    """The worker responded but could not estimate a usable pose for this frame."""
+
+
 class FoundationPoseTracker:
     """Client for pipeline/pose_worker.py (persistent process in the foundationpose env)."""
 
@@ -191,10 +195,16 @@ class FoundationPoseTracker:
                         "iters": iters}, payload)
             hdr = self._recv_header()
             if not hdr.get("ok"):
-                raise RuntimeError(f"FoundationPose {cmd} failed: {hdr.get('error')}")
+                self.pose = None
+                raise PoseEstimationError(f"FoundationPose {cmd} failed: {hdr.get('error')}")
             T = np.frombuffer(self._recv_exact(64), np.float32).reshape(4, 4).astype(np.float64)
-        self.last_ms, self.peak_mib = float(hdr["ms"]), float(hdr.get("peak_mib", float("nan")))
-        self.pose = T
+            R = T[:3, :3]
+            if (not np.isfinite(T).all() or T[2, 3] <= 0 or not np.allclose(T[3], (0, 0, 0, 1), atol=1e-3)
+                    or not np.allclose(R.T @ R, np.eye(3), atol=1e-3) or np.linalg.det(R) <= 0):
+                self.pose = None
+                raise PoseEstimationError(f"FoundationPose {cmd} returned an invalid transform")
+            self.last_ms, self.peak_mib = float(hdr["ms"]), float(hdr.get("peak_mib", float("nan")))
+            self.pose = T
         return T
 
     def register(self, bgr, depth, mask, K, iters: int = 5) -> np.ndarray:

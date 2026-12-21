@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 import os
 import sys
 import threading
@@ -46,10 +47,12 @@ if str(ROOT) not in sys.path:
 
 from pipeline import calib as calib_mod  # noqa: E402
 from pipeline.mask_depth import camera_points, mask_depth  # noqa: E402
+from pipeline.pose import PoseEstimationError  # noqa: E402
 
 WEIGHTS = ROOT / "weights" / "ultralytics"
 DEFAULT_MODEL = os.environ.get("OPENARM_CONVEYOR_MODEL", "yoloe-26m-seg.pt")
 DEFAULT_CLASSES = ["cardboard box", "package", "parcel"]
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -136,6 +139,24 @@ class ConveyorPerception:
         pool = [d for d in dets if self.track_class is None or d.label == self.track_class]
         return max(pool, key=lambda d: d.score) if pool else None
 
+    def _estimate_pose(self, left_bgr, depth, K, dets):
+        if self.tracker.pose is not None:
+            try:
+                return self.tracker.track(left_bgr, depth, K)
+            except PoseEstimationError as exc:
+                self.tracker.pose = None
+                LOGGER.warning("Lost object track: %s", exc)
+
+        target = self.track_target(dets)
+        if target is not None:
+            target_depth = depth[target.mask]
+            if np.count_nonzero(np.isfinite(target_depth) & (target_depth >= .001)) >= 4:
+                try:
+                    return self.tracker.register(left_bgr, depth, target.mask, K)
+                except PoseEstimationError as exc:
+                    LOGGER.warning("Object registration failed: %s", exc)
+        return None
+
     def segment(self, left_bgr: np.ndarray):
         r = self.yolo.predict(left_bgr, conf=self.conf, imgsz=self.imgsz, retina_masks=True,
                               verbose=False, device=self.device)[0]
@@ -194,13 +215,8 @@ class ConveyorPerception:
         g_ms = (time.perf_counter() - tg) * 1e3
         pose, p_ms = None, 0.0
         if self.tracker is not None and depth is not None:
-            # FoundationPose: register on the first frame with a detection, then track
             tp = time.perf_counter()
-            target = self.track_target(dets) if self.tracker.pose is None else None
-            if target is not None:
-                pose = self.tracker.register(left_bgr, depth, target.mask, K)
-            elif self.tracker.pose is not None:
-                pose = self.tracker.track(left_bgr, depth, K)
+            pose = self._estimate_pose(left_bgr, depth, K, dets)
             p_ms = (time.perf_counter() - tp) * 1e3
         return ConveyorFrame(time.time(), dets, {"segment": seg_ms, "depth": box.get("ms", 0.0),
                                                  "mask_depth": md_ms, "grasp": g_ms, "pose": p_ms,

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import struct
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -64,19 +65,37 @@ def test_init_rejects_missing_or_truncated_tcp_packet(monkeypatch, packet):
     assert sock.closed
 
 
-@pytest.mark.parametrize("matrix_fields", [{}, {"P1": [[100, 0, 4]]}],
-                         ids=["missing-intrinsics", "wrong-matrix-shape"])
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="StereoSource.load_params accepts TCP metadata before validating matrix fields")
-def test_init_rejects_invalid_calibration_metadata(monkeypatch, matrix_fields):
-    sock = MatrixSocket(matrix_packet({"eye_width": 8, "eye_height": 4, **matrix_fields}))
+@pytest.mark.parametrize("changes", [
+    {"P1": None, "Q": None},
+    {"P1": [[100, 0, 4]]},
+    {"eye_height": 3},
+    {"image_width": None},
+    {"stream_width": 15, "stream_height": 4},
+    {"Q": [float("nan")] * 16},
+    {"Q": None, "baseline_measured_m": 0},
+], ids=["missing-intrinsics", "wrong-matrix-shape", "conflicting-sizes", "partial-size", "odd-sbs-width",
+        "non-finite-Q", "zero-baseline"])
+def test_init_rejects_invalid_calibration_metadata(monkeypatch, stereo_params, changes):
+    sock = MatrixSocket(matrix_packet({**stereo_params, **changes}))
     monkeypatch.setattr(stereo_source.socket, "create_connection", Mock(return_value=sock))
     monkeypatch.setattr(calib, "load_calib", Mock(side_effect=ValueError("no local fallback")))
-    try:
-        stereo_source.StereoSource().load_params()
-    except (ValueError, RuntimeError):
-        return
-    raise AssertionError("invalid calibration was accepted at startup")
+    source = stereo_source.StereoSource()
+    with pytest.raises(RuntimeError, match="No camera matrices"):
+        source.load_params()
+    assert not source.params and sock.closed
+
+
+@pytest.mark.parametrize("payload", [[], {"P1": [[100, 0, 4]]}], ids=["non-mapping", "missing-size"])
+def test_init_uses_valid_local_yaml_after_bad_tcp(monkeypatch, tmp_path, stereo_params, payload):
+    # A JSON document is also valid YAML. Exercise the local loader with no network fallback.
+    local = tmp_path / "calibration.yaml"
+    local.write_text(json.dumps(stereo_params))
+    sock = MatrixSocket(matrix_packet(payload))
+    monkeypatch.setattr(stereo_source.socket, "create_connection", Mock(return_value=sock))
+    source = stereo_source.StereoSource(calib_yaml=str(local))
+
+    assert source.load_params() == stereo_params
+    assert sock.closed
 
 
 def test_init_worker_timeout_then_restart(monkeypatch, tmp_path, stereo_params):
@@ -100,9 +119,8 @@ def test_init_worker_timeout_then_restart(monkeypatch, tmp_path, stereo_params):
     try:
         with pytest.raises(TimeoutError, match="produced no frames"):
             source.start()
-        source.stop()
         first_worker.terminate.assert_called_once()
-        assert not first.exists()
+        assert not first.exists() and source._latest is None
         source.start()
         np.testing.assert_array_equal(source._latest.sbs_bgr, frame)
         assert source._latest.timestamp == 20
@@ -136,13 +154,11 @@ def test_capture_skips_duplicate_and_incomplete_frames_and_keeps_eye_order(monke
     # The same sequence remains eligible after a failed read. Drive one loop
     # iteration so the production receiver, rather than the test, splits it.
     np.save(pixels, stereo + 1)
-    read_frame = source._read_worker_frame
-
-    def read_last_frame():
+    def end_grab_loop(_):
         source._running = False
-        return read_frame()
 
-    monkeypatch.setattr(source, "_read_worker_frame", read_last_frame)
+    monkeypatch.setattr(source, "_read_worker_frame", Mock(side_effect=[source._read_worker_frame(), None]))
+    monkeypatch.setattr(stereo_source, "time", SimpleNamespace(time=stereo_source.time.time, sleep=end_grab_loop))
     source._running = True
     source._mode = "worker"
     source._grab_loop()
@@ -169,8 +185,6 @@ def test_capture_rejects_stale_frame_after_midstream_timeout(monkeypatch, tmp_pa
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="StereoSource.stop retains the previous worker sequence and cached frame")
 def test_capture_restart_accepts_reused_sequence(monkeypatch, tmp_path, stereo_params):
     first, second = tmp_path / "first", tmp_path / "second"
     for folder, value in [(first, 1), (second, 2)]:
@@ -191,36 +205,92 @@ def test_capture_restart_accepts_reused_sequence(monkeypatch, tmp_path, stereo_p
         source.start()
         np.testing.assert_array_equal(source._latest.left_bgr, np.full((4, 8, 3), 1, np.uint8))
         source.stop()
-        try:
-            source.start()
-        except TimeoutError as exc:
-            raise AssertionError("restarted worker published a frame but the receiver timed out") from exc
+        assert source._latest is None
+        source.start()
         np.testing.assert_array_equal(source._latest.left_bgr, np.full((4, 8, 3), 2, np.uint8))
     finally:
         source.stop()
 
 
-def test_rectify_scales_native_calibration_to_stream_and_preserves_metric_depth(stereo_params):
+def test_capture_stop_drops_late_opencv_frame(monkeypatch, stereo_params):
+    inside_read, finish_read = threading.Event(), threading.Event()
+    frame = np.zeros((4, 16, 3), np.uint8)
+    capture = Mock()
+    capture.isOpened.return_value = True
+
+    def read():
+        if capture.read.call_count > 1:
+            inside_read.set()
+            assert finish_read.wait(3)
+        return True, frame
+
+    capture.read.side_effect = read
+    factory = Mock(return_value=capture)
+    monkeypatch.setattr(stereo_source.cv2, "VideoCapture", factory)
     source = stereo_source.StereoSource(params=stereo_params)
+    source.start()
+    reader = source._thread
+    join = reader.join
+    monkeypatch.setattr(reader, "join", lambda timeout: join(min(timeout, .02)))
+    try:
+        assert inside_read.wait(1)
+        source.start()
+        factory.assert_called_once()  # an active reader keeps ownership
+        source.stop()
+        capture.release.assert_not_called()
+        with pytest.raises(RuntimeError, match="previous stereo receiver is still stopping"):
+            source.start()
+    finally:
+        finish_read.set()
+        join(1)
+        source.stop()
+    capture.release.assert_called_once()
+    assert not reader.is_alive() and source._latest is None
+
+
+def test_rectify_scales_native_calibration_to_stream_and_preserves_metric_depth(stereo_params):
+    source = stereo_source.StereoSource(params={**stereo_params, "calib_image_width": 24, "calib_image_height": 12,
+                                                "stream_width": 16, "stream_height": 4})
     source._maybe_rescale_params(np.zeros((2, 4, 3), np.uint8))
 
     assert (source.params["eye_width"], source.params["eye_height"]) == (4, 2)
     np.testing.assert_allclose(calib.get_rectified_K(source.params), [[50, 0, 2], [0, 50, 1], [0, 0, 1]])
     disparity = np.full((2, 4), 2.0, np.float32)
     np.testing.assert_allclose(stereo_depth.disparity_to_depth(disparity, source.params), 2.5)
+    assert source.params["stream_width"] == 8
+    assert source.params["scale_sx"] == pytest.approx(1 / 6)
+    source._maybe_rescale_params(np.zeros((4, 8, 3), np.uint8))
+    np.testing.assert_allclose(calib.get_rectified_K(source.params), calib.get_rectified_K(stereo_params))
+    np.testing.assert_allclose(source.params["Q"], stereo_params["Q"])
+    assert source.params["scale_sx"] == pytest.approx(1 / 3)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="load_run checks mask shape but accepts calibration for a different capture resolution")
-def test_rectify_rejects_wrong_resolution_in_saved_capture(tmp_path, stereo_params):
-    (tmp_path / "params.json").write_text(json.dumps(stereo_params))
+@pytest.mark.parametrize("size_fields", [
+    {"eye_width": 8, "eye_height": 4}, {"image_width": 8, "image_height": 4},
+    {"stream_width": 16, "stream_height": 4},
+], ids=["eye", "image", "side-by-side"])
+def test_rectify_rejects_wrong_resolution_in_saved_capture(tmp_path, stereo_params, size_fields):
+    from pipeline.perceive import perception_from_run
+
+    (tmp_path / "params.json").write_text(json.dumps({"P1": stereo_params["P1"], **size_fields}))
     np.save(tmp_path / "depth.npy", np.ones((2, 4), np.float32))
-    try:
+    with pytest.raises(ValueError, match=r"depth shape \(2, 4\).*resolution \(8, 4\)"):
         obstacles.load_run(tmp_path)
-    except ValueError as exc:
-        assert "resolution" in str(exc).lower() or "shape" in str(exc).lower()
-        return
-    raise AssertionError("a 4x2 depth map accepted 8x4 calibration")
+    with pytest.raises(ValueError, match="calibration resolution"):
+        perception_from_run(tmp_path, np.eye(4))
+
+
+@pytest.mark.parametrize("advertise_size", [True, False], ids=["valid-scaled", "legacy-no-size"])
+def test_rectify_accepts_saved_depth_with_matching_or_legacy_metadata(tmp_path, stereo_params, advertise_size):
+    params = {"P1": stereo_params["P1"], "calib_image_width": 24, "calib_image_height": 12}
+    if advertise_size:
+        params.update(eye_width=8, eye_height=4, stream_width=16, stream_height=4)
+    (tmp_path / "params.json").write_text(json.dumps(params))
+    np.save(tmp_path / "depth.npy", np.ones((4, 8), np.float32))
+
+    run = obstacles.load_run(tmp_path)
+    assert run.depth.shape == (4, 8)
+    np.testing.assert_allclose(run.K, np.asarray(params["P1"])[:, :3])
 
 
 @pytest.mark.parametrize("prompt", ["remote. box.", ""], ids=["touching-with-low-score-distractor", "empty"])
@@ -292,13 +362,7 @@ def cpp_stub(monkeypatch, tmp_path, response):
     return worker, popen
 
 
-@pytest.mark.parametrize("width", [
-    4,
-    pytest.param(5, marks=pytest.mark.xfail(
-        strict=True, raises=AssertionError,
-        reason="Python decoder does not strip padding at each C++ mask boundary",
-    )),
-], ids=["byte-aligned", "per-mask-padding"])
+@pytest.mark.parametrize("width", [4, 5], ids=["byte-aligned", "per-mask-padding"])
 def test_segment_cpp_decodes_masks_and_sends_rgb(monkeypatch, tmp_path, width):
     height = 2
     masks = np.zeros((2, height, width), bool)
@@ -330,6 +394,18 @@ def test_segment_cpp_decodes_masks_and_sends_rgb(monkeypatch, tmp_path, width):
     np.testing.assert_array_equal(segmap, expected)
 
 
+def test_segment_cpp_decodes_zero_masks_at_odd_resolution(monkeypatch, tmp_path):
+    cpp_stub(monkeypatch, tmp_path, struct.pack("<II3f", 0x53414D33, 0, 5, 3, 8))
+    adapter = segment.Sam3CppSegmenter()
+    try:
+        segmap, labels, boxes, masks, scores = adapter.run(np.zeros((3, 5, 3), np.uint8), "")
+    finally:
+        adapter.close()
+    assert labels == [] and boxes.shape == (0, 4) and scores.shape == (0,)
+    assert masks.shape == (0, 3, 5) and masks.dtype == bool
+    assert not segmap.any()
+
+
 def test_segment_cpp_bad_handshake_closes_worker_and_falls_back(monkeypatch, tmp_path):
     worker, _ = cpp_stub(monkeypatch, tmp_path, b"NOPE")
     python_runner = Mock()
@@ -344,7 +420,8 @@ def test_segment_cpp_bad_handshake_closes_worker_and_falls_back(monkeypatch, tmp
 
 @pytest.mark.skipif(os.environ.get("OPENARM_VISION_SAM_CPP_GPU") != "1",
                     reason="opt in with OPENARM_VISION_SAM_CPP_GPU=1 when the local SAM engines are available")
-def test_segment_gpu_cpp_matches_python_on_tape_and_negative_prompt():
+@pytest.mark.parametrize("odd_crop", [False, True], ids=["recorded-size", "odd-crop"])
+def test_segment_gpu_cpp_matches_python_on_tape_and_negative_prompt(odd_crop):
     import cv2
     import torch
 
@@ -358,6 +435,9 @@ def test_segment_gpu_cpp_matches_python_on_tape_and_negative_prompt():
 
     bgr = cv2.imread(str(capture))
     assert bgr is not None
+    if odd_crop:
+        bgr = bgr[:-1, :-1]
+        assert bgr.shape[0] * bgr.shape[1] % 8 != 0
     prompt = "remote control. tape. zebra."
     cpp = segment.Sam3CppSegmenter(threshold=.5, startup_timeout_s=90)
     try:
@@ -507,6 +587,12 @@ def test_pose_gpu_registers_and_tracks_known_synthetic_mesh(tmp_path):
             error_mm = 1000 * np.linalg.norm(actual[:3, 3] - expected[:3, 3])
             error_deg = pose.rot_deg(actual[:3, :3], expected[:3, :3])
             assert error_mm < 12 and error_deg < 12, (i, error_mm, error_deg)
+        with pytest.raises(pose.PoseEstimationError, match="too little valid target depth"):
+            tracker.register(bgr, np.zeros_like(depth), mask, K)
+        assert tracker.pose is None
+        recovered = tracker.register(bgr, depth, mask, K)
+        assert np.linalg.norm(recovered[:3, 3] - expected[:3, 3]) < .012
+        assert pose.rot_deg(recovered[:3, :3], expected[:3, :3]) < 12
     finally:
         tracker.close()
 
@@ -542,8 +628,9 @@ def test_pose_client_returns_known_transforms_and_can_register_after_lost_track(
     K = np.array([[300, 0, 1], [0, 300, 1], [0, 0, 1]])
     try:
         np.testing.assert_allclose(tracker.register(bgr, depth, mask, K), registered)
-        with pytest.raises(RuntimeError, match="track failed: target lost"):
+        with pytest.raises(pose.PoseEstimationError, match="track failed: target lost"):
             tracker.track(bgr, depth, K)
+        assert tracker.pose is None
         np.testing.assert_allclose(tracker.register(bgr, depth, mask, K), regained)
         np.testing.assert_allclose(tracker.pose, regained)
         assert tracker.last_ms == 9
@@ -563,32 +650,82 @@ def test_pose_client_returns_known_transforms_and_can_register_after_lost_track(
     assert not wire.read()
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="ConveyorPerception propagates track failure and never registers on re-detection")
-def test_pose_conveyor_reacquires_after_lost_track(stereo_params):
-    frame = np.zeros((4, 8, 3), np.uint8)
-    depth = np.ones((4, 8), np.float32)
-    detections = (["target"], np.array([.9]), np.array([[0, 0, 8, 4]]), np.ones((1, 4, 8), bool))
-    no_detections = ([], np.zeros(0), np.zeros((0, 4)), np.zeros((0, 4, 8), bool))
-    reacquired = np.eye(4)
-    reacquired[0, 3] = .13
-    tracker = Mock(pose=np.eye(4))
-    tracker.track.side_effect = RuntimeError("target lost")
-    tracker.register.return_value = reacquired
+@pytest.mark.parametrize("field,value", [((0, 0), -1), ((1, 3), np.nan), ((2, 3), -1), ((3, 0), .2)],
+                         ids=["reflected", "non-finite", "behind-camera", "non-rigid"])
+def test_pose_client_rejects_invalid_transform(monkeypatch, tmp_path, field, value):
+    invalid = np.eye(4)
+    invalid[2, 3] = .5
+    invalid[field] = value
+    tracker, _ = pose_client(monkeypatch, tmp_path, pose_packet({"ok": True, "ms": 7}, invalid))
+    tracker.pose = np.eye(4)
+    try:
+        with pytest.raises(pose.PoseEstimationError, match="returned an invalid transform"):
+            tracker.track(np.zeros((2, 3, 3), np.uint8), np.ones((2, 3), np.float32), np.eye(3))
+        assert tracker.pose is None
+    finally:
+        tracker.close()
+
+
+def conveyor_fixture(tracker, detections, depth):
     conveyor = ConveyorPerception.__new__(ConveyorPerception)
-    conveyor.segment = Mock(side_effect=[no_detections, detections])
+    conveyor.segment = Mock(side_effect=detections)
     conveyor.depth_model = Mock(last_ms=1)
     conveyor.depth_model.depth.return_value = (depth, None)
     conveyor.want_grasps, conveyor.T_body_cam = False, None
     conveyor.tracker, conveyor.track_class = tracker, "target"
+    return conveyor
 
-    try:
-        lost = conveyor.process(frame, frame, stereo_params)
-        found = conveyor.process(frame, frame, stereo_params)
-    except RuntimeError as exc:
-        if str(exc) != "target lost":
-            raise
-        raise AssertionError("tracker loss escaped the per-frame processing loop") from exc
+
+def test_pose_conveyor_reacquires_after_lost_track(stereo_params):
+    frame = np.zeros((4, 8, 3), np.uint8)
+    depth = np.ones((4, 8), np.float32)
+    detections = (["target", "other"], np.array([.8, .99]), np.array([[0, 0, 8, 4], [0, 0, 1, 1]]),
+                  np.stack([np.ones((4, 8), bool), np.eye(4, 8, dtype=bool)]))
+    no_detections = ([], np.zeros(0), np.zeros((0, 4)), np.zeros((0, 4, 8), bool))
+    reacquired = np.eye(4)
+    reacquired[0, 3] = .13
+    tracker = Mock(pose=np.eye(4))
+    tracker.track.side_effect = pose.PoseEstimationError("target lost")
+    tracker.register.return_value = reacquired
+    conveyor = conveyor_fixture(tracker, [no_detections, detections], depth)
+
+    lost = conveyor.process(frame, frame, stereo_params)
     assert lost.pose_cam is None
+    assert tracker.pose is None
+    found = conveyor.process(frame, frame, stereo_params)
+    tracker.track.assert_called_once()
     tracker.register.assert_called_once()
+    np.testing.assert_array_equal(tracker.register.call_args.args[2], detections[3][0])
     np.testing.assert_array_equal(found.pose_cam, reacquired)
+
+
+def test_pose_conveyor_retries_registration_after_depth_recovers(stereo_params):
+    frame = np.zeros((4, 8, 3), np.uint8)
+    depth = np.ones((4, 8), np.float32)
+    target = (["target"], np.array([.9]), np.array([[0, 0, 8, 4]]), np.ones((1, 4, 8), bool))
+    tracker = Mock(pose=np.eye(4))
+    tracker.track.side_effect = pose.PoseEstimationError("lost")
+    acquired = np.eye(4)
+    acquired[2, 3] = .5
+    tracker.register.side_effect = [pose.PoseEstimationError("registration failed"), acquired]
+    conveyor = conveyor_fixture(tracker, [target, target, target], depth)
+    conveyor.depth_model.depth.side_effect = [(depth, None), (np.zeros_like(depth), None), (depth, None)]
+
+    assert conveyor.process(frame, frame, stereo_params).pose_cam is None
+    tracker.register.assert_called_once()  # re-detection was already present on the lost frame
+    assert conveyor.process(frame, frame, stereo_params).pose_cam is None
+    tracker.register.assert_called_once()  # no valid target depth on this frame
+    np.testing.assert_array_equal(conveyor.process(frame, frame, stereo_params).pose_cam, acquired)
+    assert tracker.register.call_count == 2
+
+
+def test_pose_conveyor_propagates_dead_worker(stereo_params):
+    frame = np.zeros((4, 8, 3), np.uint8)
+    empty = ([], np.zeros(0), np.zeros((0, 4)), np.zeros((0, 4, 8), bool))
+    tracker = Mock(pose=np.eye(4))
+    tracker.track.side_effect = EOFError("worker closed")
+    conveyor = conveyor_fixture(tracker, [empty], np.ones((4, 8), np.float32))
+
+    with pytest.raises(EOFError, match="worker closed"):
+        conveyor.process(frame, frame, stereo_params)
+    tracker.register.assert_not_called()

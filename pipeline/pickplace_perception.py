@@ -35,8 +35,8 @@ def _load(run_dir: PathLike):
     from .obstacles import load_T_body_cam
 
     d = Path(run_dir)
-    depth = np.load(d / "depth.npy").astype(np.float64)
-    K = calib_mod.get_rectified_K(json.loads((d / "params.json").read_text()))
+    depth, params = calib_mod.load_capture_depth(d)
+    K = calib_mod.get_rectified_K(params)
     seg = np.load(d / "sam2" / "segmap.npy")
     labels = json.loads((d / "meta.json").read_text()).get("labels", [])
     return depth, K, load_T_body_cam(None), seg, labels

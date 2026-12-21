@@ -708,8 +708,7 @@ class RunData:
 
 def load_run(run_dir: Path, hand_eye: Optional[Path] = None) -> RunData:
     run_dir = Path(run_dir)
-    depth = np.load(run_dir / "depth.npy").astype(np.float64)
-    params = json.loads((run_dir / "params.json").read_text())
+    depth, params = calib_mod.load_capture_depth(run_dir)
     K = calib_mod.get_rectified_K(params)
     seg_path = run_dir / "sam2" / "segmap.npy"
     segmap = np.load(seg_path) if seg_path.is_file() else None

@@ -100,8 +100,7 @@ def perception_from_run(
     run_dir = Path(run_dir)
     # "table" (default): object_height above the measured table; "median": segment_geometry's median
     height_rule = (height_rule or os.environ.get("OPENARM_HEIGHT_RULE") or "table").lower()
-    depth = np.load(run_dir / "depth.npy").astype(np.float64)
-    params = json.loads((run_dir / "params.json").read_text())
+    depth, params = calib_mod.load_capture_depth(run_dir)
     K = calib_mod.get_rectified_K(params)
     seg = np.load(run_dir / "sam2" / "segmap.npy")
     labels = segment_labels(run_dir)

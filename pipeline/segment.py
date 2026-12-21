@@ -397,11 +397,13 @@ class Sam3CppSegmenter:
                 labels.append(self._recv_exact(ln).decode("utf-8"))
                 scores.append(st.unpack("<f", self._recv_exact(4))[0])
                 boxes.append(st.unpack("<4f", self._recv_exact(16)))
-            nbytes = ((h * w + 7) // 8) * n
+            mask_bytes = (h * w + 7) // 8
+            nbytes = mask_bytes * n
             payload = self._recv_exact(nbytes) if nbytes else b""
 
-        masks = (np.unpackbits(np.frombuffer(payload, np.uint8), bitorder="little")[: n * h * w]
-                 .reshape(n, h, w).astype(bool) if n else np.zeros((0, h, w), bool))
+        # The C++ worker starts each instance on its own byte boundary.
+        packed = np.frombuffer(payload, np.uint8).reshape(n, mask_bytes)
+        masks = np.unpackbits(packed, axis=1, count=h * w, bitorder="little").reshape(n, h, w).astype(bool)
         self.last_ms = {"image": image_ms, "prompts": prompt_ms, "total": total_ms}
         return labels, np.asarray(scores, np.float32), \
             np.asarray(boxes, np.float32).reshape(-1, 4), masks

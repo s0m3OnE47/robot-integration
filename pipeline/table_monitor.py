@@ -195,8 +195,8 @@ def _load_run(run_dir: Path):
     from .obstacles import load_T_body_cam
 
     run_dir = Path(run_dir)
-    depth = np.load(run_dir / "depth.npy").astype(np.float64)
-    K = calib_mod.get_rectified_K(json.loads((run_dir / "params.json").read_text()))
+    depth, params = calib_mod.load_capture_depth(run_dir)
+    K = calib_mod.get_rectified_K(params)
     seg_p = run_dir / "sam2" / "segmap.npy"
     seg = np.load(seg_p) if seg_p.exists() else None
     return depth, K, load_T_body_cam(None), (None if seg is None else seg > 0)

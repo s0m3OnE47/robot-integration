@@ -1496,7 +1496,6 @@ class RealBackend(SkillBackend):
         if run_dir is None or sid is None:
             return {"applied": False, "reason": "no capture or segment for the grasp"}
         try:
-            import json as _json
             from pathlib import Path as _P
 
             from . import calib as calib_mod
@@ -1505,8 +1504,8 @@ class RealBackend(SkillBackend):
             from .place_box import held_offset_along_tool
 
             rd = _P(run_dir)
-            depth = np.load(rd / "depth.npy").astype(np.float64)
-            K = calib_mod.get_rectified_K(_json.loads((rd / "params.json").read_text()))
+            depth, params = calib_mod.load_capture_depth(rd)
+            K = calib_mod.get_rectified_K(params)
             seg = np.load(rd / "sam2" / "segmap.npy")
             body = mask_points(depth, seg == int(sid), K, load_T_body_cam(None), stride=2)[0]
             if len(body) < 30:

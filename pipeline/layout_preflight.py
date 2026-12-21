@@ -305,8 +305,8 @@ def measure(run_dirs: Sequence[Path], table: Dict[str, Any], box_geo: Optional[D
     labels = list(meta.get("labels") or [])
     if remote_label not in labels:
         return out
-    depth = np.load(r / "depth.npy").astype(np.float64)
-    K = calib_mod.get_rectified_K(json.loads((r / "params.json").read_text()))
+    depth, params = calib_mod.load_capture_depth(r)
+    K = calib_mod.get_rectified_K(params)
     T = load_T_body_cam(None)
     seg = np.load(r / "sam2" / "segmap.npy")
     P = mask_points(depth, seg == labels.index(remote_label) + 1, K, T)[0]

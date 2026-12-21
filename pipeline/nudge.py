@@ -195,14 +195,13 @@ def simulate_pushed_capture(run_dir: Path, seg_id: int, delta_xy: Sequence[float
     from .obstacles import load_T_body_cam
 
     run_dir, out_dir = Path(run_dir), Path(out_dir)
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    shutil.copytree(run_dir, out_dir, ignore=shutil.ignore_patterns("ffs", "sam31", "scene.npz"))
-    depth = np.load(run_dir / "depth.npy").astype(np.float64)
-    params = json.loads((run_dir / "params.json").read_text())
+    depth, params = calib_mod.load_capture_depth(run_dir)
     K = calib_mod.get_rectified_K(params)
     T = load_T_body_cam(None) if T_body_cam is None else np.asarray(T_body_cam)
     seg = np.load(run_dir / "sam2" / "segmap.npy")
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    shutil.copytree(run_dir, out_dir, ignore=shutil.ignore_patterns("ffs", "sam31", "scene.npz"))
     m = seg == int(seg_id)
     body, _cam, uv = mask_points(depth, m, K, T, stride=1)
     H, W = depth.shape
