@@ -115,6 +115,12 @@ def dry_run_ok(run: Dict[str, Any], now: Optional[float] = None) -> Dict[str, An
             "fix": "Press Run live with 'remote control' and wait until every stage is green."}
 
 
+def never_left(lines: List[str]) -> bool:
+    """The way up was refused while the arm still hung, and no move was sent before that."""
+    return any("unfold not cleared" in x for x in lines) and not any(
+        re.match(r"\s*(moved |unfold: route )", x) for x in lines)
+
+
 def descendants(pid: int) -> List[int]:
     kids: Dict[int, List[int]] = {}
     for p in Path("/proc").glob("[0-9]*/stat"):
@@ -231,6 +237,9 @@ class RealPick:
                          else last.strip() or f"The robot script ended with code {code}")
                 if self.proc is not None:
                     self._ask_stop()                          # nothing may keep moving after a failed run
+                if never_left(self.state["lines"]):
+                    self.set(raised=False, message="The arm did not move and still hangs. The safety check refused its "
+                             "way up because it came too close to the table")
             self._close()
 
     def _line(self, line: str) -> None:

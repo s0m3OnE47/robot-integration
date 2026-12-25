@@ -244,6 +244,19 @@ def test_no_start_without_a_working_stop(rig):
     assert rp.state["phase"] == "failed" and "Stop button" in rp.state["message"] and not moved.exists()
 
 
+REFUSED = "    FAIL home() -> exception: ExecutionError: unfold not cleared: back_two_via: guard error"
+
+
+@pytest.mark.parametrize("lines,ok", [
+    ([REFUSED], True),
+    ([], False),
+    (["    unfold: route back_two_via clears; worst clearance 45 mm", REFUSED], False),
+    (["    moved unfold_to_via1 (joint goal)", REFUSED], False),
+])
+def test_refused_way_up_is_not_a_raised_arm(lines, ok):
+    assert real_pick.never_left(lines) is ok
+
+
 def test_failed_script_is_reported(rig):
     rp, _ = rig(end=True, code=7)
     t = begin(rp)

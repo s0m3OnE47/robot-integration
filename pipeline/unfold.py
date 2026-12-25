@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guarded unfold: hanging -> via -> home, in joint space, through the guards.
+"""Guarded unfold: hanging -> via(s) -> above home -> home, in joint space, through the guards.
 
 Why this exists
 ---------------
@@ -56,6 +56,11 @@ BACK_ROUTES: Tuple[Tuple[str, Tuple[Tuple[float, ...], ...]], ...] = (
                       (0.991, 0.112, -0.370, 1.969, 0.583, -0.106, 1.443))),
     ("back_one_via", ((1.001, -0.898, -1.049, 0.935, -0.690, 0.443, 1.360),)),
 )
+
+# The unfold ends straight above home and then comes down. Going from the last via to
+# home directly sagged to 33.4 mm from the table (40 needed) once the table was measured
+# at 0.2404 m instead of the 0.224 m the vias were searched for (2026-12-25).
+UNFOLD_ABOVE_HOME_M = 0.07
 
 
 @dataclass
@@ -149,6 +154,16 @@ def home_joints(model: ChainModel, home_xyz: Sequence[float],
     return q
 
 
+def above_home_joints(model: ChainModel, home_xyz: Sequence[float], q_home: Sequence[float]) -> Optional[np.ndarray]:
+    """Joint command that settles ``UNFOLD_ABOVE_HOME_M`` over home, in home's own configuration."""
+    T = np.eye(4)
+    T[:3, :3] = np.diag([1.0, -1.0, -1.0])
+    T[:3, 3] = [float(v) for v in home_xyz]
+    T[2, 3] += UNFOLD_ABOVE_HOME_M
+    q, _info = GravityModel(model=model).compensate(T, q0=np.asarray(q_home, dtype=float), orient=True, continuity=True)
+    return q
+
+
 def _routes(model: ChainModel, vias: Optional[Sequence[Sequence[float]]],
             only: Optional[Sequence[str]], allow_side_swing: bool = False,
             ) -> List[Tuple[str, int, List[np.ndarray]]]:
@@ -202,9 +217,12 @@ def _via_names(prefix: str, n: int) -> List[str]:
 
 
 def _plan_route(plan: UnfoldPlan, routes: Sequence[Tuple[str, int, List[np.ndarray]]], client: Any, guard: Any,
-                model: ChainModel, arm: str, q_first: Optional[np.ndarray], q_last: np.ndarray,
-                prefix: str, last_name: str, reverse: bool) -> UnfoldPlan:
-    """Try the routes in order; the first whose every leg plans and passes the guard wins."""
+                model: ChainModel, arm: str, q_first: Optional[np.ndarray],
+                last_legs: Sequence[Tuple[str, np.ndarray]], prefix: str, reverse: bool) -> UnfoldPlan:
+    """Try the routes in order; the first whose every leg plans and passes the guard wins.
+
+    ``last_legs`` are the (name, goal) pairs flown after the route's vias.
+    """
     for route, idx, vias in routes:
         plan.route, plan.via_index = route, idx if idx >= 0 else None
         plan.legs = []
@@ -213,7 +231,7 @@ def _plan_route(plan: UnfoldPlan, routes: Sequence[Tuple[str, int, List[np.ndarr
         if reverse and len(ordered) > 1:
             names = list(reversed(names))
         ok = _plan_chain(plan, client, guard, model, arm, q_first,
-                         list(zip(names + [last_name], ordered + [q_last])))
+                         list(zip(names, ordered)) + list(last_legs))
         plan.j1_range, plan.j2_range = _ranges(plan.legs)
         if ok:
             tcps = [model.tcp_pose(v)[:3, 3] for v in vias]
@@ -240,7 +258,7 @@ def plan_unfold(
     only: Optional[Sequence[str]] = None,
     allow_side_swing: bool = False,
 ) -> UnfoldPlan:
-    """Hanging -> via(s) -> home, chained joint goals, every leg guarded.
+    """Hanging -> via(s) -> above home -> home, chained joint goals, every leg guarded.
 
     ``force`` plans the motion even when the arm is already above the table
     (used by the evaluation); without it an arm that is already clear is
@@ -263,8 +281,12 @@ def plan_unfold(
 
     plan = UnfoldPlan(ok=False, q_start=None if q_start is None else q_start.tolist(),
                       q_home=q_home.tolist())
+    last_legs = [("unfold_to_home", q_home)]
+    q_above = above_home_joints(model, home_xyz, q_home)
+    if q_above is not None:
+        last_legs.insert(0, ("unfold_above_home", q_above))
     plan = _plan_route(plan, _routes(model, vias, only, allow_side_swing), client, guard, model, arm,
-                       q_start, q_home, "unfold", "unfold_to_home", reverse=False)
+                       q_start, last_legs, "unfold", reverse=False)
     if not plan.ok and not allow_side_swing and not only and not vias:
         plan.reason += " (no fallback: the side-swing needs --allow-side-swing)"
     return plan
@@ -296,7 +318,7 @@ def plan_fold(
             return UnfoldPlan(ok=False, reason="home pose has no IK")
     plan = UnfoldPlan(ok=False, q_start=q_home.tolist(), q_home=q_home.tolist())
     return _plan_route(plan, _routes(model, vias, only, allow_side_swing), client, guard, model, arm, q_home,
-                       _hanging(model), "fold", "fold_to_hanging", reverse=True)
+                       [("fold_to_hanging", fold_goal(model))], "fold", reverse=True)
 
 
 # How far to lift first when the fold cannot leave straight from the current pose.
@@ -338,7 +360,7 @@ def plan_fold_from(
         names = _via_names("fold", len(ordered))
         if len(ordered) > 1:
             names = list(reversed(names))
-        tail = list(zip(names, ordered)) + [("fold_to_hanging", _hanging(model))]
+        tail = list(zip(names, ordered)) + [("fold_to_hanging", fold_goal(model))]
         for raise_m in (0.0,) + FOLD_RAISE_M:
             plan.legs = []
             entry: List[Tuple[str, np.ndarray]] = []
@@ -368,6 +390,19 @@ def _hanging(model: ChainModel) -> np.ndarray:
     """The measured hanging pose (2026-11-05), clipped to the URDF limits."""
     lo, hi = model.joint_limits()
     return np.clip(np.array([0.842, -0.008, -0.074, 0.021, 0.063, 0.003, -0.012]), lo, hi)
+
+
+# The measured hanging pose has J4 at 0.021 rad, under the 0.040 rad bound the joint-limit
+# guard has used since 2026-12-14, so a fold aimed there was always refused and a raised
+# arm could not be lowered. This bends the elbow 2 deg more; sagged it rests at 0.053.
+FOLD_J4_RAD = 0.06
+
+
+def fold_goal(model: ChainModel) -> np.ndarray:
+    """Where the fold ends: hanging, with the elbow inside its usable range."""
+    q = _hanging(model)
+    q[3] = max(float(q[3]), FOLD_J4_RAD)
+    return q
 
 
 def _robot_state(arm: str, q: Optional[Sequence[float]]) -> Any:

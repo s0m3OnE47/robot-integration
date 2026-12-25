@@ -123,6 +123,27 @@ def test_confirming_backend_passes_on_yes():
     assert res.skill == "scan"
 
 
+@pytest.mark.parametrize("wrap", [
+    S.RetryingBackend, S.StopAtPregrasp, lambda b: S.ConfirmingBackend(b, ask=lambda _p: "y")])
+def test_stop_reaches_the_arm_through_every_wrapper(wrap):
+    inner = S.FakeBackend()
+    assert wrap(inner).abort().ok
+    assert [e[0] for e in inner.events] == ["abort"]
+
+
+def test_a_failed_run_stops_cleanly_and_does_not_go_home_unasked():
+    from pipeline import planner as P
+
+    home = [{"plan": [{"skill": "home", "args": {}}], "reason": "t"}]
+    inner = S.FakeBackend(script={"home": [(False, "exception", "unfold not cleared")] * 9})
+    w = S.WorldState.from_dict({"frame": "openarm_body_link0", "scan_age_s": None, "objects": {},
+                                "regions": {"home": {"xyz": [0.30, 0.30, 0.30]}}, "held": None})
+    pl = P.Planner(P.ScriptedProposer({"go home": home}), log=lambda *_a: None)
+    report = P.PlanRunner(pl, S.RetryingBackend(inner, retries=1), w, log=lambda *_a: None).run("go home")
+    assert report.status == "aborted" and "operator decides" in report.reason
+    assert [e[0] for e in inner.events] == ["home", "home", "abort"]      # the call and its one retry, then the stop
+
+
 def test_run_instruction_simulated(tmp_path, monkeypatch):
     import importlib.util
 

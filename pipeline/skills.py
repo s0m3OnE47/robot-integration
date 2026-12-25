@@ -1671,6 +1671,9 @@ RAISED_ARM_WARNING = ("WARNING: do not stop bring-up while the arm is raised: th
                       "Bring it down first with: python3 scripts/fold_arm.py")
 
 
+NO_UNASKED_HOME = "not sent: after a failure the arm holds where it is, the operator decides the next move"
+
+
 class StagedStop(BaseException):
     """A run ending where it was told to, or short of it. Not a failure to recover from.
 
@@ -1721,6 +1724,9 @@ class StopAtPregrasp(SkillBackend):
             raise StagedStop(False, f"approach failed: {type(exc).__name__}: {exc}") from exc
         raise StagedStop(True, "at pregrasp; nothing further was sent", evidence)
 
+    def abort(self) -> SkillResult:
+        return self.inner.abort()
+
     def __getattr__(self, item: str) -> Any:
         return getattr(self.inner, item)
 
@@ -1746,6 +1752,12 @@ class ConfirmingBackend(SkillBackend):
         if answer not in ("y", "yes"):
             raise OperatorStop(f"operator declined {call.render()}")
         return self.inner.execute(call, ctx, ttl_s)
+
+    def abort(self) -> SkillResult:
+        return self.inner.abort()
+
+    def home(self) -> SkillResult:
+        raise SkillFailure("home", "not_sent", NO_UNASKED_HOME)
 
     def __getattr__(self, item: str) -> Any:
         return getattr(self.inner, item)
@@ -1785,6 +1797,13 @@ class RetryingBackend(SkillBackend):
                 break
         return result
 
+    # The runner's stop path calls these two directly. SkillBackend defines both, so
+    # __getattr__ never saw them: the stop crashed before it reached the arm.
+    def abort(self) -> SkillResult:
+        return self.inner.abort()
+
+    def home(self) -> SkillResult:
+        raise SkillFailure("home", "not_sent", NO_UNASKED_HOME)
+
     def __getattr__(self, item: str) -> Any:
-        # home()/abort() are called directly by the runner's stop path.
         return getattr(self.inner, item)

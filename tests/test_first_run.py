@@ -525,14 +525,14 @@ class TestFoldArm:
         return mod, rc, asked
 
     def test_folds_in_order_after_a_typed_go(self) -> None:
-        from pipeline.unfold import BACK_ROUTES, _hanging
+        from pipeline.unfold import BACK_ROUTES, fold_goal
 
         ex = FoldExecutor(Q_PREGRASP)
         mod, rc, asked = self._run(ex)
         assert rc == mod.OK and len(asked) == 1
         assert [n for n, _q in ex.moved] == ["fold_to_via2", "fold_to_via1", "fold_to_hanging"]
         assert np.allclose(ex.moved[0][1], BACK_ROUTES[0][1][1], atol=1e-6)
-        assert np.allclose(ex.moved[-1][1], _hanging(_model()), atol=1e-6)
+        assert np.allclose(ex.moved[-1][1], fold_goal(_model()), atol=1e-6)
 
     def test_missing_joint_states_refuse_before_anything(self) -> None:
         ex = FoldExecutor(None)

@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,12 +26,16 @@ from pipeline.unfold import (  # noqa: E402
     BACK_ROUTES,
     DEFAULT_VIAS,
     _hanging,
+    fold_goal,
     home_joints,
     is_below_table,
     lowest_hand_z,
     plan_fold,
     plan_unfold,
 )
+
+
+UNFOLD_LEGS = ["unfold_to_via1", "unfold_to_via2", "unfold_above_home", "unfold_to_home"]
 
 
 class FakeTraj:
@@ -108,7 +114,7 @@ class TestSkip:
                            model=m, force=True)
         assert plan.ok and not plan.skipped
         assert plan.route == "back_two_via"
-        assert len(client.calls) == 3
+        assert len(client.calls) == 4
 
 
 class TestPlanning:
@@ -118,9 +124,9 @@ class TestPlanning:
         plan = plan_unfold(FakeClient(), guard, q_start=_hanging(m), top_z=0.2240, model=m)
         assert plan.ok, plan.reason
         assert plan.route == "back_two_via"
-        assert [l.name for l in plan.legs] == ["unfold_to_via1", "unfold_to_via2", "unfold_to_home"]
+        assert [l.name for l in plan.legs] == UNFOLD_LEGS
         assert plan.worst_clearance_mm == 58.0
-        assert guard.seen == ["unfold_to_via1", "unfold_to_via2", "unfold_to_home"]
+        assert guard.seen == UNFOLD_LEGS
 
     def test_guard_refusal_blocks_the_unfold(self) -> None:
         m = _model()
@@ -224,6 +230,40 @@ class TestPlanning:
         assert guard.seen == ["unfold_to_via1"]
 
 
+class TestRealTable:
+    """The routes against the table the robot really has. A straight joint line stands in for the
+    planner: on 2026-12-25 it gave the same 33.4 mm as MoveIt on the leg that was refused."""
+
+    # the approved height, and runs that measure it higher; from where a fold leaves the arm, and
+    # from where it hung on 2026-12-25
+    @pytest.mark.parametrize("higher_m", [0.0, 0.0019, 0.006])
+    @pytest.mark.parametrize("q_start", [None, (0.880, -0.025, 0.220, 0.119, -0.287, -0.011, -0.116)])
+    def test_unfold_and_fold_clear_the_configured_table(self, higher_m, q_start, monkeypatch) -> None:
+        from pipeline import unfold as U
+        from pipeline.table_guard import StaticScene, TrajectoryGuard
+
+        class Line:
+            def plan_joints(self, arm, positions, start_state=None):
+                traj = type("T", (), {})()
+                traj.joint_names = [f"openarm_{arm}_joint{i}" for i in range(1, 8)]
+                traj.points = [type("P", (), {"positions": list(q)})() for q in np.linspace(start_state, positions, 40)]
+                return True, traj, "ok"
+
+        monkeypatch.setattr(U, "_robot_state", lambda _arm, q: q)      # the leg's start, without ROS messages
+        raw = yaml.safe_load((ROOT / "config" / "static_scene.yaml").read_text())
+        raw["table"]["top_z"] += higher_m
+        scene = StaticScene.from_dict(raw)
+        guard = TrajectoryGuard(scene, "left", log=lambda *_: None)
+        m = _model()
+        plan = plan_unfold(Line(), guard, q_start=U.settled(m, fold_goal(m)) if q_start is None else q_start,
+                           top_z=scene.table_top_z, model=m)
+        assert plan.ok, plan.reason
+        assert [l.name for l in plan.legs] == UNFOLD_LEGS
+        for q_up in (l.q_to for l in plan.legs[-2:]):
+            fold = U.plan_fold_from(Line(), guard, U.settled(m, q_up), top_z=scene.table_top_z, model=m)
+            assert fold.ok, fold.reason
+
+
 class TestFold:
     def test_fold_plans_home_to_via_to_hanging(self) -> None:
         m = _model()
@@ -232,7 +272,8 @@ class TestFold:
         assert plan.route == "back_two_via"
         assert [l.name for l in plan.legs] == ["fold_to_via2", "fold_to_via1", "fold_to_hanging"]
         assert np.allclose(plan.legs[0].q_to, BACK_ROUTES[0][1][1], atol=1e-6)
-        assert np.allclose(plan.legs[-1].q_to, _hanging(m), atol=1e-6)
+        assert np.allclose(plan.legs[-1].q_to, fold_goal(m), atol=1e-6)
+        assert np.abs(fold_goal(m) - _hanging(m)).max() < 0.05
 
 
 # --- compensation, the grasp frame and the fallback, 2026-11-05 --------------------

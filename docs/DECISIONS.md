@@ -399,3 +399,23 @@ The backend answers `not_needed` when the object is already clear. A Skill's
 continues. Any other nudge failure is not retried; the hand is empty, so the arm
 goes home and aborts. `RealBackend.nudge` fails closed (`not_implemented`) until
 the motion stack replaces its body. Tests: `tests/test_place_in_plan.py::NudgeTest`.
+
+### D14. The way up ends above home, the way down ends inside the elbow limit (2026-12-25)
+
+**Up.** The unfold vias were searched for a table at 0.224 m. With the table at 0.2385 m
+(approved 2026-11-12), and 0.2404 m measured on 2026-12-25, the leg from the last via to
+home came 33.4 mm from the table against the 40 mm required, so every unfold was refused.
+The route now goes to a point 7 cm above home, then down. No clearance was changed.
+
+**Down.** `fold_arm.py` aimed at the measured hanging pose, J4 0.021 rad. The limits added
+on 2026-12-14 refuse J4 under 0.040, so every fold was refused. The fold now ends at J4 0.06.
+
+**Stop after a failure.** The retry, confirm and stop-at-pregrasp wrappers never passed
+`abort()` on, so a failed run crashed instead of cancelling. They do now. After a failure
+the arm holds; it is not sent home unasked.
+
+**Still open.** An arm that hangs with J4 under 0.040 rad is refused at its start. That is
+the joint-limit guard doing what it says; allowing it is the operator's decision.
+
+Tests: `tests/test_unfold.py::TestRealTable` runs both ways against `config/static_scene.yaml`,
+so a new table height that breaks a route fails a test first.
