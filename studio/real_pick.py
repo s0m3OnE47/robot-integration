@@ -59,6 +59,18 @@ def can_packets() -> List[int]:
     return out
 
 
+def planners() -> int:
+    """MoveIt processes of the real robot. The Studio's own one runs in ROS domain 43."""
+    n = 0
+    for p in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if p.read_bytes().split(b"\0")[0].endswith(b"/move_group"):
+                n += b"ROS_DOMAIN_ID=43" not in (p.parent / "environ").read_bytes().split(b"\0")
+        except OSError:
+            pass
+    return n
+
+
 def can_fix(up: List[bool], bringup: bool = False) -> str:
     here = [Path(f"/sys/class/net/can{i}").exists() for i in (0, 1)]
     if not all(here):
@@ -75,7 +87,7 @@ def hardware() -> List[Dict[str, Any]]:
     """What must be true before a real run. Read-only: nothing is sent on CAN or ROS."""
     c = [can_up("can0"), can_up("can1")]
     ctl = process_count(r"^\S*ros2_control_node$")
-    talk = False
+    plan, talk = planners(), False
     if all(c) and ctl == 1:                                  # the bring-up polls the motors at 100 Hz, so replies count up
         a = can_packets()
         time.sleep(0.15)
@@ -83,9 +95,10 @@ def hardware() -> List[Dict[str, Any]]:
     return [
         {"ok": all(c), "text": "Arm connected (CAN buses up)",
          "fix": can_fix(c, ctl > 0)},
-        {"ok": ctl == 1, "text": "Robot software running (bring-up)",
+        {"ok": ctl == 1 and plan == 1, "text": "Robot software running (one bring-up)",
          "fix": "Run zsh scripts/openarm_pick.zsh in a terminal and leave it open." if not ctl
-         else "More than one bring-up is running. Run zsh scripts/teardown.sh, then start one."},
+         else "Parts of an earlier bring-up are still running. Support raised arms, run zsh scripts/teardown.sh, then "
+              "start one bring-up." if ctl > 1 or plan > 1 else "MoveIt is not running. Restart the bring-up."},
         {"ok": talk, "text": "Motors of both arms are answering",
          "fix": "No replies from the motors. Without them the joint positions are frozen, old values. Check the arm power, "
                 "then restart the bring-up."},

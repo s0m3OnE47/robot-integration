@@ -11,6 +11,18 @@ set -euo pipefail
 OPENARM_ROS2="${OPENARM_ROS2:-$HOME/Projects/Work/openarm_ros2}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# A second copy means two planners and two motor drivers on one robot.
+# Studio's own plan-only MoveIt runs in ROS domain 43 and does not count.
+old=()
+for pid in $(pgrep -f '^[^ ]*/(move_group|ros2_control_node)( |$)'); do
+  tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'ROS_DOMAIN_ID=43' || old+=("$pid")
+done
+if (( ${#old} )); then
+  echo "An earlier bring-up is still running (${old[*]}). Nothing was started." >&2
+  echo "Support raised arms (they go limp), run: zsh scripts/teardown.sh, then start this again." >&2
+  exit 1
+fi
+
 echo "Configuring SocketCAN..."
 openarm-can-configure-socketcan can0 || true
 openarm-can-configure-socketcan can1 || true
@@ -24,39 +36,44 @@ source "$OPENARM_ROS2/install/setup.zsh"
 set -u
 cd "$OPENARM_ROS2"
 
+# A script's background jobs ignore INT, the only signal that ends `ros2 launch` cleanly: env turns it back on.
 echo "Launching openarm_bringup bimanual (v10, can_fd:=false)..."
 # The stock launch defaults are right_can_interface:=can0 / left:=can1, which is
 # inverted on this robot: verified 2026-11-01 by nudging the can1 arm, the
 # robot's RIGHT arm moved. So can0 = robot left, can1 = robot right.
-ros2 launch openarm_bringup openarm.bimanual.launch.py \
+env --default-signal=INT ros2 launch openarm_bringup openarm.bimanual.launch.py \
   arm_type:=v10 can_fd:=false \
   left_can_interface:=can0 right_can_interface:=can1 &
 bringup_pid=$!
 
 echo "Launching MoveIt move_group..."
-ros2 launch openarm_bimanual_moveit_config move_group.launch.py &
+env --default-signal=INT ros2 launch openarm_bimanual_moveit_config move_group.launch.py &
 moveit_pid=$!
 
 scene_pid=""
+family() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; family "$c"; done }
 cleanup() {
-  trap - EXIT INT TERM
-  for pid in "$scene_pid" "$moveit_pid" "$bringup_pid"; do
-    [[ -z "$pid" ]] && continue
-    if kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" 2>/dev/null || true
-    fi
-  done
+  trap - EXIT
+  trap '' INT TERM HUP
+  local pid i left=()
+  local all=($(family "$bringup_pid") $(family "$moveit_pid"))
+  [[ -n "$scene_pid" ]] && kill "$scene_pid" 2>/dev/null
+  # INT, not TERM: on TERM `ros2 launch` quits at once and leaves its nodes running
+  # (2026-12-25: three move_group processes after three bring-ups).
+  for pid in "$moveit_pid" "$bringup_pid"; do kill -INT "$pid" 2>/dev/null || true; done
   # auto_session.py replaces our scene watcher with its own detached one.
   # Anchored: an unanchored pattern also matches any shell whose text mentions it.
   pkill -f '^[^ ]*python3 [^ ]*scripts/publish_static_scene\.py' 2>/dev/null || true
   # Wait for the motors to be disabled, so a new bring-up cannot overlap this one.
   echo "Stopping bring-up..."
-  for i in {1..15}; do
-    kill -0 "$moveit_pid" 2>/dev/null || kill -0 "$bringup_pid" 2>/dev/null || break
+  for i in {1..20}; do
+    left=()
+    for pid in "$moveit_pid" "$bringup_pid" $all; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
+    (( ${#left} )) || break
     sleep 1
   done
-  if kill -0 "$moveit_pid" 2>/dev/null || kill -0 "$bringup_pid" 2>/dev/null; then
-    echo "Bring-up still stopping: run zsh scripts/teardown.sh before starting again." >&2
+  if (( ${#left} )); then
+    echo "Bring-up still stopping (${left[*]}): run zsh scripts/teardown.sh before starting again." >&2
   else
     echo "Bring-up stopped."
   fi
@@ -64,7 +81,7 @@ cleanup() {
 trap cleanup EXIT
 # A trap that only ran cleanup left the script sitting at `read` after Ctrl-C,
 # with the robot stack dead: looked running, was not.
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP
 
 echo "Waiting for move_action / joint trajectory controllers..."
 for i in {1..90}; do

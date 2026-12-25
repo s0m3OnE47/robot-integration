@@ -285,13 +285,15 @@ def test_live_scene_is_never_an_old_frame(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("up,ctl,counts,ok,hint", [
     ([True, True], 1, [[5, 5], [9, 9]], [True, True, True], ""),
+    ([True, True], 13, [[5, 5], [9, 9]], [True, False, True], "teardown.sh"),    # 1 driver, 3 planners
     ([True, True], 1, [[5, 5], [9, 5]], [True, True, False], "frozen"),          # bus is up, one arm is silent
     ([False, False], 1, [], [False, True, False], "dropped off"),                # USB hub lost after the bring-up
     ([False, False], 0, [], [False, False, False], "Switch on the arm power"),
 ])
 def test_hardware_needs_motor_replies(monkeypatch, up, ctl, counts, ok, hint):
     monkeypatch.setattr(real_pick, "can_up", lambda n: up[int(n[-1])])
-    monkeypatch.setattr(real_pick, "process_count", lambda p: ctl)
+    monkeypatch.setattr(real_pick, "process_count", lambda p: min(ctl, 1))
+    monkeypatch.setattr(real_pick, "planners", lambda: ctl % 10)
     monkeypatch.setattr(real_pick, "can_packets", lambda: counts.pop(0))
     monkeypatch.setattr(real_pick.Path, "exists", lambda self: True)
     r = real_pick.hardware()
