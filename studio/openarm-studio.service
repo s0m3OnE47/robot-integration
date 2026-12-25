@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenArm Studio, pick pipeline web app (http://127.0.0.1:8765)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/Work/robot-integration
+ExecStart=%h/Projects/Work/robot-integration/Grounded-SAM-2/.venv/bin/python -u -m studio.app --idle
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

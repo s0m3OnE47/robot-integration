@@ -11,7 +11,7 @@
 <body>
 <header>
   <h1>OpenArm Studio</h1>
-  <span class="safe" title="This app has no way to move the arm">Simulation only, no motion sent</span>
+  <span class="safe" id="safe">Arm not moving</span>
   <div id="services"></div>
   <form id="run">
     <label for="prompt">Object</label>
@@ -19,7 +19,9 @@
     <button class="primary" id="go" type="submit">Run live</button>
     <button type="button" id="rec" title="Uses the capture from 27 Nov 2026">Run recorded</button>
     <button type="button" id="gpu">Release GPU</button>
+    <button type="button" class="danger" id="real">Pick up for real</button>
   </form>
+  <button type="button" id="stop" hidden title="Esc key does the same">STOP ARM</button>
 </header>
 <main>
   <nav id="stages" aria-label="Pipeline stages"></nav>
@@ -37,7 +39,7 @@
     </div>
     <div id="images">
       <figure><figcaption><b>Left, rectified</b><span id="ovl"></span></figcaption><div class="im"><img id="imL" alt="Left rectified camera image"><canvas id="cvL"></canvas></div></figure>
-      <figure><figcaption><b>Right, rectified</b><label class="tog"><input type="checkbox" id="live"> Live view</label></figcaption><div class="im"><img id="imR" alt="Right rectified camera image"><canvas id="cvR"></canvas></div></figure>
+      <figure><figcaption><b>Right, rectified</b><span><label class="tog" title="Shows that a point is on the same row in both images"><input type="checkbox" id="guides"> Guides</label><label class="tog"><input type="checkbox" id="live"> Live view</label></span></figcaption><div class="im"><img id="imR" alt="Right rectified camera image"><canvas id="cvR"></canvas></div></figure>
       <figure><figcaption><b id="thirdT">Depth</b><span id="third"></span></figcaption><div class="im"><img id="imD" alt="Depth or segmentation image"><canvas id="cvD"></canvas></div></figure>
     </div>
   </section>
@@ -46,6 +48,26 @@
     <div id="detail"></div>
   </aside>
 </main>
+<dialog id="rp" aria-labelledby="rpT">
+  <h2 id="rpT">Pick up the remote for real</h2>
+  <p>This moves the left arm at 5 % speed. The script measures the scene again, plans, then asks you for GO.</p>
+  <h3>Needed first</h3>
+  <ul id="req"></ul>
+  <div id="rpForm">
+    <h3>Move</h3>
+    <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the remote. Do this on the first real run</span></label>
+    <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the remote, lifts it and holds it</span></label>
+    <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
+    <h3>Safety</h3>
+    <label class="opt"><input type="checkbox" data-c="clear"> <span>Hands, cables and people are out of the arm's reach</span></label>
+    <label class="opt"><input type="checkbox" data-c="beside"> <span>I am beside the arm and watching it</span></label>
+    <label class="opt"><input type="checkbox" data-c="power"> <span>My hand is on the power switch or E-stop</span></label>
+  </div>
+  <p id="rpMsg" role="status"></p>
+  <pre id="rpLog" hidden></pre>
+  <p class="warn">Without power or bring-up a raised arm goes limp and falls. Lower it before you switch anything off.</p>
+  <div class="row"><button type="button" id="rpClose">Close</button><button type="button" class="danger" id="rpStart">Start checks</button><button type="button" class="danger" id="rpGo" hidden>GO, move the arm</button><button type="button" id="rpStop" hidden>STOP ARM</button></div>
+</dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>

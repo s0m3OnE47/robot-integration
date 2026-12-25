@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from studio import app, engine  # noqa: E402
+from studio import app, engine, real_pick  # noqa: E402
 
 P1 = np.array([[300.0, 0, 320, 0], [0, 300.0, 200, 0], [0, 0, 1, 0]])
 T = np.array([[0, 0, 1, 0.1], [-1, 0, 0, 0.2], [0, -1, 0, 0.3], [0, 0, 0, 1.0]])
@@ -117,12 +118,139 @@ def test_moveit_worker_refuses_the_robot_domain():
     assert r.returncode != 0 and "43" in r.stdout + r.stderr
 
 
-def test_no_motion_path_in_the_source():
-    src = "\n".join(p.read_text() for p in (ROOT / "studio").glob("*") if p.suffix in (".py", ".zsh"))
+def test_only_the_supervised_runner_can_reach_the_arm():
+    """Everything except real_pick.py (existing scripts, typed GO) and its stop helper (cancel only) is plan-only."""
+    src = "\n".join(p.read_text() for p in (ROOT / "studio").glob("*")
+                    if p.suffix in (".py", ".zsh") and p.name not in ("real_pick.py", "stop_helper.py"))
     for bad in (r"--execute", r"--live\b", r"ExecuteTrajectory", r"FollowJointTrajectory", r"execute_trajectory",
                 r"openarm_pick\.zsh", r"plan_only\s*=\s*False", r"use_fake_hardware:=false", r"\bcan[01]\b"):
         assert not re.search(bad, src), bad
     assert re.search(r"plan_only\s*=\s*True", src)
+    runner = (ROOT / "studio" / "real_pick.py").read_text()
+    assert "--yes" not in runner and "skip-preflight" not in runner and "--speed\", \"0.05" in runner
+    helper = (ROOT / "studio" / "stop_helper.py").read_text()
+    assert "ActionClient" not in helper and "SendGoal" not in helper
+
+
+# --------------------------------------------------------------------------- real pickup, with stand-in scripts
+YES = {"clear": True, "beside": True, "power": True}
+HELPER = """
+import json, sys
+print(json.dumps({"ready": READY}), flush=True)
+for l in sys.stdin:
+    if l.strip() == "stop": print(json.dumps({"answered": READY, "cancelled": 1, "ms": 1}), flush=True)
+"""
+SCRIPT = """
+import subprocess, sys, time
+print("Type GO and press Enter to start.", flush=True)
+if sys.stdin.readline().strip() != "GO": sys.exit(4)
+open(sys.argv[1], "w").write("moved")
+print("moving", flush=True)
+if END: sys.exit(CODE)
+subprocess.run(["sleep", "60"])
+"""
+
+
+def good_run(**kw):
+    return {"source": "live", "prompt": "remote control.", "finished": time.time() - 5,
+            "stages": {"plan": {"status": "done"}, "moveit": {"status": "done"}}, **kw}
+
+
+@pytest.fixture()
+def rig(tmp_path):
+    def make(ready=("/left_joint_trajectory_controller/x",), end=False, code=0, hw=True):
+        def command(args):
+            body = (HELPER.replace("READY", repr(list(ready))) if "stop_helper" in args[0]
+                    else SCRIPT.replace("END", repr(end)).replace("CODE", str(code)))
+            return [sys.executable, "-c", body, str(tmp_path / "moved")]
+
+        rp = real_pick.RealPick(lambda *_: None, lambda: None, command=command,
+                                checks=lambda: [{"ok": hw, "text": "arm", "fix": "connect the arm"}])
+        made.append(rp)
+        return rp, tmp_path / "moved"
+
+    made = []
+    yield make
+    for rp in made:
+        rp.stop()
+
+
+def begin(rp, mode="full"):
+    rp.accept(mode)
+    t = threading.Thread(target=rp.run, args=(mode,))
+    t.start()
+    return t
+
+
+def until(fn, s=8):
+    t = time.time()
+    while not fn():
+        assert time.time() - t < s, "timeout"
+        time.sleep(0.02)
+
+
+def test_real_run_is_refused_unless_everything_is_ready(rig):
+    rp, _ = rig()
+    assert rp.refusal("full", YES, good_run()) is None
+    assert "safety" in rp.refusal("full", {**YES, "power": False}, good_run())
+    assert "safety" in rp.refusal("full", None, good_run())
+    assert rp.refusal("dance", YES, good_run()) == "unknown mode"
+    for bad in ({"source": "recorded"}, {"prompt": "box."}, {"finished": time.time() - 700}, {"finished": None},
+                {"stages": {"moveit": {"status": "failed"}}}):
+        assert "Run live" in rp.refusal("full", YES, good_run(**bad)), bad
+    assert rp.refusal("lower", YES, good_run(source="recorded")) is None
+    assert rig(hw=False)[0].refusal("full", YES, good_run()) == "connect the arm"
+
+
+def test_no_motion_before_go(rig):
+    rp, moved = rig(end=True)
+    assert rp.go()                                            # nothing is asking
+    t = begin(rp)
+    until(lambda: rp.state["phase"] == "waiting_go")
+    assert not moved.exists() and not rp.state["raised"]
+    assert rp.go() is None
+    t.join(8)
+    assert moved.exists() and rp.state["phase"] == "done" and rp.go()
+
+
+def test_stop_before_go_and_during_motion(rig):
+    rp, moved = rig()
+    t = begin(rp)
+    until(lambda: rp.state["phase"] == "waiting_go")
+    assert rp.stop()["ok"]
+    t.join(8)
+    assert rp.state["phase"] == "stopped" and not moved.exists()
+    t = begin(rp)
+    until(lambda: rp.state["phase"] == "waiting_go")
+    rp.go()
+    until(moved.exists)
+    p = rp.proc
+    assert rp.stop()["ok"] and p.wait(2) != 0
+    t.join(8)
+    assert rp.state["phase"] == "stopped" and "holds" in rp.state["message"]
+
+
+def test_stop_while_the_request_is_still_queued(rig):
+    rp, moved = rig()
+    rp.accept("full")
+    rp.stop()
+    rp.run("full")
+    assert rp.state["phase"] == "stopped" and rp.proc is None and not moved.exists()
+
+
+def test_no_start_without_a_working_stop(rig):
+    rp, moved = rig(ready=())
+    begin(rp).join(8)
+    assert rp.state["phase"] == "failed" and "Stop button" in rp.state["message"] and not moved.exists()
+
+
+def test_failed_script_is_reported(rig):
+    rp, _ = rig(end=True, code=7)
+    t = begin(rp)
+    until(lambda: rp.state["phase"] == "waiting_go")
+    rp.go()
+    t.join(8)
+    assert rp.state["phase"] == "failed" and rp.state["raised"]
 
 
 if __name__ == "__main__":

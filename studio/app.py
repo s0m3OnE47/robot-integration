@@ -1,6 +1,7 @@
-"""OpenArm Studio: the whole pick pipeline in one local web app (planning and simulation only).
+"""OpenArm Studio: the whole pick pipeline in one local web app.
 
     Grounded-SAM-2/.venv/bin/python -m studio.app            # http://127.0.0.1:8765
+    ... --idle                                               # page only; "Load models" loads the rest (the service)
     ... --no-services                                        # interface and recorded capture only
 
 Standard-library HTTP server, bound to this computer. See studio/README.md.
@@ -137,6 +138,20 @@ def make_handler(eng: Engine):
                     return self.js({"error": "still working on the previous job"}, 409)
                 eng.jobs.put(("run", {"prompt": prompt + ".", "source": r["source"]}))
                 return self.js({"ok": True})
+            if self.path == "/api/real/stop":                # never refused: safe to press at any time
+                return self.js(eng.real.stop())
+            if self.path == "/api/real/go":
+                why = eng.real.go()
+                return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
+            if self.path == "/api/real/start":
+                if eng.busy or not eng.jobs.empty():
+                    return self.js({"error": "still working on the previous job"}, 409)
+                why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
+                if why:
+                    return self.js({"error": why}, 409)
+                eng.real.accept(r["mode"])
+                eng.jobs.put(("real", r["mode"]))
+                return self.js({"ok": True})
             if self.path in ("/api/release", "/api/start"):
                 if eng.busy:
                     return self.js({"error": "wait for the current run to finish"}, 409)
@@ -166,6 +181,7 @@ def prefork_seed_pool() -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--idle", action="store_true", help="wait for 'Load models' before using the GPU or camera")
     ap.add_argument("--no-services", action="store_true", help="do not load the models, planners or camera")
     a = ap.parse_args()
     if not a.no_services:
@@ -182,14 +198,15 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, on_term)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    print(f"OpenArm Studio: http://127.0.0.1:{a.port}  ({len(STAGES)} stages, no motion is ever sent)", flush=True)
-    if not a.no_services:
+    print(f"OpenArm Studio: http://127.0.0.1:{a.port}  ({len(STAGES)} stages)", flush=True)
+    if not (a.no_services or a.idle):
         eng.start_services()
     try:
         eng.loop()
     except KeyboardInterrupt:
         pass
     finally:
+        eng.real.stop("Studio was closed")
         eng.stop_services()
 
 

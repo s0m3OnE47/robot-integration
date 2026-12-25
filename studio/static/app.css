@@ -70,3 +70,16 @@ tr.pick{cursor:pointer}tr.pick:hover,tr.pick.on{background:var(--raise)}
 @media(max-width:700px){main{display:block}form{margin:0;flex-wrap:wrap}#images{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 .eq>sup{align-self:flex-start;margin-left:-4px}
+[hidden]{display:none!important}
+.safe.hot{color:#2b0502;background:var(--red);border-color:var(--red);font-weight:700}
+button.danger{border-color:var(--red);color:var(--red);font-weight:650}
+#rpGo{background:var(--red);color:#2b0502}
+#stop,#rpStop{background:#ff2b1c;border-color:#ff2b1c;color:#fff;font-weight:800;padding:8px 20px}
+.tog+.tog{margin-left:9px}figcaption>span .tog{display:inline-flex}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;width:min(560px,94vw);max-height:92vh;overflow:auto;padding:16px 18px}
+dialog::backdrop{background:#000a}
+#req{list-style:none;margin:0;padding:0}#req li:before{content:'\2713';margin-right:7px}#req li.bad:before{content:'\2715'}#req small{display:block;margin-left:19px;color:var(--mute)}
+.opt{display:flex;gap:8px;align-items:flex-start;margin:5px 0;cursor:pointer}.opt b{font-weight:650}
+#rpLog{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:7px}
+#rpMsg{font-weight:600}#rpMsg:not([class]),#rpMsg[class=""]{color:var(--ink)}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}

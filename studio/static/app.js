@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const num = (v, d = 2) => (v === null || v === undefined || Number.isNaN(+v) ? 'n/a' : (+v).toFixed(d));
 const get = async (u) => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
 let S = null, cal = null, sel = 'capture', tab = 'stage', overlay = 'mask', third = 'depth', traj = null, point = null, grasp = 0;
-let runKey = '', trajKey = '', detailKey = '', live = false;
+let runKey = '', trajKey = '', detailKey = '', live = false, guides = false;
 
 function toast(m) { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
@@ -92,6 +92,7 @@ requestAnimationFrame(loop);
 const seg = (el, opts, cur, fn) => { el.className = 'seg'; el.innerHTML = opts.map(([k, l]) => `<button type="button" data-k="${k}" class="${k === cur ? 'on' : ''}">${l}</button>`).join(''); el.onclick = (e) => { const k = e.target.dataset.k; if (k) { fn(k); [...el.children].forEach((b) => b.classList.toggle('on', b.dataset.k === k)); } }; };
 seg($('ovl'), [['none', 'Plain'], ['boxes', 'Boxes'], ['mask', 'Mask'], ['grasps', 'Grasps']], overlay, (k) => { overlay = k; images(); });
 seg($('third'), [['depth', 'Depth'], ['disp', 'Disparity'], ['mask', 'Mask']], third, (k) => { third = k; images(); });
+$('guides').onchange = (e) => { guides = e.target.checked; marks(); };
 $('live').onchange = (e) => { live = e.target.checked; if (!live) images(); };
 const im = (id, u) => { $(id).src = u; };
 function images() {
@@ -109,9 +110,9 @@ function marks() {
     if (overlay === 'boxes' && st.detect.data.boxes) st.detect.data.boxes.forEach((b, i) => { L.strokeStyle = i === st.detect.data.target ? '#ff8f3a' : '#2fc4b8'; L.lineWidth = 2; L.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); L.font = '600 14px sans-serif'; const s = `${st.detect.data.labels[i]} ${num(st.detect.data.confidences[i])}`; L.fillStyle = '#101314cc'; L.fillRect(b[0], b[1] - 19, L.measureText(s).width + 8, 18); L.fillStyle = '#fff'; L.fillText(s, b[0] + 4, b[1] - 5); });
     if (overlay === 'grasps') (st.grasps.data.grasps || []).forEach((g, i) => { L.strokeStyle = i === grasp ? '#fff' : '#2fc4b8aa'; L.lineWidth = i === grasp ? 2.5 : 1; L.beginPath(); g.px.forEach((p, k) => (k ? L.lineTo(...p) : L.moveTo(...p))); L.stroke(); });
   }
-  if (sel === 'capture' || sel === 'calib') for (const x of [L, R]) { x.strokeStyle = '#2fc4b855'; x.lineWidth = 1; for (let y = 40; y < 400; y += 40) { x.beginPath(); x.moveTo(0, y); x.lineTo(640, y); x.stroke(); } }
+  if (guides) for (const x of [L, R]) { x.strokeStyle = '#2fc4b855'; x.lineWidth = 1; for (let y = 40; y < 400; y += 40) { x.beginPath(); x.moveTo(0, y); x.lineTo(640, y); x.stroke(); } }
   if (point) { const cross = (x, u, v) => { x.strokeStyle = '#ff4fa0'; x.lineWidth = 2; x.beginPath(); x.arc(u, v, 6, 0, 7); x.moveTo(u - 11, v); x.lineTo(u + 11, v); x.moveTo(u, v - 11); x.lineTo(u, v + 11); x.stroke(); }; cross(L, point.u, point.v); cross(D, point.u, point.v);
-    if (point.valid && cal) { R.strokeStyle = '#ff4fa088'; R.lineWidth = 1; R.beginPath(); R.moveTo(0, point.v); R.lineTo(640, point.v); R.stroke(); cross(R, point.u - cal.P1[0][0] * cal.baseline_measured_m / point.z_m, point.v); } }
+    if (point.valid && cal) { cross(R, point.u - cal.P1[0][0] * cal.baseline_measured_m / point.z_m, point.v); } }
 }
 addEventListener('resize', marks);
 $('cvL').onclick = async (e) => { const r = $('cvL').getBoundingClientRect(); try { point = await get(`/api/pixel?u=${Math.floor((e.clientX - r.left) / r.width * 640)}&v=${Math.floor((e.clientY - r.top) / r.height * 400)}`); if (!point.valid) toast('No valid depth at this pixel'); sel = 'coords'; tab = 'stage'; drawPoint(); marks(); render(true); } catch (x) { toast(x.message); } };
@@ -121,7 +122,7 @@ const mx = (m, d = 3) => { const r = Array.isArray(m[0]) ? m : m.map((v) => [v])
 const dl = (rows) => `<dl>${rows.filter(Boolean).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
 const mm = (a) => a.map((v) => (v * 1000).toFixed(1)).join(', ') + ' mm';
 const P = {
-  capture: (d) => `${dl([['Frames in burst', d.frames], ['Image size, per eye', d.size && d.size.join(' x ')], d.first_frame_ms != null && ['First frame, all perception', num(d.first_frame_ms, 0) + ' ms'], ['Baseline', cal && num(cal.baseline_measured_m * 1000, 2) + ' mm']])}<p>The Jetson removes lens distortion and aligns both images, so one point sits on the same row in both. The thin lines show that. Click the left image to see its match on the right.</p>`,
+  capture: (d) => `${dl([['Frames in burst', d.frames], ['Image size, per eye', d.size && d.size.join(' x ')], d.first_frame_ms != null && ['First frame, all perception', num(d.first_frame_ms, 0) + ' ms'], ['Baseline', cal && num(cal.baseline_measured_m * 1000, 2) + ' mm']])}<p>The Jetson removes lens distortion and aligns both images, so one point sits on the same row in both. Tick Guides to check that with lines. Click the left image to see its match on the right.</p>`,
   calib: () => { if (!cal) return ''; const c = cal; return `<h2>Camera calibration</h2><p><span class="algo">OpenCV stereoCalibrate</span>, ${c.num_pairs_used} image pairs, ${c.calib_image_width} x ${c.calib_image_height}</p>${dl([['RMS error, left / right / stereo', [c.left_rms, c.right_rms, c.stereo_rms].map((v) => num(v, 3)).join(' / ') + ' px'], ['Baseline, measured / by design', `${num(c.baseline_measured_m * 1000, 2)} / ${num(c.baseline_expected_m * 1000, 1)} mm`]])}
     <h3>Intrinsics, rectified left (P1, used for all 3D)</h3>${mx(c.P1.map((r) => r.slice(0, 3)))}<h3>Intrinsics, raw left (K1) and right (K2)</h3>${mx(c.K1)} ${mx(c.K2)}<h3>Distortion, left and right</h3>${mx([c.D1.flat(), c.D2.flat()].map((r) => r.slice(0, 5)), 4)}
     <h3>Extrinsics, left camera to right camera (R, T in metres)</h3><div class="eq">${mx(c.R, 4)}${mx(c.T.flat(), 4)}</div><h3>Extrinsics, camera to robot body (hand-eye)</h3>${mx(c.T_body_cam, 4)}<h3>Disparity to depth (Q)</h3>${mx(c.Q, 3)}`; },
@@ -156,10 +157,31 @@ async function start(source) { playing = false; $('play').textContent = 'Play'; 
 $('run').onsubmit = (e) => { e.preventDefault(); start('live'); };
 $('rec').onclick = () => start('recorded');
 $('gpu').onclick = () => post(Object.values(S.services).every((s) => s.state === 'ready') ? '/api/release' : '/api/start');
+/* real pickup: the server checks everything again, this only shows it */
+const checks = () => [...document.querySelectorAll('#rp [data-c]')], mode = () => document.querySelector('#rp [name=mode]:checked').value;
+const stopArm = async () => { const r = await fetch('/api/real/stop', { method: 'POST' }).then((x) => x.json()).catch(() => null); if (!r?.ok) toast('Stop not confirmed. Use the power switch'); };
+$('real').onclick = () => $('rp').showModal();
+$('rpClose').onclick = () => $('rp').close();
+$('stop').onclick = $('rpStop').onclick = stopArm;
+$('rp').oncancel = (e) => { if (S?.real.active) e.preventDefault(); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && S?.real.active) { e.preventDefault(); stopArm(); } }, true);
+$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked])) });
+$('rpGo').onclick = () => { $('rpGo').disabled = true; post('/api/real/go'); };
+$('rp').onchange = () => real();
+function real() {
+  const r = S.real, req = r.requirements.filter((x, i) => mode() !== 'lower' || i < 2), ok = req.every((x) => x.ok), go = r.phase === 'waiting_go';
+  const h = req.map((x) => `<li class="${x.ok ? 'ok' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
+  $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
+  $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
+  $('rpGo').hidden = !go; if (!go) $('rpGo').disabled = false;
+  $('rpMsg').textContent = r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
+  const t = r.lines.join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
+  if (r.active && !$('rp').open) $('rp').showModal();
+}
 let ver = -1, failed = null;
 async function poll() {
   try {
-    const s = await get('/api/state'); S = s;
+    const s = await get('/api/state'); S = s; real();
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
     const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;

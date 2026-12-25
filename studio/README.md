@@ -3,25 +3,49 @@
 One local web app for the whole OpenArm pick pipeline: live rectified stereo images, calibration, detection,
 segmentation, depth, 3D coordinates, grasps, motion planning, a second collision check and a dry run.
 
-**It never moves the arm.** There is no execute path in this folder. MoveIt 2 runs plan-only, on fake hardware, in
-its own ROS domain (43, localhost only).
+The pipeline stages and the dry run never move the arm. MoveIt 2 runs plan-only, on fake hardware, in its own ROS
+domain (43, localhost only). Only **Pick up for real** can move it, see below.
 
 ## Start
 
-```bash
-# 1. camera stream, on the Jetson (only one receiver at a time)
-ssh jetson 'cd ~/robot-integration && python3 scripts/stream_to_pc.py --host <this PC>'
+The app is a user service, `openarm-studio.service`, and starts with the PC.
 
-# 2. the app, on the PC (about 65 s to load the models)
-cd ~/Projects/Work/robot-integration
-Grounded-SAM-2/.venv/bin/python -u -m studio.app
+```bash
+ln -sfn "$PWD/studio/openarm-studio.service" ~/.config/systemd/user/    # once, from the repository root
+systemctl --user daemon-reload && systemctl --user enable --now openarm-studio.service
+systemctl --user status|restart|stop openarm-studio.service
+journalctl --user -u openarm-studio -f
 ```
 
-Open <http://127.0.0.1:8765>, type an object name and press **Run live**. **Run recorded** uses the saved capture
-`20261127_191300` and needs no camera. Stop with Ctrl+C.
+Open <http://127.0.0.1:8765>. The service starts with the models off (`--idle`), so it uses no GPU memory. Press
+**Load models** (about 65 s, about 7.5 GB). If no video arrives, this also starts `scripts/stream_to_pc.py` on the
+Jetson over SSH. Then type an object name and press **Run live**. **Run recorded** uses the saved capture
+`20261127_191300`. **Release GPU** unloads the models and keeps the page open.
 
-The models use about 7.5 GB of GPU memory. **Release GPU** unloads them and keeps the page open; **Load models** brings
-them back.
+By hand, with the models loaded at once: `Grounded-SAM-2/.venv/bin/python -u -m studio.app` (stop the service first).
+
+## Pick up for real
+
+The button runs the existing `scripts/auto_session.py` for the remote control, at 5 % speed. No motion code lives in
+this folder. The start is refused until all of these hold:
+
+- the CAN buses are up and exactly one `ros2_control_node` runs (`zsh scripts/openarm_pick.zsh`, in a terminal)
+- a live dry run of the remote passed, less than 10 minutes ago
+- the three safety boxes are ticked
+
+The app then unloads its own models, and the script checks the robot, measures the scene again and plans. The arm
+moves only after a second click on **GO**; without it the run ends after 2 minutes.
+
+| Move | What it does |
+|---|---|
+| Approach only | Stops about 6 cm above the remote. Use this for the first real run (`docs/TEST_PROTOCOL.md`) |
+| Full pickup | Grips the remote, lifts it and holds it |
+| Lower the arm | `scripts/fold_arm.py`, back to hanging |
+
+**STOP ARM** (or Esc) ends the script and cancels every goal; the arm holds its position. It is a software stop and
+does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
+
+Tested on simulated controllers: motion ended about 0.04 s after the stop request. Not yet tested on the real arm.
 
 ## Stages
 
@@ -37,7 +61,8 @@ them back.
 | Second check | MoveIt 2 state validity and an OMPL plan | `studio/moveit_worker.py` |
 | Dry run | Forward kinematics of the settled arm | `studio/engine.py` |
 
-Click the left image to measure any point; its match is marked on the right image.
+Click the left image to measure any point; its match is marked on the right image. **Guides** draws horizontal
+lines on both images to check the rectification. They are off by default and are not part of the video.
 
 ## Limits
 
@@ -52,6 +77,9 @@ Click the left image to measure any point; its match is marked on the right imag
 - `engine.py`: runs the stages and holds the state
 - `camera_worker.py`: the existing perception server plus a live preview
 - `moveit_worker.py`, `moveit.zsh`: isolated MoveIt 2
+- `real_pick.py`: conditions, start, GO and stop of a real run
+- `stop_helper.py`, `robot.zsh`: stay connected to the controllers and cancel all goals
+- `openarm-studio.service`: the user service
 - `static/`: the page. `static/vendor/` holds three.js (MIT licence, included)
 
 Logs are in `outputs/studio/`. Tests: `python3 -m pytest tests/test_studio.py -q`.

@@ -1,7 +1,7 @@
 """Studio engine: runs every stage of the pick pipeline and keeps its numbers for the UI.
 
-Planning and simulation only. Nothing here can move the arm: no CAN, no controller, no
-trajectory sender. Each stage calls the same module the robot pipeline uses, nothing is re-implemented.
+Planning and simulation only: no CAN, no controller, no trajectory sender. Each stage calls the same module the
+robot pipeline uses, nothing is re-implemented. The supervised real pickup is separate, in ``real_pick.py``.
 """
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from studio.real_pick import RealPick
+
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "scripts")):
     if p not in sys.path:
@@ -30,6 +32,7 @@ LIVE = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio"))
 LOGS = ROOT / "outputs" / "studio"
 SEG_PY = ROOT / "Grounded-SAM-2" / ".venv" / "bin" / "python"
 RECORDED = "20261127_191300"
+JETSON = os.environ.get("OPENARM_JETSON", "192.168.50.168")
 ARM = "left"
 SPEED = 0.05                # the robot's own velocity / acceleration scale for a first pick
 FINGER_OPEN = 0.044
@@ -186,6 +189,7 @@ class Engine:
         self.traj: Dict[str, Any] = {}
         self.busy = False
         self.version = 0
+        self.real = RealPick(self.log, self._bump)
         self._reset("none", "")
         self.load_run(RUNS / RECORDED)
 
@@ -242,6 +246,9 @@ class Engine:
                  "has_traj": bool(self.traj)}
             s = json.loads(json.dumps(jsonable(s)))
         s["live_age_s"] = self.live_age()
+        real = self.real
+        s["real"] = {**real.state, "lines": real.state["lines"][-40:], "active": real.active(),
+                     "requirements": real.requirements(self.run)}
         try:
             s["live"] = json.loads((LIVE / "info.json").read_text())
         except (OSError, ValueError):
@@ -271,6 +278,7 @@ class Engine:
                     so.bind(("0.0.0.0", 5000))
                 except OSError:
                     raise RuntimeError("another program is receiving the camera stream (UDP 5000)") from None
+            self._ensure_stream()
             for f in LIVE.glob("*"):
                 f.unlink(missing_ok=True)
             self.camera = Child("camera", [str(SEG_PY), "-m", "studio.camera_worker", "--warmup", "remote control.",
@@ -286,6 +294,23 @@ class Engine:
             raise RuntimeError("camera worker did not become ready in 2 minutes")
         except Exception as e:  # noqa: BLE001
             self.service("camera", "error", str(e))
+
+    def _ensure_stream(self) -> None:
+        """Start the camera sender on the Jetson when no video arrives (after a reboot of either computer)."""
+        from auto_session import _pc_ip_towards, _udp_video_arriving
+
+        if _udp_video_arriving():
+            return
+        self.service("camera", "loading", "starting the camera on the Jetson")
+        cmd = ("pkill -f '^python3 .*stream_to_pc.py'; sleep 1; cd ~/robot-integration && setsid nohup python3 "
+               f"scripts/stream_to_pc.py --host {_pc_ip_towards(JETSON)} >/tmp/stream.log 2>&1 </dev/null &")
+        try:
+            subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"aniket@{JETSON}", cmd],
+                           timeout=20, capture_output=True)
+        except subprocess.TimeoutExpired:
+            pass
+        if not _udp_video_arriving(seconds=15.0):
+            raise RuntimeError(f"no video from the Jetson ({JETSON}). Is it switched on?")
 
     def _start_moveit(self) -> None:
         self.service("moveit", "loading", "move_group, isolated ROS domain 43")
@@ -325,11 +350,14 @@ class Engine:
         while True:
             kind, arg = self.jobs.get()
             try:
-                self.busy = kind == "run"
+                self.busy = kind in ("run", "real")
                 if kind == "planner":
                     self._start_planner()
                 elif kind == "run":
                     self._run(**arg)
+                elif kind == "real":                        # the robot scripts need the camera, GPU and MoveIt name
+                    self.stop_services()
+                    self.real.run(arg)
                 elif kind == "release":
                     self.stop_services()
                 elif kind == "start":
@@ -349,7 +377,8 @@ class Engine:
                             s["status"] = "skipped"
             finally:
                 self.busy = False
-                self.run["finished"] = time.time()
+                if kind != "real":                          # GPU jobs do not make an old dry run fresh
+                    self.run["finished"] = time.time() if kind == "run" else self.run["finished"]
                 self._bump()
 
     # -- loading a capture ---------------------------------------------------------
