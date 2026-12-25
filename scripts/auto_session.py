@@ -164,8 +164,8 @@ def ensure_stream(s: Session, jetson: str, user: str = "aniket") -> bool:
         return True
     pc = _pc_ip_towards(jetson)
     s.note(f"video stream: nothing on UDP :5000 -> restarting the streamer on {user}@{jetson} (to {pc})")
-    remote = (f"pkill -f '^python3 .*stream_to_pc.py'; sleep 1; cd ~/robot-integration && "
-              f"nohup python3 scripts/stream_to_pc.py --host {pc} > /tmp/stream.log 2>&1 & sleep 8; tail -5 /tmp/stream.log")
+    remote = (f"pkill -f '^python3 .*stream_to_pc.py'; sleep 1; cd ~/robot-integration; "
+              f"setsid nohup python3 scripts/stream_to_pc.py --host {pc} > /tmp/stream.log 2>&1 < /dev/null & sleep 8; tail -5 /tmp/stream.log")
     s.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{user}@{jetson}", remote], timeout=40)
     if _udp_video_arriving(seconds=5.0):
         s.note("video stream: arriving after restart")
