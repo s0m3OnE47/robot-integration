@@ -68,7 +68,8 @@ M5 Conveyor use case — moving target, orientation
 ### M0 Stabilise
 - [x] CAN side mapping verified (can0 = left, can1 = right) and encoded in the launcher
 - [x] Joint-1 zero calibrated against an operator-verified pose
-- [x] J2-J7 verified by observation on both arms
+- [ ] J2-J7 directions and zeros: "verified by observation" was wrong for left J7, which was reversed
+      until 2026-12-25 (DECISIONS D15). Left J6 and the right wrist still need a hand test.
 - [x] Hand-eye validated: 7.7 mm radial against a known object; head depression 56.17 deg
       (not the 45.92 deg in the CAD)
 - [x] Gripper: correct action type, 1 mm goal tolerance, gap = 2*(pos - 2 mm)

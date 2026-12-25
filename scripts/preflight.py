@@ -9,6 +9,9 @@ Written after three failures that a check would have caught:
     deleted file. Every plan returned 99999 and nobody noticed the cause.
   * A plan was executed against a planning scene containing no obstacles.
 
+It also refuses when the running bring-up was started from another arm model than the one the
+planner and the table guard use, e.g. after a joint direction was corrected (2026-12-25).
+
 Exit code 0 = safe to proceed. Anything else = do not move the arm.
 
     python3 scripts/preflight.py
@@ -161,6 +164,62 @@ def check_ros_nodes(need_move_group: bool) -> None:
             fail(f"{dup} move_group nodes - duplicate /move_action servers, plans will be dropped")
 
 
+def model_differences(live_xml: str, ours_xml: str) -> list[str]:
+    """Arm joints whose axis or origin differ between two URDFs."""
+    import xml.etree.ElementTree as ET
+
+    def joints(xml: str) -> dict[str, tuple]:
+        def nums(el, key, default):
+            text = (el.get(key) if el is not None else None) or default
+            return tuple(round(float(v), 6) for v in text.split())
+
+        return {j.get("name"): (nums(j.find("axis"), "xyz", "1 0 0"), nums(j.find("origin"), "xyz", "0 0 0"),
+                                nums(j.find("origin"), "rpy", "0 0 0"))
+                for j in ET.fromstring(xml).findall("joint")
+                if j.get("type") == "revolute" and j.get("name", "").startswith("openarm_")}
+
+    live, ours = joints(live_xml), joints(ours_xml)
+    return sorted(n for n in live.keys() | ours.keys() if live.get(n) != ours.get(n))
+
+
+def check_robot_model(timeout: float = 8.0) -> None:
+    """The bring-up reads its URDF once, at start: a later fix is not in it until a restart."""
+    print("robot model")
+    try:
+        import rclpy
+        from rclpy.node import Node
+        from rclpy.qos import DurabilityPolicy, QoSProfile
+        from std_msgs.msg import String
+    except ImportError:
+        fail("rclpy not importable - source ROS first")
+        return
+    got: list[str] = []
+    rclpy.init()
+    node = Node("openarm_preflight_model")
+    node.create_subscription(String, "/robot_description", lambda m: got.append(m.data),
+                             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+    t0 = time.time()
+    while time.time() - t0 < timeout and not got:
+        rclpy.spin_once(node, timeout_sec=0.1)
+    node.destroy_node()
+    if rclpy.ok():
+        rclpy.shutdown()
+    if not got:
+        fail("/robot_description is silent - cannot tell which arm model the bring-up uses")
+        return
+    ours = Path(__file__).resolve().parents[1] / "pipeline" / "model" / "openarm_v10_bimanual.urdf"
+    try:
+        bad = model_differences(got[-1], ours.read_text())
+    except Exception as e:  # noqa: BLE001
+        fail(f"cannot compare the arm models: {e}")
+        return
+    if bad:
+        fail(f"the running bring-up uses another arm model than the planner ({', '.join(bad)}) - "
+             "lower the arm, then restart the bring-up")
+    else:
+        ok("bring-up and planner use the same arm model")
+
+
 def check_hand_eye() -> None:
     print("calibration")
     root = Path(__file__).resolve().parents[1]
@@ -247,6 +306,7 @@ def main() -> int:
     print("=== OpenArm preflight ===")
     check_can()
     check_joint_states()
+    check_robot_model()
     check_ros_nodes(args.for_plan)
     check_hand_eye()
     if not args.skip_scene:

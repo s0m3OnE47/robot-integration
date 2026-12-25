@@ -385,8 +385,6 @@ def plan_nudge(reach: Any, gm: Any, scene: Any, box_geo: Any, depth: np.ndarray,
     c = sc_box.clearance
     sc_contact = _replace(sc_box, clearance=_replace(c, transit_m=c.fingertip_m))   # the contact-leg rule
     # worlds: with the object (approach) and without it (contact and after)
-    from scipy.spatial import cKDTree
-
     import cv2
 
     pts = __import__("pipeline.obstacles", fromlist=["backproject_body"]).backproject_body(depth, K, T_body_cam)

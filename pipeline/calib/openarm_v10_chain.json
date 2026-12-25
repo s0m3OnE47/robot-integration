@@ -1,6 +1,6 @@
 {
  "source": "/home/aniket/Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/urdf/openarm_v10.urdf.xacro",
- "expanded_sha256": "016ff060a182f948b77e69f5a85dca778dfb36a3dad6bb1307f33af058e4df55",
+ "expanded_sha256": "daa52711eaa5e64dd0f97e3f5da019fc57f231cbac03b116bf287fce79def327",
  "source_sha256": "d5513b38eb797f1744ca3b185b61bc0eb41aabd8aecfeb29bf3956b7e9ece57c",
  "generated_by": "scripts/gen_kinematics_chain.py",
  "mappings": {
@@ -210,7 +210,7 @@
    ],
    "axis": [
     0.0,
-    -1.0,
+    1.0,
     0.0
    ],
    "lower": -1.570796,

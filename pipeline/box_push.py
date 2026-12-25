@@ -125,14 +125,13 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
     # worlds. approach/descend: the box is where it lies; the push/lift: the box moves with the hand, so
     # it is out of the world and only the remote + table remain (the hand-box relative pose is constant).
     box_ex = box_cloud
-    from scipy.spatial import cKDTree
+    from .near_points import within
 
     def set_world(with_box: bool, shifted: bool = False) -> None:
         P = pts
         if shifted:
             # the box's points at the pushed pose (only used when the box is in the world after the push)
-            m = cKDTree(box_ex).query(pts, distance_upper_bound=0.005)[0]
-            P = np.vstack([pts[~np.isfinite(m)], box_ex + np.array([0.0, -push_m, 0.0])])
+            P = np.vstack([pts[~within(box_ex, pts, 0.005)], box_ex + np.array([0.0, -push_m, 0.0])])
         # the 2 cm flap voxels are noisy outside the box; the measured point cloud already has the
         # flap, so only the exact wall/floor solids are added here.
         cub = [c for c in (box.curobo_cuboids() if with_box else [])
@@ -140,7 +139,7 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
         if with_box and shifted:
             cub = [{**c, "pose": [c["pose"][0], c["pose"][1] - push_m, *c["pose"][2:]]} for c in cub]
         if not with_box:
-            P = pts[np.isfinite(cKDTree(box_ex).query(pts, distance_upper_bound=0.004)[0]) == False]  # noqa: E712
+            P = pts[~within(box_ex, pts, 0.004)]
         reach.set_world(table_top_z=table_z, points_body=P, extra_cuboids=cub, solvers=("checker", "place"),
                         voxel=0.01)
 
@@ -233,7 +232,7 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
                     ("table_points", pts[np.abs(pts[:, 2] - table_z) < 0.008], []),
                     ("remote_points", pts[(np.abs(pts[:, 0] - 0.352) < 0.06) & (np.abs(pts[:, 1] - 0.145) < 0.05)], []),
                     ("box_points", box_cloud, []),
-                    ("rest_points", pts[np.isfinite(cKDTree(box_cloud).query(pts, distance_upper_bound=0.004)[0]) == False], []),  # noqa: E712
+                    ("rest_points", pts[~within(box_cloud, pts, 0.004)], []),
                     ("wall_cuboids", None, [c for c in box.curobo_cuboids()
                                             if not str(c.get("name", "")).startswith("box_flap")])):
                 reach.set_world(table_top_z=table_z, points_body=P_, extra_cuboids=cub_,

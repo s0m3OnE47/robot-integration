@@ -84,7 +84,9 @@ class TestBetweenJawsSample:
         """A real configuration: palm 11.7 mm from the table, pads 28 mm clear."""
         scene = _scene()
         model = _model()
-        q = np.array([0.816, -0.215, 0.361, 0.527, -0.769, 0.295, 0.564])
+        # joint 7 is negated against the recorded value: the pose was described with the old,
+        # reversed joint 7 model, and this keeps the hand where the test means it (DECISIONS D15)
+        q = np.array([0.816, -0.215, 0.361, 0.527, -0.769, 0.295, -0.564])
         pts, radii, cats, _labels = arm_points(model, q)
         clearance = scene.min_sdf(pts)[0] - radii
         assert min(c for c, k in zip(clearance, cats) if k == "tip") > scene.clearance.fingertip_m
@@ -101,9 +103,10 @@ class TestBetweenJawsSample:
         model = _model()
         gm = GravityModel(model=model)
         # home -> a low pose over the table -> over the tape: the low pose is far from both ends
-        home = [0.038, -0.834, 1.017, 0.914, -1.212, 0.037, 1.123]
-        low = [0.056, -0.562, 1.387, 1.012, -0.518, -0.611, 0.751]
-        tape = [-0.114, 0.082, 1.496, 0.833, -0.819, -0.359, 1.13]
+        # (joint 7 negated with the corrected model, DECISIONS D15)
+        home = [0.038, -0.834, 1.017, 0.914, -1.212, 0.037, -1.123]
+        low = [0.056, -0.562, 1.387, 1.012, -0.518, -0.611, -0.751]
+        tape = [-0.114, 0.082, 1.496, 0.833, -0.819, -0.359, -1.13]
         rep = check_trajectory(scene, model, np.vstack([np.linspace(home, low, 12), np.linspace(low, tape, 12)]),
                                gravity=gm)
         assert not rep.ok
@@ -500,7 +503,8 @@ class FoldExecutor:
         self.aborted = True
 
 
-Q_PREGRASP = [-0.0389, -0.7749, 1.3004, 1.4375, -0.7802, -0.6066, 1.0992]    # commanded; measured a little off
+# the pregrasp of the first pick, joint 7 negated with the corrected model (DECISIONS D15)
+Q_PREGRASP = [-0.0389, -0.7749, 1.3004, 1.4375, -0.7802, -0.6066, -1.0992]
 
 
 def _fold_module():

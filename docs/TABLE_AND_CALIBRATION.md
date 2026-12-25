@@ -83,7 +83,8 @@ CAN id maps to the right joint. Current state:
     i.e. **1.2 deg and 2.0 deg** from the model's hanging pose. That is within
     friction for one reading. The guide's four settling checks measure it
     properly.
-* **J2-J7** were only "verified by observation". A 3 deg error in J3 or J5 moves
+* **J2-J7** were only "verified by observation", and that missed a reversed left J7
+  (fixed 2026-12-25, DECISIONS D15). A 3 deg error in J3 or J5 moves
   the TCP 20-35 mm at the work pose, which looks exactly like "RViz is a bit off".
 
 Why the vendor zero tool can produce this: it drives each joint into ONE stop and

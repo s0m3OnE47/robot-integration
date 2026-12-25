@@ -419,3 +419,36 @@ the joint-limit guard doing what it says; allowing it is the operator's decision
 
 Tests: `tests/test_unfold.py::TestRealTable` runs both ways against `config/static_scene.yaml`,
 so a new table height that breaks a route fails a test first.
+
+### D15. Left joint 7 turns the other way (2026-12-25)
+
+**What was wrong.** The URDF mirrored the left joint 7 axis (`0 ${reflect} 0`, so `0 -1 0`). On the
+robot a positive J7 turns the left hand the other way. In the head-camera image of the raised arm the
+drawn hand pointed to the remote and the real one did not, and an operator hand test the same evening
+showed RViz bending opposite to the wrist. A zero calibration cannot fix this: it shifts a joint, it
+does not reverse it. J7 sits near zero when the arm hangs, so the error was invisible there and about
+130 deg wide in the raised poses.
+
+**Fix.** The axis is `0 1 0` in `openarm_description` and in every copy made from it (planning model,
+left-arm model, FK chain, zero guide, test data, and the cuRobo files outside this repository). Motor
+directions, encoder zeros and the hardware driver are untouched. The J7 values of the unfold and fold
+vias are negated, which gives exactly the same hand path as before, so the clearances found for them
+hold for the real wrist now. Measured encoder poses are not negated.
+
+**A stale bring-up is refused.** The bring-up reads its model once, at start. `scripts/preflight.py`
+compares `/robot_description` with the planning model and refuses when the arm joints differ.
+
+**No SciPy at run time.** Robot runs use the system Python, which has no SciPy; the approach stopped
+on that import. `pipeline/near_points.py` does the two distance tests with NumPy.
+
+**Still open.**
+- Evidence is one camera pose and the hand test, left arm only. The right wrist and J6 are not checked.
+- About 6 cm between the drawn and the seen hand remains. It is not J7: joint zeros, the camera pose or
+  flex. Calibrate before a pickup.
+- The pick planner takes the raised arm in the picture for an obstacle. On capture `20261225_205328`
+  no approach is planned until the arm's own points are removed, and with the 6 cm error the normal
+  2 cm margin does not catch them all. Calibrate first, then filter them.
+- Without `--run-table`, dry runs use `outputs/table_live.json`. Tonight's file is 7 mm too high, and
+  every grasp on the remote is then refused as too low.
+
+Tests: `tests/test_v1_model.py`, `tests/test_near_points.py`.

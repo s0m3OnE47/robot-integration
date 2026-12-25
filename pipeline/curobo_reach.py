@@ -353,10 +353,9 @@ class CuroboReach:
         if points_body is not None and len(points_body):
             P = np.asarray(points_body, dtype=np.float64).reshape(-1, 3)
             if exclude_points is not None and len(exclude_points):
-                from scipy.spatial import cKDTree
+                from .near_points import within
 
-                d, _ = cKDTree(np.asarray(exclude_points, dtype=np.float64)).query(P, distance_upper_bound=exclude_radius)
-                P = P[~np.isfinite(d)]
+                P = P[~within(exclude_points, P, exclude_radius)]
             vc = voxel_cuboids(P, table_top_z=table_top_z, voxel=voxel)
             cub += vc
             n_vox = len(vc)

@@ -327,12 +327,12 @@ def measure(run_dirs: Sequence[Path], table: Dict[str, Any], box_geo: Optional[D
                       "inner_lw_mm": [round(float(box_geo["inner_l_m"]) * 1e3, 1), round(float(box_geo["inner_w_m"]) * 1e3, 1)],
                       "rim_z": round(float(box_geo["rim_z"]), 4), "spread": box_geo.get("spread")}
         if box_label in labels:
-            from scipy.spatial import cKDTree
+            from .near_points import min_distance
 
             B = mask_points(depth, seg == labels.index(box_label) + 1, K, T)[0]
             B = B[B[:, 2] > float(table.get("top_z") or 0.0) + 0.005]
             if len(B):
-                out["gap_remote_box_m"] = round(float(cKDTree(B[:, :2]).query(F)[0].min()), 4)
+                out["gap_remote_box_m"] = round(min_distance(F, B[:, :2]), 4)
     pts = backproject_body(depth, K, T)
     top = float(table.get("top_z") or 0.2385)
     md = cv2.dilate((seg == labels.index(remote_label) + 1).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0

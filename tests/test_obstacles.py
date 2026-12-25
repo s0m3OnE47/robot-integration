@@ -455,7 +455,11 @@ def test_stacked_support_surfaces_are_merged():
 
 
 def test_world_clears_the_robot_at_a_real_pose():
-    """No published obstacle may reach inside the robot's own swept volume."""
+    """Every published obstacle stays SELF_MARGIN_M clear of the robot's real surface.
+
+    Measured from the un-inflated links: growing the hand box by the margin on
+    every axis over-states it at the corners (28 mm there, not 20).
+    """
     if not (REAL_RUN / "depth.npy").is_file() or not JOINTS_FIXTURE.is_file():
         print("    (recorded run / joint fixture not present - skipped)")
         return
@@ -464,13 +468,13 @@ def test_world_clears_the_robot_at_a_real_pose():
     seg = run.segmap
     exclude = (seg == 2) if seg is not None and 2 in np.unique(seg) else None
     res = ob.process(run, joints=q, device="cpu", exclude_mask=exclude)
-    rows = ob.robot_clearance(res.obstacles, ob.RobotModel(), q)
+    rows = ob.robot_clearance(res.obstacles, ob.RobotModel(margin=0.0), q)
     worst = rows[0]
     print(f"    {len(res.obstacles)} objects, {sum(o.volume for o in res.obstacles):.4f} m3, "
           f"bottleneck {worst['clearance_m']*1000:+.1f} mm "
           f"({worst['obstacle']} vs {worst['part']})")
-    assert worst["clearance_m"] > 0.0, (
-        f"{worst['obstacle']} reaches {-worst['clearance_m']*1000:.1f} mm into "
+    assert worst["clearance_m"] >= ob.SELF_MARGIN_M, (
+        f"{worst['obstacle']} is only {worst['clearance_m']*1000:.1f} mm from "
         f"{worst['part']}")
 
 

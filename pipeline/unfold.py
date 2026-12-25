@@ -39,12 +39,16 @@ from .droop import BIMANUAL_URDF, ChainModel, GravityModel, solve_ik
 # (0.35, 0.30, 0.36) cannot be compensated: its command has no IK in the limits.
 DEFAULT_HOME_XYZ: Tuple[float, float, float] = (0.30, 0.30, 0.30)
 
+# J7 in every via below was negated on 2026-12-25 with the left wrist's direction in the URDF
+# (docs/DECISIONS.md D15): the hand poses are the ones the searches found, and now also the
+# ones the real wrist takes.
+
 # Side-swing vias, outermost first, from an offline random search (2026-11-05) that
 # found two-leg joint paths clearing +55..+63 mm; the TCP column is what that search
 # measured. Starting points, not truths: every one is re-planned and re-guarded here.
 DEFAULT_VIAS: Tuple[Tuple[float, ...], ...] = (
-    (1.15, -1.16, -0.53, 1.21, 1.26, -0.07, 0.82),   # TCP ~ (0.213, 0.617, 0.728)
-    (0.88, -1.77, 0.79, 0.56, -1.26, -0.74, 1.30),   # TCP ~ (-0.05, 0.632, 0.576)
+    (1.15, -1.16, -0.53, 1.21, 1.26, -0.07, -0.82),   # TCP ~ (0.213, 0.617, 0.728)
+    (0.88, -1.77, 0.79, 0.56, -1.26, -0.74, -1.30),   # TCP ~ (-0.05, 0.632, 0.576)
 )
 
 # Back routes (J1 toward the 1.20 rad stop, elbow bent), from the same kind of search
@@ -52,9 +56,9 @@ DEFAULT_VIAS: Tuple[Tuple[float, ...], ...] = (
 # first is on the default path: its space behind the robot is the space the user
 # cleared. Name the other with only=("back_one_via",) to use it.
 BACK_ROUTES: Tuple[Tuple[str, Tuple[Tuple[float, ...], ...]], ...] = (
-    ("back_two_via", ((1.127, -0.434, -1.146, 0.473, 0.942, -0.065, 1.431),
-                      (0.991, 0.112, -0.370, 1.969, 0.583, -0.106, 1.443))),
-    ("back_one_via", ((1.001, -0.898, -1.049, 0.935, -0.690, 0.443, 1.360),)),
+    ("back_two_via", ((1.127, -0.434, -1.146, 0.473, 0.942, -0.065, -1.431),
+                      (0.991, 0.112, -0.370, 1.969, 0.583, -0.106, -1.443))),
+    ("back_one_via", ((1.001, -0.898, -1.049, 0.935, -0.690, 0.443, -1.360),)),
 )
 
 # The unfold ends straight above home and then comes down. Going from the last via to

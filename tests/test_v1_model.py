@@ -112,3 +112,35 @@ def test_jetson_and_head_have_separate_obstacles():
     assert {"camera_head", "camera_faceplate", "camera_mount_stand", "jetson_orin_nano_super"} <= set(names)
     kit = next(item for item in obstacles if item["name"] == "jetson_orin_nano_super")
     assert np.allclose(kit["dims"], [.03477, .0905, .103], atol=1e-7)
+
+
+def _preflight():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("preflight", ROOT / "scripts" / "preflight.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_left_wrist_direction_is_the_same_in_every_copy_of_the_model():
+    """The real left wrist turned the other way than the URDF until 2026-12-25."""
+    import json
+    import xml.etree.ElementTree as ET
+
+    for path in ("pipeline/model/openarm_v10_bimanual.urdf", "pipeline/model/openarm_left_arm.urdf",
+                 "tests/data/openarm_v10_bimanual.urdf"):
+        joint = ET.parse(ROOT / path).find("joint[@name='openarm_left_joint7']")
+        assert joint.find("axis").get("xyz") == "0 1 0", path
+    chain = json.loads((ROOT / "pipeline/calib/openarm_v10_chain.json").read_text())
+    axis, = [j["axis"] for j in chain["joints"] if j["name"] == "openarm_left_joint7"]
+    assert axis == [0.0, 1.0, 0.0]
+
+
+def test_preflight_sees_a_bringup_started_from_another_model():
+    mod = _preflight()
+    ours = (ROOT / "pipeline/model/openarm_v10_bimanual.urdf").read_text()
+    assert mod.model_differences(ours, ours) == []
+    head, tail = ours.split('name="openarm_left_joint7"', 1)
+    old = head + 'name="openarm_left_joint7"' + tail.replace('<axis xyz="0 1 0"/>', '<axis xyz="0 -1 0"/>', 1)
+    assert mod.model_differences(old, ours) == ["openarm_left_joint7"]

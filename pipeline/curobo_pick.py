@@ -625,12 +625,12 @@ class CuroboPickExecutor:
             pts = pts[~box.outer_contains_xy(pts, pad=0.03)]
             if target_mask is not None:
                 import cv2
-                from scipy.spatial import cKDTree
+
+                from .near_points import within
 
                 excl = mask_points(depth, cv2.dilate(target_mask.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0, K, T)[0]
                 if len(excl):
-                    d, _ = cKDTree(excl).query(pts, distance_upper_bound=0.02)
-                    pts = pts[~np.isfinite(d)]
+                    pts = pts[~within(excl, pts, 0.02)]
         r = self.reach()
         w = self._timed("place_world_ms", r.set_world, table_top_z=top, points_body=pts,
                         extra_cuboids=box.curobo_cuboids(), solvers=("place",))
