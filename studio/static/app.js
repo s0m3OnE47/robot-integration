@@ -60,7 +60,12 @@ function label() {
   if (!S) return; const id = S.run.id, at = id && S.run.source !== 'none' ? `${id.slice(6, 8)}/${id.slice(4, 6)} ${id.slice(9, 11)}:${id.slice(11, 13)}` : '';
   const h = live ? (camOn() ? `<b>Live scene</b>${liveN ? '' : ', waiting for depth'}${at ? `, plan from ${at}` : ''}` : S.services.camera.state === 'loading' ? 'Camera is starting' : '<b>Camera off.</b> Press Load models for the live scene') : at ? `<b>${S.run.source === 'live' ? 'Captured' : 'Recorded'} scene</b> ${at}` : 'No capture yet';
   if ($('source').innerHTML !== h) $('source').innerHTML = h;
+  const c = S.services.camera, load = c.state === 'loading', off = live && !camOn() && !S.real?.active; $('off').hidden = !off; $('offB').hidden = load;
+  $('offT').textContent = load ? 'Starting the camera' : c.state === 'error' ? 'The camera did not start' : c.state === 'ready' ? 'No video from the camera' : 'The live scene is off';
+  $('offN').textContent = load ? 'The first picture takes about a minute' : c.state === 'error' ? c.note : c.state === 'ready' ? 'Check the camera computer (Jetson)' : 'Loads the camera and the models, about a minute';
+  if (c.state === 'ready') $('offB').hidden = true;
 }
+$('offB').onclick = () => post('/api/start');
 function drawFrames() {
   wipe(G.frames); const T = mat34(cal.T_body_cam.flat());
   const ax = (M, s) => { const a = new THREE.AxesHelper(s); a.applyMatrix4(M); G.frames.add(a); };

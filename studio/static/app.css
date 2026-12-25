@@ -83,3 +83,6 @@ dialog::backdrop{background:#000a}
 #rpLog{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:7px}
 #rpMsg{font-weight:600}#rpMsg:not([class]),#rpMsg[class=""]{color:var(--ink)}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+
+#off { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; padding: 14px 20px; border-radius: 8px; background: rgba(20, 24, 26, .92); text-align: center; }
+#off[hidden] { display: none; }

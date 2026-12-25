@@ -49,11 +49,24 @@ def process_count(pattern: str) -> int:
     return n
 
 
-def can_fix(up: List[bool]) -> str:
+def can_packets() -> List[int]:
+    out = []
+    for i in (0, 1):
+        try:
+            out.append(int(Path(f"/sys/class/net/can{i}/statistics/rx_packets").read_text()))
+        except (OSError, ValueError):
+            out.append(-1)
+    return out
+
+
+def can_fix(up: List[bool], bringup: bool = False) -> str:
     here = [Path(f"/sys/class/net/can{i}").exists() for i in (0, 1)]
     if not all(here):
         return "Plug in the USB-CAN adapter and switch on the arm power." if not any(here) \
             else "Only one of the two USB-CAN adapters is found. Check the other cable."
+    if bringup:                                              # it switched the buses on, so they were lost later
+        return "The USB-CAN adapters dropped off after the bring-up started. Check their USB cable, then press Enter " \
+               "in the bring-up terminal and start it again."
     return "One CAN bus is down." if any(up) else \
         "Both adapters are found. Switch on the arm power, then start the bring-up below: it switches the buses on."
 
@@ -62,12 +75,20 @@ def hardware() -> List[Dict[str, Any]]:
     """What must be true before a real run. Read-only: nothing is sent on CAN or ROS."""
     c = [can_up("can0"), can_up("can1")]
     ctl = process_count(r"^\S*ros2_control_node$")
+    talk = False
+    if all(c) and ctl == 1:                                  # the bring-up polls the motors at 100 Hz, so replies count up
+        a = can_packets()
+        time.sleep(0.15)
+        talk = all(y > x >= 0 for x, y in zip(a, can_packets()))
     return [
         {"ok": all(c), "text": "Arm connected (CAN buses up)",
-         "fix": can_fix(c)},
+         "fix": can_fix(c, ctl > 0)},
         {"ok": ctl == 1, "text": "Robot software running (bring-up)",
          "fix": "Run zsh scripts/openarm_pick.zsh in a terminal and leave it open." if not ctl
          else "More than one bring-up is running. Run zsh scripts/teardown.sh, then start one."},
+        {"ok": talk, "text": "Motors of both arms are answering",
+         "fix": "No replies from the motors. Without them the joint positions are frozen, old values. Check the arm power, "
+                "then restart the bring-up."},
     ]
 
 

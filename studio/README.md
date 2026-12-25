@@ -35,6 +35,8 @@ The button runs the existing `scripts/auto_session.py` for the remote control, a
 this folder. The start is refused until all of these hold:
 
 - the CAN buses are up and exactly one `ros2_control_node` runs (`zsh scripts/openarm_pick.zsh`, in a terminal)
+- the motors of both arms answer (CAN receive counters rise). After a USB drop the bring-up keeps publishing old joint
+  positions and does not reconnect, so restart it
 - a live dry run of the remote passed, less than 10 minutes ago
 - the three safety boxes are ticked
 

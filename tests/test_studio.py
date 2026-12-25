@@ -281,3 +281,19 @@ def test_live_scene_is_never_an_old_frame(tmp_path, monkeypatch):
     assert eng.live_scene()["depth"].shape == (4, 4)
     os.utime(tmp_path / "scene.npz", (1, 1))
     assert eng.live_scene() is None
+
+
+@pytest.mark.parametrize("up,ctl,counts,ok,hint", [
+    ([True, True], 1, [[5, 5], [9, 9]], [True, True, True], ""),
+    ([True, True], 1, [[5, 5], [9, 5]], [True, True, False], "frozen"),          # bus is up, one arm is silent
+    ([False, False], 1, [], [False, True, False], "dropped off"),                # USB hub lost after the bring-up
+    ([False, False], 0, [], [False, False, False], "Switch on the arm power"),
+])
+def test_hardware_needs_motor_replies(monkeypatch, up, ctl, counts, ok, hint):
+    monkeypatch.setattr(real_pick, "can_up", lambda n: up[int(n[-1])])
+    monkeypatch.setattr(real_pick, "process_count", lambda p: ctl)
+    monkeypatch.setattr(real_pick, "can_packets", lambda: counts.pop(0))
+    monkeypatch.setattr(real_pick.Path, "exists", lambda self: True)
+    r = real_pick.hardware()
+    assert [x["ok"] for x in r] == ok
+    assert hint in next((x["fix"] for x in r if not x["ok"]), "")
