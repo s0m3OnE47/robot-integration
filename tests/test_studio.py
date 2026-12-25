@@ -68,7 +68,7 @@ def test_jsonable_gives_strict_json():
 def server():
     eng = SimpleNamespace(busy=False, jobs=queue.Queue(), run_dir=None, traj={}, snapshot=lambda: {"ok": 1},
                           services={k: {"state": "ready", "note": ""} for k in ("camera", "planner", "moveit")},
-                          pixel=lambda u, v: engine.pixel_chain(np.ones((400, 640)), P1, T, u, v))
+                          pixel=lambda u, v, live=False: engine.pixel_chain(np.ones((400, 640)), P1, T, u, v))
     srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(eng))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -255,3 +255,29 @@ def test_failed_script_is_reported(rig):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_right_arm_hangs_in_every_pose():
+    from pipeline.droop import BIMANUAL_URDF, ChainModel
+    from pipeline.zero_guide import hanging
+    from studio import engine as E
+
+    eng = object.__new__(E.Engine)
+    eng.models = {a: ChainModel(BIMANUAL_URDF, arm=a) for a in ("left", "right")}
+    eng.home = {"right": hanging(eng.models["right"])}
+    hand = np.asarray(eng.frames(np.zeros(7), 0.0)["openarm_right_hand_tcp"]).reshape(3, 4)[:, 3]
+    assert abs(hand[0]) < 0.1 and hand[2] < 0.15             # straight below the shoulder, under the table top
+
+
+def test_live_scene_is_never_an_old_frame(tmp_path, monkeypatch):
+    import os
+
+    from studio import engine as E
+
+    monkeypatch.setattr(E, "LIVE", tmp_path)
+    eng = object.__new__(E.Engine)
+    assert eng.live_scene() is None and (tmp_path / "want_depth").exists()
+    np.savez(tmp_path / "scene.npz", depth=np.ones((4, 4), "f4"), bgr=np.zeros((4, 4, 3), "u1"), P1=np.eye(3, 4))
+    assert eng.live_scene()["depth"].shape == (4, 4)
+    os.utime(tmp_path / "scene.npz", (1, 1))
+    assert eng.live_scene() is None

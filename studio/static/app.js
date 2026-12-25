@@ -5,8 +5,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 2) => (v === null || v === undefined || Number.isNaN(+v) ? 'n/a' : (+v).toFixed(d));
 const get = async (u) => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
-let S = null, cal = null, sel = 'capture', tab = 'stage', overlay = 'mask', third = 'depth', traj = null, point = null, grasp = 0;
-let runKey = '', trajKey = '', detailKey = '', live = false, guides = false;
+let S = null, cal = null, sel = 'capture', tab = 'stage', overlay = 'none', third = 'depth', traj = null, point = null, grasp = 0;
+let runKey = '', trajKey = '', detailKey = '', live = true, guides = false;
 
 function toast(m) { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
@@ -46,12 +46,20 @@ async function loadRobot() {
 }
 function pose(fr) { for (const [k, a] of Object.entries(fr)) if (links[k]) { links[k].matrix.copy(mat34(a)); links[k].visible = true; links[k].matrixWorldNeedsUpdate = true; } dirty = true; }
 
-async function loadCloud() {
-  const buf = await (await fetch('/api/cloud?' + runKey)).arrayBuffer(); const [n, m] = new Int32Array(buf, 0, 2);
+async function loadCloud(now) {              // now: the live scene, else the capture that was planned on
+  const buf = await (await fetch('/api/cloud?' + (now ? 'live=1' : runKey))).arrayBuffer(); const [n, m] = new Int32Array(buf, 0, 2);
   const xyz = new Float32Array(buf, 8, n * 3), rgb = new Uint8Array(buf, 8 + n * 12, n * 3);
-  wipe(G.cloud); wipe(G.object);
+  if (now && !live) return 0; if (now || !live) wipe(G.cloud); if (!now) wipe(G.object);
   const mk = (a, b, size, tint) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(xyz.slice(a * 3, b * 3), 3)); const c = new Float32Array((b - a) * 3); for (let i = 0; i < c.length; i++) c[i] = Math.pow(rgb[a * 3 + i] / 255, 2.2); if (tint) for (let i = 0; i < c.length; i += 3) { c[i] = c[i] * .5 + .5; c[i + 1] = c[i + 1] * .5 + .14; c[i + 2] *= .5; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true })); };
-  G.cloud.add(mk(0, n - m, .0022)); if (m) { const o = mk(n - m, n, .003, true); o.matrixAutoUpdate = false; G.object.add(o); } dirty = true;
+  if (now || !live) G.cloud.add(mk(0, n - m, .0022)); if (m) { const o = mk(n - m, n, .003, true); o.matrixAutoUpdate = false; G.object.add(o); } dirty = true; return n;
+}
+let liveN = 0;
+(async function liveScene() { if (live && !document.hidden && camOn()) { try { liveN = await loadCloud(true); } catch { liveN = 0; } } else if (live && liveN) { wipe(G.cloud); liveN = 0; } label(); setTimeout(liveScene, 350); })();
+function camOn() { return S?.live_age_s != null && S.live_age_s < 3; }
+function label() {
+  if (!S) return; const id = S.run.id, at = id && S.run.source !== 'none' ? `${id.slice(6, 8)}/${id.slice(4, 6)} ${id.slice(9, 11)}:${id.slice(11, 13)}` : '';
+  const h = live ? (camOn() ? `<b>Live scene</b>${liveN ? '' : ', waiting for depth'}${at ? `, plan from ${at}` : ''}` : S.services.camera.state === 'loading' ? 'Camera is starting' : '<b>Camera off.</b> Press Load models for the live scene') : at ? `<b>${S.run.source === 'live' ? 'Captured' : 'Recorded'} scene</b> ${at}` : 'No capture yet';
+  if ($('source').innerHTML !== h) $('source').innerHTML = h;
 }
 function drawFrames() {
   wipe(G.frames); const T = mat34(cal.T_body_cam.flat());
@@ -93,20 +101,23 @@ const seg = (el, opts, cur, fn) => { el.className = 'seg'; el.innerHTML = opts.m
 seg($('ovl'), [['none', 'Plain'], ['boxes', 'Boxes'], ['mask', 'Mask'], ['grasps', 'Grasps']], overlay, (k) => { overlay = k; images(); });
 seg($('third'), [['depth', 'Depth'], ['disp', 'Disparity'], ['mask', 'Mask']], third, (k) => { third = k; images(); });
 $('guides').onchange = (e) => { guides = e.target.checked; marks(); };
-$('live').onchange = (e) => { live = e.target.checked; if (!live) images(); };
+const setLive = (on) => { live = $('live').checked = on; images(); if (!on) loadCloud(); label(); };
+$('live').onchange = (e) => setLive(e.target.checked);
+const liveIm = () => live && overlay === 'none';      // overlays belong to the capture they were computed on
 const im = (id, u) => { $(id).src = u; };
 function images() {
   const k = '?' + runKey; $('thirdT').textContent = { depth: 'Depth', disp: 'Disparity', mask: 'Segmentation' }[third];
-  if (!live) { im('imL', `/capture/${overlay === 'mask' ? 'mask' : 'left'}${k}`); im('imR', '/capture/right' + k); }
-  im('imD', `/capture/${third}${k}`); marks();
+  $('leftT').textContent = `Left, ${liveIm() ? 'live' : 'captured'}`; $('rightT').textContent = `Right, ${liveIm() ? 'live' : 'captured'}`;
+  if (!liveIm()) { im('imL', `/capture/${overlay === 'mask' ? 'mask' : 'left'}${k}`); im('imR', '/capture/right' + k); }
+  if (!(live && third === 'depth')) im('imD', `/capture/${third}${k}`); marks();
 }
 let lt = 0;
 for (const id of ['imL', 'imR', 'imD']) { $(id).addEventListener('error', () => { if (id === 'imL' && $(id).src.includes('/capture/mask')) im(id, '/capture/left?' + runKey); else $(id).style.visibility = 'hidden'; }); $(id).addEventListener('load', () => { $(id).style.visibility = ''; }); }
-setInterval(() => { if (live && !document.hidden && S?.live_age_s != null && S.live_age_s < 3) { lt++; im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } }, 150);
+setInterval(() => { if (!live || document.hidden) return; lt++; if (!camOn()) { if (lt % 7) return; } if (liveIm()) { im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } if (third === 'depth' && lt % 3 === 0) im('imD', '/live/depth.jpg?' + lt); }, 150);
 function ctx(id) { const c = $(id), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = r.width * d; c.height = r.height * d; const x = c.getContext('2d'); x.scale(c.width / 640, c.height / 400); x.lineWidth = 1.6; return x; }
 function marks() {
   const L = ctx('cvL'), R = ctx('cvR'), D = ctx('cvD'); if (!S) return; const st = S.run.stages;
-  if (!live) {
+  if (!liveIm()) {
     if (overlay === 'boxes' && st.detect.data.boxes) st.detect.data.boxes.forEach((b, i) => { L.strokeStyle = i === st.detect.data.target ? '#ff8f3a' : '#2fc4b8'; L.lineWidth = 2; L.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); L.font = '600 14px sans-serif'; const s = `${st.detect.data.labels[i]} ${num(st.detect.data.confidences[i])}`; L.fillStyle = '#101314cc'; L.fillRect(b[0], b[1] - 19, L.measureText(s).width + 8, 18); L.fillStyle = '#fff'; L.fillText(s, b[0] + 4, b[1] - 5); });
     if (overlay === 'grasps') (st.grasps.data.grasps || []).forEach((g, i) => { L.strokeStyle = i === grasp ? '#fff' : '#2fc4b8aa'; L.lineWidth = i === grasp ? 2.5 : 1; L.beginPath(); g.px.forEach((p, k) => (k ? L.lineTo(...p) : L.moveTo(...p))); L.stroke(); });
   }
@@ -115,7 +126,7 @@ function marks() {
     if (point.valid && cal) { cross(R, point.u - cal.P1[0][0] * cal.baseline_measured_m / point.z_m, point.v); } }
 }
 addEventListener('resize', marks);
-$('cvL').onclick = async (e) => { const r = $('cvL').getBoundingClientRect(); try { point = await get(`/api/pixel?u=${Math.floor((e.clientX - r.left) / r.width * 640)}&v=${Math.floor((e.clientY - r.top) / r.height * 400)}`); if (!point.valid) toast('No valid depth at this pixel'); sel = 'coords'; tab = 'stage'; drawPoint(); marks(); render(true); } catch (x) { toast(x.message); } };
+$('cvL').onclick = async (e) => { const r = $('cvL').getBoundingClientRect(); try { point = await get(`/api/pixel?u=${Math.floor((e.clientX - r.left) / r.width * 640)}&v=${Math.floor((e.clientY - r.top) / r.height * 400)}${liveIm() ? '&live=1' : ''}`); if (!point.valid) toast('No valid depth at this pixel'); sel = 'coords'; tab = 'stage'; drawPoint(); marks(); render(true); } catch (x) { toast(x.message); } };
 
 /* ---------------------------------------------------------------- detail panels */
 const mx = (m, d = 3) => { const r = Array.isArray(m[0]) ? m : m.map((v) => [v]); return `<span class="mx" style="grid-template-columns:repeat(${r[0].length},auto)">${r.flat().map((v) => `<span>${Math.abs(v) >= 1000 ? (+v).toFixed(1) : (+v).toFixed(d).replace(/^-(0\.?0*)$/, '$1')}</span>`).join('')}</span>`; };
@@ -153,7 +164,7 @@ function side() { $('stages').innerHTML = Object.values(S.run.stages).map((s, i)
 
 /* ---------------------------------------------------------------- state */
 async function post(u, b) { const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }); const j = await r.json(); if (!r.ok) toast(j.error || 'Request failed'); return r.ok; }
-async function start(source) { playing = false; $('play').textContent = 'Play'; if (await post('/api/run', { prompt: $('prompt').value, source })) { point = null; grasp = 0; traj = null; drawPoint(); sel = 'capture'; if (source === 'recorded') { live = false; $('live').checked = false; } } }
+async function start(source) { playing = false; $('play').textContent = 'Play'; if (await post('/api/run', { prompt: $('prompt').value, source })) { point = null; grasp = 0; traj = null; drawPoint(); sel = 'capture'; if (source === 'recorded') setLive(false); } }
 $('run').onsubmit = (e) => { e.preventDefault(); start('live'); };
 $('rec').onclick = () => start('recorded');
 $('gpu').onclick = () => post(Object.values(S.services).every((s) => s.state === 'ready') ? '/api/release' : '/api/start');
@@ -189,7 +200,7 @@ async function poll() {
     if (s.version !== ver) {
       ver = s.version; const st = s.run.stages, bad = Object.values(st).find((x) => x.status === 'failed'); if (!s.busy && bad && failed !== s.run.started) { failed = s.run.started; sel = bad.id; tab = 'stage'; } side(); const rk = `${s.run.id}-${s.run.started}-${st.segment.status}-${st.depth.status}`;
       if (rk !== runKey) { runKey = rk; cal = await get('/api/calibration'); drawFrames(); images(); await loadCloud(); }
-      $('source').innerHTML = s.run.source === 'live' ? `<b>Live capture</b> ${esc(s.run.id)}` : `<b>Recorded capture</b> ${esc(s.run.id)}`;
+      label();
       drawTable(st.table.data.top_z); drawGrasps(st.grasps.data.grasps); wipe(G.ompl); if (st.moveit.data.ompl_tcp?.length > 1) G.ompl.add(tube(st.moveit.data.ompl_tcp, 0xb98cff, .0022));
       const tk = s.has_traj ? s.run.started + '-' + s.run.id : ''; if (tk !== trajKey) { trajKey = tk; wipe(G.path); traj = s.has_traj ? await get('/api/trajectory') : null; $('phases').innerHTML = ''; if (traj?.t?.length) { G.path.add(tube(traj.tcp.map((a) => [a[3], a[7], a[11]]), 0xff8f3a, .0024)); $('phases').innerHTML = traj.phases.map((p) => `<div style="flex:${p.t1 - p.t0} 0 0" title="${p.name}">${p.name}</div>`).join(''); t = 0; show(0); } else { $('clock').textContent = '0.0 s'; pose(await get('/api/pose')); const o = G.object.children[0]; if (o) o.matrix.identity(); } }
       marks(); render();

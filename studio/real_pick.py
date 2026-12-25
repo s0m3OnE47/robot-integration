@@ -49,13 +49,22 @@ def process_count(pattern: str) -> int:
     return n
 
 
+def can_fix(up: List[bool]) -> str:
+    here = [Path(f"/sys/class/net/can{i}").exists() for i in (0, 1)]
+    if not all(here):
+        return "Plug in the USB-CAN adapter and switch on the arm power." if not any(here) \
+            else "Only one of the two USB-CAN adapters is found. Check the other cable."
+    return "One CAN bus is down." if any(up) else \
+        "Both adapters are found. Switch on the arm power, then start the bring-up below: it switches the buses on."
+
+
 def hardware() -> List[Dict[str, Any]]:
     """What must be true before a real run. Read-only: nothing is sent on CAN or ROS."""
     c = [can_up("can0"), can_up("can1")]
     ctl = process_count(r"^\S*ros2_control_node$")
     return [
         {"ok": all(c), "text": "Arm connected (CAN buses up)",
-         "fix": "Plug in the USB-CAN adapter and switch on the arm power." if not any(c) else "One CAN bus is down."},
+         "fix": can_fix(c)},
         {"ok": ctl == 1, "text": "Robot software running (bring-up)",
          "fix": "Run zsh scripts/openarm_pick.zsh in a terminal and leave it open." if not ctl
          else "More than one bring-up is running. Run zsh scripts/teardown.sh, then start one."},

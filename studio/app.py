@@ -14,6 +14,7 @@ import mimetypes
 import os
 import signal
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -88,21 +89,21 @@ def make_handler(eng: Engine):
                 if p == "/api/calibration":
                     return self.js(eng.calibration())
                 if p == "/api/pixel":
-                    return self.js(eng.pixel(int(q["u"]), int(q["v"])))
+                    return self.js(eng.pixel(int(q["u"]), int(q["v"]), q.get("live") == "1"))
                 if p == "/api/trajectory":
                     return self.js(eng.traj)
                 if p == "/api/pose":
                     return self.js(eng.frames(eng.settled("left", eng.home["left"]), 0.044))
                 if p == "/api/cloud":
-                    return self.send(eng.cloud(), "application/octet-stream")
+                    return self.send(eng.cloud(q.get("live") == "1"), "application/octet-stream")
                 if p == "/api/robot":
                     if "robot" not in cache:
                         cache["robot"] = robot_model()
                     return self.send(cache["robot"], "application/octet-stream", cache_s=3600)
                 if p.startswith("/live/"):
                     name = p[6:]
-                    f = LIVE / name if name in ("left.jpg", "right.jpg") else None
-                    if f is None or not f.exists():
+                    f = LIVE / name if name in ("left.jpg", "right.jpg", "depth.jpg") else None
+                    if f is None or not f.exists() or time.time() - f.stat().st_mtime > 3.0:
                         return self.js({"error": "no live frame"}, 404)
                     return self.send(f.read_bytes(), "image/jpeg")
                 if p.startswith("/capture/"):

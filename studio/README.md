@@ -22,6 +22,11 @@ Open <http://127.0.0.1:8765>. The service starts with the models off (`--idle`),
 Jetson over SSH. Then type an object name and press **Run live**. **Run recorded** uses the saved capture
 `20261127_191300`. **Release GPU** unloads the models and keeps the page open.
 
+With the models loaded, the 3D scene, both camera images and the depth image are live (about 3 depth frames per second,
+only while the page is open). Nothing old is shown at start: without a camera the scene stays empty. Untick **Live view**
+to see the capture that the plan was made on. The right arm takes no part, so it hangs straight down in the model and
+in the MoveIt check.
+
 By hand, with the models loaded at once: `Grounded-SAM-2/.venv/bin/python -u -m studio.app` (stop the service first).
 
 ## Pick up for real

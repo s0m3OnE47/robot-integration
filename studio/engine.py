@@ -168,6 +168,7 @@ class Engine:
         from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
         from pipeline.obstacles import load_T_body_cam
         from pipeline.unfold import DEFAULT_HOME_XYZ, home_joints
+        from pipeline.zero_guide import hanging
 
         self.lock = threading.RLock()
         self.jobs: "queue.Queue[Any]" = queue.Queue()
@@ -175,7 +176,8 @@ class Engine:
         self.gravity = {a: GravityModel(model=m) for a, m in self.models.items()}
         x, y, z = DEFAULT_HOME_XYZ
         self.home = {"left": np.asarray(home_joints(self.models["left"], (x, y, z)), float),
-                     "right": np.asarray(home_joints(self.models["right"], (x, -y, z)), float)}
+                     # the right arm does not take part: it hangs, which also keeps the weight at the back
+                     "right": np.asarray(hanging(self.models["right"]), float)}
         self.T_body_cam = np.asarray(load_T_body_cam(None), float).reshape(4, 4)
         self.session: Any = None
         self.moveit: Optional[MoveIt] = None
@@ -191,7 +193,7 @@ class Engine:
         self.version = 0
         self.real = RealPick(self.log, self._bump)
         self._reset("none", "")
-        self.load_run(RUNS / RECORDED)
+        self._load_params(RUNS / RECORDED)                  # calibration only: no old scene is shown at start
 
     def settled(self, arm: str, q: Any) -> np.ndarray:
         """Where the arm really comes to rest for a commanded ``q``: gravity pulls it below the command.
@@ -391,6 +393,23 @@ class Engine:
             self.run["id"] = run_dir.name
             self._bump()
 
+    def _load_params(self, run_dir: Path) -> None:
+        from pipeline import calib
+
+        self.params = calib.load_capture_depth(run_dir)[1]
+
+    def live_scene(self) -> Optional[Dict[str, np.ndarray]]:
+        """Newest live depth with its own left image, or None. Asking for it keeps the camera worker computing."""
+        try:
+            (LIVE / "want_depth").touch()
+            f = LIVE / "scene.npz"
+            if time.time() - f.stat().st_mtime > 3.0:
+                return None
+            with np.load(f) as z:
+                return {k: z[k] for k in ("depth", "bgr", "P1")}
+        except (OSError, ValueError, KeyError):
+            return None
+
     def P1(self) -> np.ndarray:
         return np.asarray(self.params["P1"], float).reshape(3, 4)
 
@@ -402,28 +421,37 @@ class Engine:
         return jsonable({**{k: p[k] for k in keys if k in p}, "T_body_cam": self.T_body_cam,
                          "T_cam_body": np.linalg.inv(self.T_body_cam), "frames": ["openarm_body_link0", "left_camera"]})
 
-    def pixel(self, u: int, v: int) -> Dict[str, Any]:
+    def pixel(self, u: int, v: int, live: bool = False) -> Dict[str, Any]:
         with self.lock:
-            depth, z = self.depth, self.table_z
+            depth, z, P1 = self.depth, self.table_z, self.P1()
+        if live:
+            s = self.live_scene()
+            depth, P1 = (s["depth"], s["P1"]) if s else (None, P1)
         if depth is None:
             raise ValueError("no depth for this image yet")
-        return jsonable(pixel_chain(depth, self.P1(), self.T_body_cam, u, v, z))
+        return jsonable(pixel_chain(depth, P1, self.T_body_cam, u, v, z))
 
-    def cloud(self) -> bytes:
+    def cloud(self, live: bool = False) -> bytes:
         """int32 n, int32 m, n*xyz float32, n*rgb uint8; the last m points are on the target object."""
         import cv2
 
         with self.lock:
-            d, run = self.depth, self.run_dir
-        if d is None or run is None:
+            d, run, K = self.depth, self.run_dir, self.P1()
+        if live:
+            s = self.live_scene()
+            if s is None:
+                return np.zeros(2, "<i4").tobytes()
+            d, K, run = s["depth"], s["P1"], None
+            img = s["bgr"][:, :, ::-1]
+        elif d is None or run is None:
             return np.zeros(2, "<i4").tobytes()
-        K = self.P1()
-        img = cv2.cvtColor(cv2.imread(str(run / "left.png")), cv2.COLOR_BGR2RGB)
+        else:
+            img = cv2.cvtColor(cv2.imread(str(run / "left.png")), cv2.COLOR_BGR2RGB)
         ok = np.isfinite(d) & (d > 0.1) & (d < 1.6)
         gx, gy = np.abs(np.gradient(np.where(ok, d, 0.0), axis=1)), np.abs(np.gradient(np.where(ok, d, 0.0), axis=0))
         ok &= (np.maximum(gx, gy) < 0.02)                   # drop flying pixels at depth edges
-        segf = run / "sam2" / "segmap.npy"
-        seg = np.load(segf) == self.target_seg() if segf.exists() else np.zeros(d.shape, bool)
+        segf = run / "sam2" / "segmap.npy" if run else None
+        seg = np.load(segf) == self.target_seg() if segf and segf.exists() else np.zeros(d.shape, bool)
         parts = []
         for m in (ok & ~seg, ok & seg):
             v, u = np.nonzero(m)
@@ -697,7 +725,7 @@ class Engine:
     # -- playback ---------------------------------------------------------------------------------
     def frames(self, q_left: np.ndarray, finger: float) -> Dict[str, List[float]]:
         out: Dict[str, List[float]] = {}
-        for arm, q, fg in (("left", q_left, finger), ("right", self.settled("right", self.home["right"]), 0.0)):
+        for arm, q, fg in (("left", q_left, finger), ("right", self.home["right"], 0.0)):
             m = self.models[arm]
             fk = m.fk(np.asarray(q, float))
             for side in ("left", "right"):
