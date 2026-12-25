@@ -257,6 +257,15 @@ def test_refused_way_up_is_not_a_raised_arm(lines, ok):
     assert real_pick.never_left(lines) is ok
 
 
+def test_refusal_names_the_real_reason():
+    out = "    FAIL  left joint 5 is at -89.9 deg, outside its safe range (limit -88.1 deg), so no move can be planned from here"
+    assert real_pick.refusal([out, "  * STOP: preflight failed"]).startswith("Left joint 5 is at -90°, past its limit of -88°")
+    planner = real_pick.refusal([REFUSED.replace("guard error", "MoveIt error_code=99999 (no fallback: x)")])
+    assert "planner found no way up" in planner and "table" not in planner
+    assert "safety check refused" in real_pick.refusal([REFUSED])
+    assert real_pick.refusal(["All checks passed."]) == ""
+
+
 def test_failed_script_is_reported(rig):
     rp, _ = rig(end=True, code=7)
     t = begin(rp)

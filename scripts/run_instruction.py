@@ -375,7 +375,8 @@ def main(argv=None) -> int:
     else:
         if not args.skip_preflight:
             log("preflight...")
-            pf = subprocess.run([sys.executable, str(ROOT / "scripts" / "preflight.py"), "--for-plan"],
+            pf = subprocess.run([sys.executable, str(ROOT / "scripts" / "preflight.py"), "--for-plan",
+                                 "--arm", args.arm],
                                 capture_output=True, text=True)
             log(pf.stdout.strip())
             if pf.returncode != 0:

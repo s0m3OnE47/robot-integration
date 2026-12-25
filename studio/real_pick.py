@@ -121,6 +121,22 @@ def never_left(lines: List[str]) -> bool:
         re.match(r"\s*(moved |unfold: route )", x) for x in lines)
 
 
+def refusal(lines: List[str]) -> str:
+    """The real reason the run refused, in one sentence; empty if the output does not name one."""
+    for x in reversed(lines):
+        m = re.search(r"((?:left|right) joint \d) is at (\S+) deg, outside its safe range \(limit (\S+) deg\)", x)
+        if m:
+            return (f"{m[1].capitalize()} is at {float(m[2]):.0f}°, past its limit of {float(m[3]):.0f}°, and no move can be "
+                    "planned from there. If the arm hangs: stop the bring-up, turn that joint back by hand, start again")
+    for x in reversed(lines):
+        if "unfold not cleared:" in x:
+            why = x.split("unfold not cleared:", 1)[1].split(" (no fallback")[0].strip()
+            if "error_code" in why:
+                return f"The planner found no way up from this pose ({why})"
+            return f"The safety check refused the way up ({why})"
+    return ""
+
+
 def descendants(pid: int) -> List[int]:
     kids: Dict[int, List[int]] = {}
     for p in Path("/proc").glob("[0-9]*/stat"):
@@ -238,8 +254,9 @@ class RealPick:
                 if self.proc is not None:
                     self._ask_stop()                          # nothing may keep moving after a failed run
                 if never_left(self.state["lines"]):
-                    self.set(raised=False, message="The arm did not move and still hangs. The safety check refused its "
-                             "way up because it came too close to the table")
+                    self.set(raised=False, message=f"The arm did not move and still hangs. {refusal(self.state['lines'])}")
+                elif not moved and refusal(self.state["lines"]):
+                    self.set(message=f"Nothing moved. {refusal(self.state['lines'])}")
             self._close()
 
     def _line(self, line: str) -> None:
@@ -311,9 +328,13 @@ class RealPick:
             time.sleep(0.05)
         h, self.helper, self.proc = self.helper, None, None
         if h is not None and h.poll() is None:
-            try:
-                os.killpg(h.pid, signal.SIGTERM)
+            try:                                              # it only cancels moves; rclpy swallows SIGTERM while it
+                h.stdin.close()                               # reads stdin, so end its input first
                 h.wait(3)
-            except (ProcessLookupError, subprocess.TimeoutExpired):
-                pass
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(h.pid, signal.SIGKILL)
+                    h.wait(3)
+                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    pass
         self.bump()

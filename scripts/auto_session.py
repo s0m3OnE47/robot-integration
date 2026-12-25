@@ -439,7 +439,7 @@ def main(argv=None) -> int:
     # ---- A1 preflight (the static table is (re)published below, so skip the scene check here)
     s.log("\n[A1] preflight")
     if s.run([py, "scripts/preflight.py", "--for-plan", "--skip-scene"]) != 0:
-        s.note("STOP: preflight failed - is the bring-up running (zsh scripts/openarm_pick.zsh)?")
+        s.note("STOP: preflight failed, see the FAIL lines above (bring-up: zsh scripts/openarm_pick.zsh)")
         s.write_summary("stopped at preflight")
         return 2
     s.note("preflight ok")

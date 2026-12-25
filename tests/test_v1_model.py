@@ -137,6 +137,20 @@ def test_left_wrist_direction_is_the_same_in_every_copy_of_the_model():
     assert axis == [0.0, 1.0, 0.0]
 
 
+def test_preflight_refuses_a_joint_outside_its_safe_range():
+    """2026-12-25: left joint 5 hung on its stop, and the run said so only after 80 s of captures."""
+    import yaml
+
+    mod = _preflight()
+    limits = yaml.safe_load((ROOT / "config/static_scene.yaml").read_text())["joint_limits"]
+    pos = dict(zip([f"openarm_left_joint{i}" for i in range(1, 8)], [.900, -.050, .059, .145, -1.5696, .079, -.041]))
+    bad, = mod.joints_outside_limits(pos, limits, "left")
+    assert "left joint 5 is at -89.9 deg, outside its safe range (limit -88.1 deg)" in bad
+    assert mod.joints_outside_limits(pos, limits, "right") == []
+    pos["openarm_left_joint5"] = 0.0
+    assert mod.joints_outside_limits(pos, limits, "left") == []
+
+
 def test_preflight_sees_a_bringup_started_from_another_model():
     mod = _preflight()
     ours = (ROOT / "pipeline/model/openarm_v10_bimanual.urdf").read_text()

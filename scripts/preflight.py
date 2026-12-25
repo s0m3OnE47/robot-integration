@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 import time
@@ -182,6 +183,38 @@ def model_differences(live_xml: str, ours_xml: str) -> list[str]:
     return sorted(n for n in live.keys() | ours.keys() if live.get(n) != ours.get(n))
 
 
+def joints_outside_limits(pos: dict[str, float], limits: dict, arm: str) -> list[str]:
+    """One line per joint of ``arm`` outside its usable range (config/static_scene.yaml, same as MoveIt's).
+
+    MoveIt plans nothing from such a pose (error_code 99999), so say it now and not after the captures."""
+    out = []
+    for name, lim in sorted((limits or {}).items()):
+        if not name.startswith(f"openarm_{arm}_joint") or name not in pos:
+            continue
+        q, lo, hi = pos[name], lim.get("lower"), lim.get("upper")
+        low = lo is not None and q < lo
+        if not low and not (hi is not None and q > hi):
+            continue
+        bound = lo if low else hi
+        out.append(f"{arm} joint {name.rsplit('joint', 1)[1]} is at {math.degrees(q):.1f} deg, outside its safe range "
+                   f"(limit {math.degrees(bound):.1f} deg), so no move can be planned from here")
+    return out
+
+
+def check_joint_limits(pos: dict[str, float], arm: str) -> None:
+    if not pos:
+        return                                  # already a FAIL in check_joint_states
+    print("joint limits")
+    import yaml
+
+    scene = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "static_scene.yaml").read_text())
+    bad = joints_outside_limits(pos, scene.get("joint_limits"), arm)
+    for line in bad:
+        fail(line)
+    if not bad:
+        ok(f"{arm} arm joints are inside their safe range")
+
+
 def check_robot_model(timeout: float = 8.0) -> None:
     """The bring-up reads its URDF once, at start: a later fix is not in it until a restart."""
     print("robot model")
@@ -301,11 +334,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--for-plan", action="store_true", help="also require move_group")
     ap.add_argument("--skip-scene", action="store_true", help="do not require collision objects")
+    ap.add_argument("--arm", choices=["left", "right"], default="left", help="the arm that will move")
     args = ap.parse_args()
 
     print("=== OpenArm preflight ===")
     check_can()
-    check_joint_states()
+    pos = check_joint_states()
+    check_joint_limits(pos, args.arm)
     check_robot_model()
     check_ros_nodes(args.for_plan)
     check_hand_eye()
