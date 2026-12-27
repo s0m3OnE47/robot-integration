@@ -28,8 +28,10 @@ def samples():
                 start = None
                 continue
             origin = row.target if start is None else start
-            count = 1 + int(np.ceil(max(abs(row.target-origin)) / guide.D))
-            poses = np.linspace(origin, row.target, count)
+            # Some examples begin elsewhere. Check the way there too.
+            points = [origin, *([] if row.start is None else [row.start]), row.target]
+            poses = np.vstack([np.linspace(a, b, 1 + int(np.ceil(max(abs(b-a)) / guide.D)))
+                               for a, b in zip(points, points[1:])])
             # The checker takes finger displacement in metres, while J8 guide
             # references use motor radians. Sweep the complete URDF jaw range.
             travels = np.linspace(0., .044, 45) if row.joint == 8 else (0., .022, .044)

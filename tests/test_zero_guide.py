@@ -74,7 +74,7 @@ def test_guided_recovery_on_distinct_encoder_offsets(model):
     assert json.loads(json.dumps(example))["practice"] is True
 
 
-@pytest.mark.parametrize("problem", ["partial", "bent", "reversed", "other channel", "identical",
+@pytest.mark.parametrize("problem", ["partial", "bent", "reversed", "identical",
                                      "limited", "offset", "bad centre", "no fixture", "spread"])
 def test_reject_suspect_measurements(model, problem):
     data = g.example(model)
@@ -84,8 +84,6 @@ def test_reject_suspect_measurements(model, problem):
         data["rest0"][3] = .42
     if problem == "reversed":
         data["move0"] = data["move1"].copy()
-    if problem == "other channel":
-        data["low5"][2] = 1.
     if problem == "identical":
         for key in g.SETTLES:
             data[key] = data["base"].copy()
@@ -116,7 +114,7 @@ def test_model_replay_failure(model):
 
 def test_fixture_endpoints_are_separate_from_in_place_paths(model):
     seq = g.steps(model)
-    assert len(seq) == len({row.key for row in seq}) == 42
+    assert len(seq) == len({row.key for row in seq}) == 39
     assert len(g.NAMES) == 7
     assert all(row.target.shape == (7,) for row in seq)
     finish = next(i for i, row in enumerate(seq) if row.key == "finish")
@@ -130,7 +128,6 @@ def test_fixture_endpoints_are_separate_from_in_place_paths(model):
     assert all(poses[f"low{j}"][j-1] == lo[j-1] and poses[f"high{j}"][j-1] == hi[j-1]
                for j in g.FIXTURE_JOINTS)
     assert all(not row.fixture for row in seq if row.joint in g.TWOSIDED)
-    assert all(key in poses for key in ("out", "back", "unback"))
     if model.arm == "left":
         assert poses["high1"][0] == pytest.approx(1.2274)
         assert poses["low4"][3] == pytest.approx(.0097)
@@ -429,27 +426,12 @@ def test_all_measured_steps_and_saved_report(gui, monkeypatch, tmp_path):
     w.close()
 
 
-def test_skip_wrist_clearance_then_go_back(gui, tmp_path):
-    _, qt = gui
-    w = qt.Window("left", False, tmp_path)
-    for key in ("out", "back"):
-        while w.rows[w.index].key != key:
-            w.next.click()
-        w.skip.click()
-        assert w.rows[w.index].key == "finish" and not w.demo.isEnabled()
-        w.back.click()
-        assert w.rows[w.index].key == key and w.demo.isEnabled()
-        w.next.click()
-    w.close()
-
-
 def test_clearance_samples_only_cover_in_place_checks(model):
     from scripts.check_zero_clearance import samples
 
     rows = g.steps(model)
     poses = {row.key: row.target for row in rows}
-    assert np.allclose(poses["unback"], poses["out"])
-    assert np.allclose(poses["centre7"], poses["back"])
+    assert np.allclose(poses["centre7"], poses["centre6"])
     assert np.allclose(poses["finish"], poses["centre5"])
     assert np.allclose(poses["finish"], poses["base"])
     cases = [(key, width) for arm, key, width, *_ in samples() if arm == model.arm]
@@ -473,15 +455,85 @@ def test_arm_drift_does_not_block_the_gripper(model):
     assert r["gripper"]["status"] == "MEASURED", r["gripper"]["issues"]
 
 
-def test_joint_stops_allow_drift_but_catch_a_mixed_up_joint(model):
+GRAVITY = {"base", "rest0", "rest1", "rest3"}
+
+
+def test_no_step_depends_on_another_motor(model):
+    """Field report, 2026-12-27: J6 stopped because the held arm had sagged at J1 and J2."""
+    rng = np.random.default_rng(1)
+    rows = g.steps(model)
     data = g.example(model)
-    data["low5"][0] += 6*g.D
-    data["high5"][7] += .2
+    for row in rows:
+        others = [k for k in range(8) if k != row.joint-1 and not (row.key in GRAVITY and k == 3)
+                  and not (row.key == "base" and k == 1)]
+        own = {r.key: data[r.key] for r in rows if r.joint == row.joint or r.key == "base"}
+        for _ in range(20):
+            q = np.array(data[row.key])
+            q[others] = rng.uniform(-1.5, 1.5, len(others))
+            # Neither the pose of the others nor their missing steps may matter.
+            assert g.sample_problem(row, q, own, model, confirmed=True) == "", row.key
+
+
+def test_hanging_steps_still_need_a_straight_elbow(model):
+    """A bent elbow moves the weight, so the shoulder really does settle elsewhere."""
+    data = g.example(model)
+    for row in g.steps(model):
+        q = np.array(data[row.key])
+        q[3] += 7*g.D
+        problem = g.sample_problem(row, q, data, model, confirmed=True)
+        assert ("where the shoulder hangs" in problem) == (row.key in GRAVITY), row.key
+
+
+def test_turning_the_wrong_motor_is_not_recorded(model):
+    data = g.example(model)
+    row = next(row for row in g.steps(model) if row.key == "low5")
+    q = np.zeros(8)
+    q[2] = -1.5
+    assert "J5 reads +0.0°" in g.sample_problem(row, q, {}, model, confirmed=True)
+
+
+@pytest.mark.parametrize("joint", [3, 5, 6, 7])
+def test_one_motor_gets_its_own_result(model, joint):
+    full = g.example(model)
+    data = {key: full[key] for key in (f"low{joint}", f"high{joint}", f"centre{joint}")}
+    for n, q in enumerate(data.values()):
+        q[joint-1] += .5*g.D
+        q[0] += n*40*g.D                          # the arm moved more than J6 does: harmless
     r = analyse(model, data)
-    assert not [i for i in r["issues"] if i.startswith(("low5", "high5"))], r["issues"]
-    data["low5"][2] += 30*g.D
-    issue = next(i for i in analyse(model, data)["issues"] if i.startswith("low5"))
-    assert "J3 moved 30°" in issue and "only J5" in issue
+    assert r["status"] == "INCOMPLETE" and r["software_offset_rad"] is None
+    assert r["motors"][f"J{joint}"] == dict(status="MEASURED", issues=[])
+    whole = analyse(model, g.example(model))["estimates_deg"][f"J{joint}"]
+    assert r["estimates_deg"] == {f"J{joint}": pytest.approx(whole + .5, abs=.01)}
+    assert all(m["status"] == "INCOMPLETE" for name, m in r["motors"].items() if name != f"J{joint}")
+
+
+@pytest.mark.parametrize("joint, keys", [(1, ("base", "move0", "rest0", "move1", "rest1")),
+                                           (2, ("base", "move2", "move3", "rest3"))])
+def test_each_shoulder_motor_needs_only_its_own_swings(model, joint, keys):
+    full = g.example(model)
+    r = analyse(model, {key: full[key] for key in keys})
+    assert list(r["estimates_deg"]) == [f"J{joint}"]
+    assert r["motors"][f"J{joint}"]["status"] == "MEASURED", r["motors"]
+
+
+def test_unfinished_session_is_found_and_rechecked(model, tmp_path):
+    def save(name, data, **change):
+        report = {**analyse(model, data), **change}
+        (tmp_path/f"{name}_{model.arm}_readings.json").write_text(json.dumps(report))
+    assert g.unfinished(model, tmp_path) is None
+    full = g.example(model)
+    part = {key: full[key] for key in ("base", "low6", "high6")}
+    part["high6"] = [0.]*8                       # not a stop: must not come back
+    save("20260101_1", {**part, "out": full["base"]})    # a step older versions had
+    _, data, confirmed = g.unfinished(model, tmp_path)
+    assert list(data) == ["base", "low6"] and confirmed == {"low6"}
+    save("20260101_2", part, urdf_sha256="old")
+    save("20260101_3", part, practice=True)
+    (tmp_path/f"20260101_4_{model.arm}_readings.json").write_text("{")
+    assert list(g.unfinished(model, tmp_path)[1]) == ["base", "low6"]
+    assert g.unfinished(model, tmp_path, max_age_hours=0) is None
+    save("20260101_5", full)                       # finished: nothing to continue
+    assert g.unfinished(model, tmp_path) is None
 
 
 def shoulder(model, degrees_forward):
@@ -518,15 +570,3 @@ def test_opposite_friction_stops_cancel(model):
     assert r["estimates_deg"]["J1"] == pytest.approx(baseline, abs=.1)
     assert r["findings"]["J1"]["uncertainty_deg"] == pytest.approx(4, abs=.05)
     assert r["status"] == "REVIEW" and r["software_offset_rad"] is None
-
-
-@pytest.mark.parametrize("out, back, clear", [(22, 14, True), (16, 12, True), (32, 16, True),
-                                               (22, 8, False), (22, 20, False), (8, 14, False)])
-def test_wrist_needs_the_checked_clearance(model, out, back, clear):
-    data = g.example(model)
-    row = next(row for row in g.steps(model) if row.key == "low7")
-    q = np.array(data["low7"])
-    signs = [-g.jc.expected_sign(model, j, model.guide_rest) for j in (1, 2)]
-    q[:2] = model.guide_rest[:2] + np.array([signs[0]*back, -signs[1]*out])*g.D
-    problem = g.sample_problem(row, q, data, model, confirmed=True)
-    assert (problem == "") == clear, problem

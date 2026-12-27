@@ -354,3 +354,119 @@ def test_the_swing_is_shown_while_the_arm_still_moves(app, tmp_path, monkeypatch
     assert w.hint.text() == "J1: 7° now, aim for about 10°. Then hold still."
     assert not w.next.isEnabled()
     w.close()
+
+
+@pytest.fixture
+def measuring(app, tmp_path, monkeypatch):
+    """A measurement window on a simulated arm: ``arm.q`` is what the encoders read."""
+    clock = [0.]
+    monkeypatch.setattr(gui.time, "monotonic", lambda: clock[0])
+    arm = SimpleNamespace(q=np.zeros(8), sway=0.)
+
+    def read_all():
+        q = np.array(arm.q)
+        q[:2] += arm.sway*np.sin(9*clock[0])      # a helper's hands are never perfectly still
+        return q
+
+    monkeypatch.setattr(gui, "LimpReader", lambda iface: SimpleNamespace(read_all=read_all, close=lambda: None))
+
+    def connect():
+        w = gui.Window("left", True, tmp_path)
+        w.show()
+        return w
+
+    def hold(w):
+        w.confirm.setChecked(True)
+        for _ in range(9):
+            clock[0] += .11
+            w.poll()
+        return w.next.isEnabled()
+
+    def begin(w):
+        for c in w.checks:
+            c.setChecked(True)
+        w.start.click()
+
+    opened = []
+    yield SimpleNamespace(arm=arm, hold=hold, begin=begin,
+                          open=lambda: opened.append(connect()) or opened[-1])
+    for w in opened:
+        w.close()
+
+
+def test_j6_alone_with_a_held_and_swaying_arm(measuring):
+    """2026-12-27: with J6 selected, the guide complained about J1 and J2."""
+    w = measuring.open()
+    measuring.begin(w)
+    w.motors[5].click()
+    assert w.rows[w.index].key == "low6" and w.motors[5].isChecked()
+    measuring.arm.q[:5] = [1.1, -.5, .3, .6, -.4]
+    measuring.arm.sway = .05
+    for degrees in (-45.1, 44.7, 0.):
+        measuring.arm.q[5] = degrees*guide.D
+        assert measuring.hold(w), w.hint.text()
+        w.next.click()
+    assert w.rows[w.index].key == "low7" and w.motors[5].text() == "J6 ✓"
+    saved = gui.json.loads(w.path.read_text())
+    assert saved["motors"]["J6"]["status"] == "MEASURED"
+    # The motor being checked must still be steady.
+    measuring.arm.q[6] = -1.57
+    w.motors[0].click()
+    w.jump_to(next(i for i, r in enumerate(w.rows) if r.key == "low1"))
+    assert not measuring.hold(w) and "J1" in w.hint.text()
+
+
+def test_choosing_a_motor_keeps_every_other_reading(measuring):
+    w = measuring.open()
+    measuring.begin(w)
+    w.motors[1].click()                          # J2 starts from the shared relaxed pose
+    assert w.rows[w.index].key == "base" and w.motors[1].isChecked() and not w.motors[0].isChecked()
+    measuring.arm.q[:] = w.examples["base"]
+    assert measuring.hold(w), w.hint.text()
+    w.next.click()
+    assert w.rows[w.index].key == "move2"
+    w.data.update({r.key: w.examples[r.key] for r in w.rows if r.joint in (3, 6)})
+    before = dict(w.data)
+    w.motors[5].click()
+    w.motors[2].click()
+    assert w.data == before and "RECORDED" in w.counter.text()
+    measuring.arm.q[:] = w.examples["low3"]
+    assert measuring.hold(w), w.hint.text()
+    w.next.click()                               # J3 starts again. J6 is untouched.
+    assert "high3" not in w.data and w.rows[w.index].key == "high3"
+    assert all(f"{kind}6" in w.data for kind in ("low", "high", "centre"))
+
+
+def test_continue_an_unfinished_session(measuring):
+    first = measuring.open()
+    assert not first.keep.isVisible()
+    measuring.begin(first)
+    for r in first.rows[:3]:
+        measuring.arm.q[:] = first.examples[r.key]
+        assert measuring.hold(first), first.hint.text()
+        first.next.click()
+    old = first.path
+    first.close()
+    kept = old.read_text()
+    for keep in (True, False):
+        w = measuring.open()
+        assert w.keep.isVisible() and "3 readings" in w.keep.text()
+        w.keep.setChecked(keep)
+        measuring.begin(w)
+        assert list(w.data) == ([r.key for r in w.rows[:3]] if keep else [])
+        assert w.index == (3 if keep else 0)
+        w.disconnect()                           # a pause keeps this session, not the old one
+        assert not w.keep.isVisible()
+        measuring.begin(w)
+        assert len(w.data) == (3 if keep else 0)
+    assert old.read_text() == kept               # the first file stays as it was
+
+
+def test_the_picture_only_asks_the_checked_motor_to_move(measuring):
+    w = measuring.open()
+    measuring.begin(w)
+    w.motors[5].click()
+    measuring.arm.q[:] = [1.1, -.5, .3, .6, -.4, 0., .2, -.5]
+    w.poll()
+    different = np.flatnonzero(~np.isclose(w.view.target, measuring.arm.q[:7]))
+    assert list(different) == [5]
