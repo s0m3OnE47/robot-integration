@@ -33,13 +33,27 @@ GROUPS=(
 
 log() { print -r -- "$@" }
 
+# PIDs matching $1, one per line. Not Studio's plan-only MoveIt (ROS domain 43), and only programs that
+# can be part of the stack: an editor or a shell whose text mentions a pattern is left alone.
+pids_of() {
+  local pid
+  local -a argv0
+  for pid in $(pgrep -f -- "$1" 2>/dev/null); do
+    argv0=("${(@0)$(<"/proc/$pid/cmdline")}") 2>/dev/null || continue
+    [[ "${argv0[1]:t}" == (python*|ros2_control_node|robot_state_publisher|rviz2|move_group|openarm_estop) ||
+       ( "${argv0[1]:t}" == zsh && "${argv0[2]:-}" != -* ) ]] || continue
+    tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null | grep -qx 'ROS_DOMAIN_ID=43' && continue
+    print -r -- "$pid"
+  done
+}
+
 alive() {
-  local found=0
+  local found=0 p pid
   for p in "${PATTERNS[@]}"; do
-    if pgrep -f "$p" >/dev/null 2>&1; then
+    for pid in $(pids_of "$p"); do
       found=1
-      pgrep -af "$p" | grep -v "zsh -c" | sed 's/^/    /'
-    fi
+      print -r -- "    $pid $(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null)"
+    done
   done
   return $((1 - found))
 }
@@ -55,7 +69,7 @@ log "=== OPENARM TEARDOWN ==="
 # 1) Graceful: SIGINT the launch wrappers so lifecycle deactivate runs and the
 #    motors are disabled (arms go limp) rather than left holding on dead pids.
 for g in "${GROUPS[@]}"; do
-  pids=$(pgrep -f "$g" 2>/dev/null | grep -v "zsh -c")
+  pids=$(pids_of "$g")
   if [[ -n "$pids" ]]; then
     log "SIGINT $g -> $pids"
     print -r -- "$pids" | while read -r pid; do kill -INT "$pid" 2>/dev/null; done
@@ -64,7 +78,7 @@ done
 sleep 4
 
 # 2) The controller itself, if the wrapper is already gone.
-pids=$(pgrep -f "ros2_control_node" 2>/dev/null | grep -v "zsh -c")
+pids=$(pids_of "ros2_control_node")
 if [[ -n "$pids" ]]; then
   log "SIGINT ros2_control_node -> $pids"
   print -r -- "$pids" | while read -r pid; do kill -INT "$pid" 2>/dev/null; done
@@ -73,7 +87,7 @@ fi
 
 # 3) Whatever is left (RViz and rsp orphans) gets TERM then KILL.
 for p in robot_state_publisher move_group rviz2 publish_static_scene.py; do
-  pids=$(pgrep -f "$p" 2>/dev/null | grep -v "zsh -c")
+  pids=$(pids_of "$p")
   [[ -z "$pids" ]] && continue
   log "TERM $p -> $pids"
   print -r -- "$pids" | while read -r pid; do kill -TERM "$pid" 2>/dev/null; done
@@ -81,7 +95,7 @@ done
 sleep 2
 
 for p in ros2_control_node robot_state_publisher move_group rviz2; do
-  pids=$(pgrep -f "$p" 2>/dev/null | grep -v "zsh -c")
+  pids=$(pids_of "$p")
   [[ -z "$pids" ]] && continue
   log "KILL $p -> $pids"
   print -r -- "$pids" | while read -r pid; do kill -9 "$pid" 2>/dev/null; done

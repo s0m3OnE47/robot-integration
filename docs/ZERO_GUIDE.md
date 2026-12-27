@@ -1,6 +1,6 @@
 # Visual zero checks and kinematics for OpenArm V1
 
-Practice first. The guide shows where to look, what should move and how to compare a recorded position with the V1 model. It never enables motors, sends a motion command or writes an encoder zero.
+Practice first. The guide shows where to look, what should move and how to compare a recorded position with the V1 model. It never enables motors, sends a motion command or writes an encoder zero. In measurement mode it can stop leftover robot software first, which makes the motors go limp.
 
 ## Open the guide
 
@@ -47,7 +47,7 @@ The J8 reading is the gripper motor angle. The V1 driver's nominal mapping is 0 
 
 ## Read disabled encoders
 
-Only use measurement mode with an independently verified setup. Stop ROS control and all other CAN tools first. Verify arm identity, bus, emergency stop, support, empty jaws and a clear workspace with a helper. Never force a joint, use an obstruction as a reference or put fingers in a pinch gap. Skip a check if the arm cannot be supported, the mechanism binds or the actual stop is uncertain.
+Only use measurement mode with an independently verified setup. The window stops the robot software for you (see **Connect**). Close other CAN tools first. Verify arm identity, bus, emergency stop, support, empty jaws and a clear workspace with a helper. Never force a joint, use an obstruction as a reference or put fingers in a pinch gap. Skip a check if the arm cannot be supported, the mechanism binds or the actual stop is uncertain.
 
 Choose **one** of these commands for the arm being checked. The left uses `can0` and the right uses `can1`, both on classical CAN.
 
@@ -59,7 +59,7 @@ python3 scripts/calibrate_zero_soft.py --measure --arm left
 python3 scripts/calibrate_zero_soft.py --measure --arm right
 ```
 
-- **Connect** only after confirming the checklist. The reader requests fresh status from all eight motor IDs. Missing, duplicate, enabled, faulted or inconsistent replies stop the session. A process check can detect ROS control but cannot rule out every other bus client.
+- **Connect** only after confirming the checklist. The button says what it will do first: stop the robot software (`scripts/teardown.sh`), switch the CAN bus on, or only connect. It stops nothing while a robot job runs, or while the last joint readings show a raised arm, because the arms go limp. Nothing is restarted afterwards: start the bring-up yourself when you finish. The reader requests fresh status from all eight motor IDs. Missing, duplicate, enabled, faulted or inconsistent replies stop the session. A process check can detect ROS control but cannot rule out every other bus client.
 - **Record** only when the arm is steady. The guide checks the direction, adjacent joints and an additional fresh reading. Confirm each actual endpoint and reference individually. Going back clears affected readings and confirmations.
 - **Pause** before a setup change. The full-range fixture must support the loads, preserve the joint references and expose the stops independently of the desk or stand. Do not attempt those sweeps on the installed robot.
 - **Read the report** for low, high and estimated offset per joint. Shoulder offsets use four relaxed observations with endpoint checks for plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Arm corrections are withheld for missing, inconsistent or unconfirmed readings. The lab's **Readings** button compares estimates on screen only.

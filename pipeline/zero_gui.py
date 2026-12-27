@@ -8,14 +8,14 @@ from pathlib import Path
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (QListView, QScrollArea, QSizePolicy, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QProgressBar, QPushButton, QSlider,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import zero_guide as guide
+from . import arm_release, zero_guide as guide
 from .zero_reader import DEFAULT_IFACE, LimpReader
 from .zero_view import ArmView
 
@@ -164,6 +164,24 @@ def stable(samples, now):
     return np.median(q, axis=0)
 
 
+class Cleaner(QThread):
+    """Stops leftover robot software and switches the bus on, without freezing the window."""
+    said = Signal(str)
+    ended = Signal(str)                          # empty: ready to connect
+
+    def __init__(self, parent, iface, allow_stop):
+        super().__init__(parent)
+        self.job = iface, allow_stop
+
+    def run(self):
+        try:
+            arm_release.prepare(*self.job, say=self.said.emit)
+        except Exception as error:
+            self.ended.emit(str(error) or type(error).__name__)
+        else:
+            self.ended.emit("")
+
+
 class Window(QMainWindow):
     def __init__(self, side="left", measure=False, out=Path("outputs/zero_guide")):
         super().__init__()
@@ -174,6 +192,11 @@ class Window(QMainWindow):
         self.setStyleSheet(STYLE)
         self.measure, self.out = measure, out
         self.reader = None
+        self.cleaner = None
+        self.todo = []
+        self.watch = QTimer(self)
+        self.watch.setInterval(2000)
+        self.watch.timeout.connect(self.look)
         self.buffer = deque(maxlen=8)
         self.timer = QTimer(self)
         self.timer.setInterval(110)
@@ -229,6 +252,9 @@ class Window(QMainWindow):
         row(main, self.notice)
         self.side.currentIndexChanged.connect(self.reset)
         self.reset()
+        if measure:
+            self.look()
+            self.watch.start()
 
     def setup_page(self):
         lay = page(self.pages)
@@ -238,7 +264,7 @@ class Window(QMainWindow):
         lay.addWidget(self.setup_note)
         self.checks = []
         for text in ("I verified the arm, bus and emergency stop.",
-                     "Controllers are off. All motors are disabled.",
+                     "Both arms hang or are held. They may go limp.",
                      "The arm is supported and the gripper is empty.",
                      "A helper and a clear workspace are available."):
             check = QCheckBox(text)
@@ -433,11 +459,54 @@ class Window(QMainWindow):
             self.switch()
 
     def allow_connect(self):
-        self.start.setEnabled(all(w.isChecked() for w in self.checks))
+        self.start.setEnabled(self.cleaner is None and all(w.isChecked() for w in self.checks))
+
+    def look(self):
+        """Say on the button what a click will do first."""
+        if self.reader or self.cleaner:
+            return
+        try:
+            self.todo = arm_release.needs(self.iface)
+        except Exception:                        # the connection itself still checks and explains
+            self.todo = []
+        self.start.setText("Stop the robot software and connect" if "stop" in self.todo else
+                           "Switch on the arm connection and connect" if "can" in self.todo else
+                           "Connect to disabled encoders")
 
     def connect(self):
-        if not self.measure or self.reader or not all(w.isChecked() for w in self.checks):
+        if not self.measure or self.reader or self.cleaner or not all(w.isChecked() for w in self.checks):
             return
+        shown = self.todo                        # the user agreed to what the button said, not to more
+        self.look()
+        if not self.todo:
+            self.open_reader()
+            return
+        self.cleaner = Cleaner(self, self.iface, "stop" in shown)
+        self.cleaner.said.connect(self.progress_note)
+        self.cleaner.ended.connect(self.cleaned)
+        self.start.setEnabled(False)
+        for check in self.checks:
+            check.setEnabled(False)
+        self.progress_note("Preparing the arm")
+        self.cleaner.start()
+
+    def progress_note(self, text):
+        self.connection.setText(text+" ...")
+        self.connection.show()
+
+    def cleaned(self, problem):
+        self.cleaner.wait()
+        self.cleaner.deleteLater()
+        self.cleaner = None
+        for check in self.checks:
+            check.setEnabled(True)
+        if problem:
+            self.disconnect(f"Not connected. {problem}\nThe boxes are cleared: check them again, then connect.")
+            self.look()
+        else:
+            self.open_reader()
+
+    def open_reader(self):
         try:
             self.reader = LimpReader(self.iface)
             guide.sample(self.reader.read_all())
@@ -890,6 +959,11 @@ class Window(QMainWindow):
             self.axes.setVisible(event.size().width() >= 1200 or self.lab)
 
     def closeEvent(self, event):
+        if self.cleaner is not None:             # never leave the robot software half stopped
+            self.progress_note("Still preparing the arm. Close the window when this is done")
+            event.ignore()
+            return
+        self.watch.stop()
         self.timer.stop()
         self.animation.stop()
         if self.reader is not None:

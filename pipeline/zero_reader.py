@@ -85,7 +85,9 @@ class LimpReader:
             if fb is None or fb.motor_id != dm_can.OPENARM_MOTORS[idx][1] or idx in positions:
                 raise RuntimeError(f"Unexpected reply for motor {idx + 1}. Check wiring and bus use.")
             if fb.state != 0:
-                raise RuntimeError(f"Motor {idx + 1} reports {fb.state_name}. Stop the check.")
+                hint = ("It was left switched on. With the arm hanging or held, turn the arm power off and on."
+                        if fb.state == 1 else "Stop the check.")
+                raise RuntimeError(f"Motor {idx + 1} reports {fb.state_name}. {hint}")
             positions[idx] = fb.position
             if len(positions) == len(table) and time.monotonic() - start < 0.035:
                 return [positions[i] for i in range(len(table))]

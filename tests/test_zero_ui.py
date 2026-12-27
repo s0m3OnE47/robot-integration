@@ -21,6 +21,13 @@ def app():
     yield gui.QApplication.instance() or gui.QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def no_real_clean_up(monkeypatch):
+    """A test must never stop the real robot software or touch the bus."""
+    monkeypatch.setattr(gui.arm_release, "needs", lambda iface: [])
+    monkeypatch.setattr(gui.arm_release, "prepare", lambda *a, **k: pytest.fail("Unexpected clean-up"))
+
+
 @pytest.fixture(params=["left", "right"])
 def window(app, request, tmp_path, monkeypatch):
     monkeypatch.setattr(gui, "LimpReader", lambda *a: pytest.fail("Unexpected bus access"))
@@ -268,3 +275,51 @@ def test_a_refused_connection_says_why_next_to_the_button(app, tmp_path, monkeyp
     assert "bring-up" in w.connection.text() and "teardown.sh" in w.connection.text()
     assert not any(c.isChecked() for c in w.checks)
     w.close()
+
+
+def wait_for(app, done, seconds=5):
+    end = gui.time.monotonic() + seconds
+    while not done() and gui.time.monotonic() < end:
+        app.processEvents()
+        gui.time.sleep(.01)                      # qWait would hold Python and starve the worker
+    assert done()
+
+
+@pytest.mark.parametrize("problem", ["", "The left arm reads as raised and could fall."])
+def test_one_click_cleans_up_and_connects(app, tmp_path, monkeypatch, problem):
+    todo, calls, release = ["stop", "can"], [], []
+
+    def prepare(iface, allow_stop, say):
+        calls.append((iface, allow_stop))
+        say("Stopping the robot software")
+        while not release:
+            gui.time.sleep(.01)
+        if problem:
+            raise RuntimeError(problem)
+        todo.clear()
+
+    monkeypatch.setattr(gui.arm_release, "needs", lambda iface: list(todo))
+    monkeypatch.setattr(gui.arm_release, "prepare", prepare)
+    w = gui.Window("left", True, tmp_path)
+    monkeypatch.setattr(gui, "LimpReader", lambda iface: SimpleNamespace(
+        read_all=lambda: w.examples[w.rows[0].key], close=lambda: None))
+    w.show()
+    assert w.start.text() == "Stop the robot software and connect" and not w.start.isEnabled()
+    for c in w.checks:
+        c.click()
+    w.start.click()
+    wait_for(app, lambda: "Stopping" in w.connection.text())
+    assert not w.start.isEnabled() and not any(c.isEnabled() for c in w.checks)
+    w.close()                                    # not while the stop is half done
+    assert w.isVisible()
+    release.append(1)
+    wait_for(app, lambda: w.cleaner is None)
+    assert calls == [("can0", True)]
+    if problem:
+        assert w.reader is None and problem in w.connection.text() and w.connection.isVisible()
+        assert not any(c.isChecked() for c in w.checks) and all(c.isEnabled() for c in w.checks)
+    else:
+        assert w.reader is not None and not w.connection.isVisibleTo(w)
+        assert w.timer.isActive()
+    w.close()
+    assert not w.isVisible()
