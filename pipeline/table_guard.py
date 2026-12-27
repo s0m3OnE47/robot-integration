@@ -310,6 +310,11 @@ def densify(qs: np.ndarray, max_step: float) -> Tuple[np.ndarray, np.ndarray]:
     return np.asarray(out), np.asarray(src)
 
 
+# A leg between two poses 50 mm over the table used to be allowed down to the 4 mm that only a grasp or a
+# lift from one needs. On 2026-12-27 that let a 46 mm dip through and the hand touched the table.
+MAX_SINK_M = 0.010
+
+
 def check_trajectory(
     scene: StaticScene,
     model: Any,
@@ -327,7 +332,9 @@ def check_trajectory(
     state ``q - tau_g(q)/kp`` before the clearance is measured. Near the final
     TCP the requirement ramps down to the fingertip clearance so a grasp can
     approach the table; with ``relax_at_start`` the same ramp applies near the
-    start TCP, so leaving a grasp/place pose is allowed.
+    start TCP, so leaving a grasp/place pose is allowed. Neither ramp lets the hand
+    dip in between: it may go at most ``MAX_SINK_M`` below the clearance that the
+    start, or the goal, has itself.
     """
     c = scene.clearance
     dense, src = densify(np.asarray(qs), c.max_step_rad)
@@ -345,18 +352,32 @@ def check_trajectory(
     tcp_start = model.tcp_pose(settled[0])[:3, 3]
     worst = (np.inf, 0.0, "", "", -1)
     worst_margin = np.inf
-    for i, q in enumerate(settled):
+
+    def clearances(q: np.ndarray) -> Tuple[np.ndarray, np.ndarray, List[str], List[str], List[str]]:
         pts, radii, cats, labels = arm_points(model, q, finger_spread_y)
         d, ids = scene.min_sdf(pts)
-        clr = d - radii
-        tcp = pts[[k for k, lb in enumerate(labels) if lb == "hand_tcp"][0]]
-        dist = float(np.linalg.norm(tcp - tcp_end))
-        if relax_at_start:
-            dist = min(dist, float(np.linalg.norm(tcp - tcp_start)))
-        a = min(1.0, dist / max(c.approach_zone_m, 1e-6))
-        near_req_tip = c.fingertip_m + a * (c.transit_m - c.fingertip_m)
-        near_req_palm = c.palm_m + a * max(0.0, c.transit_m - c.palm_m)
-        req = np.array([near_req_tip if cat == "tip" else near_req_palm for cat in cats])
+        return pts, d - radii, ids, labels, ["tip" if cat == "tip" else "palm" for cat in cats]
+
+    def lowest(q: np.ndarray) -> Dict[str, float]:
+        _p, clr, _i, _l, kinds = clearances(q)
+        return {kd: min(float(v) for v, x in zip(clr, kinds) if x == kd) for kd in set(kinds)}
+
+    def need_near(tcp: np.ndarray, ref: np.ndarray, own: Dict[str, float], kind: str) -> float:
+        """Clearance needed at ``tcp`` for being on the way to or from ``ref``, which itself has ``own``."""
+        near = c.fingertip_m if kind == "tip" else c.palm_m
+        a = min(1.0, float(np.linalg.norm(tcp - ref)) / max(c.approach_zone_m, 1e-6))
+        return max(near + a * max(0.0, c.transit_m - near), min(c.transit_m, own[kind] - MAX_SINK_M))
+
+    own_start, own_end = lowest(settled[0]), lowest(settled[-1])
+    for i, q in enumerate(settled):
+        pts, clr, ids, labels, kinds = clearances(q)
+        tcp = pts[labels.index("hand_tcp")]
+        need = {}
+        for kd in own_start:
+            need[kd] = need_near(tcp, tcp_end, own_end, kd)
+            if relax_at_start:
+                need[kd] = min(need[kd], need_near(tcp, tcp_start, own_start, kd))
+        req = np.array([need[kd] for kd in kinds])
         margin = clr - req
         k = int(np.argmin(margin))
         if margin[k] < worst_margin:

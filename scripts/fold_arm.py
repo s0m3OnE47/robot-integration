@@ -49,8 +49,10 @@ def run_fold(executor: Any, guard: Any, *, top_z: float, scene_ok: Callable[[], 
         log(HOLDING)
         return REFUSED
 
+    held = getattr(executor, "held_joints", None)
     plan = (plan_fn or plan_fold_from)(executor.client, guard, q, top_z=top_z, model=model,
-                                       allow_side_swing=allow_side_swing)
+                                       allow_side_swing=allow_side_swing,
+                                       q_held=held() if callable(held) else None)
     if plan.skipped:
         log(f"{plan.reason}. Nothing was sent.")
         return OK

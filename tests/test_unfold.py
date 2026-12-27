@@ -226,8 +226,8 @@ class TestPlanning:
         client = FakeClient()
         plan = plan_unfold(client, guard, q_start=_hanging(m), top_z=0.2240, model=m)
         assert not plan.ok
-        # the refusal stands: one route, through the guard, with no second try on slacker terms
-        assert guard.seen == ["unfold_to_via1"]
+        # the refusal stands: each height of the edge via goes to the same guard, and nothing goes past it
+        assert set(guard.seen) == {"unfold_to_via1"} and len(guard.seen) == 3
 
 
 class TestRealTable:

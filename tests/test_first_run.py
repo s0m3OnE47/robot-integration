@@ -529,13 +529,38 @@ class TestFoldArm:
         return mod, rc, asked
 
     def test_folds_in_order_after_a_typed_go(self) -> None:
-        from pipeline.unfold import BACK_ROUTES, fold_goal
+        from pipeline.unfold import BACK_ROUTES, EDGE_VIA_RAISE_M, fold_goal
 
         ex = FoldExecutor(Q_PREGRASP)
         mod, rc, asked = self._run(ex)
         assert rc == mod.OK and len(asked) == 1
-        assert [n for n, _q in ex.moved] == ["fold_to_via2", "fold_to_via1", "fold_to_hanging"]
-        assert np.allclose(ex.moved[0][1], BACK_ROUTES[0][1][1], atol=1e-6)
+        assert [n for n, _q in ex.moved] == ["fold_raise", "fold_to_via2", "fold_to_via1", "fold_to_hanging"]
+        # it lifts first, and passes over the via by the extra height once the arm has sagged
+        m = _model()
+        from pipeline.unfold import settled
+        z = lambda q: float(m.tcp_pose(settled(m, q))[2, 3])  # noqa: E731
+        assert z(ex.moved[0][1]) == pytest.approx(float(m.tcp_pose(np.array(Q_PREGRASP))[2, 3]) + 0.06, abs=2e-3)
+        assert z(ex.moved[1][1]) == pytest.approx(
+            float(m.tcp_pose(np.array(BACK_ROUTES[0][1][1]))[2, 3]) + EDGE_VIA_RAISE_M[0], abs=2e-3)
+
+    def test_the_plain_via_and_no_lift_stay_as_the_last_try(self) -> None:
+        from pipeline.unfold import BACK_ROUTES, fold_goal, plan_fold_from
+
+        class OnlyPlain(FoldClient):
+            def plan_joints(self, arm, positions, start_state=None):
+                plain = any(np.allclose(positions, q, atol=1e-6) for q in (*BACK_ROUTES[0][1], fold_goal(_model())))
+                self.calls.append(list(positions))
+                return (True, FakeTraj(positions), "ok") if plain else (False, None, "no")
+
+        plan = plan_fold_from(OnlyPlain(), FoldGuard(), Q_PREGRASP, top_z=TOP, model=_model())
+        assert plan.ok, plan.reason
+        assert np.allclose(plan.legs[0].q_to, BACK_ROUTES[0][1][1], atol=1e-6) and "leaving straight" in plan.reason
+
+    def test_goal_is_hanging(self) -> None:
+        from pipeline.unfold import fold_goal
+
+        ex = FoldExecutor(Q_PREGRASP)
+        self._run(ex)
         assert np.allclose(ex.moved[-1][1], fold_goal(_model()), atol=1e-6)
 
     def test_missing_joint_states_refuse_before_anything(self) -> None:
@@ -554,7 +579,7 @@ class TestFoldArm:
     def test_lowercase_go_is_accepted(self) -> None:
         ex = FoldExecutor(Q_PREGRASP)
         mod, rc, _asked = self._run(ex, answer="go")
-        assert rc == mod.OK and len(ex.moved) == 3
+        assert rc == mod.OK and len(ex.moved) == 4
 
     def test_dry_run_sends_nothing(self) -> None:
         ex = FoldExecutor(Q_PREGRASP)
@@ -600,7 +625,7 @@ class TestFoldArm:
         lines = []
         mod, rc, _asked = self._run(ex, lines=lines)
         assert rc == mod.FAILED
-        assert [n for n, _q in ex.moved] == ["fold_to_via2"] and ex.aborted
+        assert [n for n, _q in ex.moved] == ["fold_raise", "fold_to_via2"] and ex.aborted
         assert any("Do not stop bring-up" in line for line in lines)
 
     def test_already_hanging_moves_nothing(self) -> None:

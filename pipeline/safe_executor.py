@@ -94,10 +94,12 @@ class SafeExecutor(Executor):
         scene = resolve_scene(self.scene)
         if not is_below_table(model, q, scene.table_top_z):
             return None
+        held = getattr(self.inner, "held_joints", None)
         plan = plan_unfold(
             self.inner.client, getattr(self.inner, "validator", None),
             arm=self.arm, q_start=q, home_xyz=home_xyz,
             top_z=scene.table_top_z, model=model, allow_side_swing=self.allow_side_swing,
+            q_held=held() if callable(held) else None,
         )
         self.history.append({"name": "unfold", "plan": plan.to_dict()})
         self.log(f"  unfold: {plan.reason}; worst clearance {plan.worst_clearance_mm} mm, "

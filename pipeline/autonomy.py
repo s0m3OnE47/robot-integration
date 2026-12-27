@@ -1381,14 +1381,21 @@ class MoveItExecutor(Executor):
             acceleration_scale=acceleration_scale,
         )
         self.client.create_subscription(JointState, "/joint_states", self._on_joint_state, 10)
-        from moveit_msgs.action import ExecuteTrajectory
+        from control_msgs.action import FollowJointTrajectory
+        from control_msgs.msg import JointTrajectoryControllerState
         from rclpy.action import ActionClient
 
-        self._exec = ActionClient(self.client, ExecuteTrajectory, "execute_trajectory")
+        # Straight to the arm's controller. MoveIt's execute_trajectory only takes a path that starts
+        # at the measured (sagged) joints, and that start is what made the hand dip (hold_start.py).
+        controller = f"/{arm}_joint_trajectory_controller"
+        self._held_msg: Any = None
+        self.client.create_subscription(JointTrajectoryControllerState, f"{controller}/controller_state",
+                                        self._on_controller_state, 10)
+        self._exec = ActionClient(self.client, FollowJointTrajectory, f"{controller}/follow_joint_trajectory")
         if not self.client.wait_for_servers(timeout_sec=30.0):
             raise ExecutionError("MoveGroup action server not available")
         if not self._exec.wait_for_server(timeout_sec=10.0):
-            raise ExecutionError("execute_trajectory action not available")
+            raise ExecutionError(f"{controller} is not available")
         self._T_last_grasp: Optional[np.ndarray] = None
 
     def _on_joint_state(self, msg: Any) -> None:
@@ -1420,6 +1427,29 @@ class MoveItExecutor(Executor):
                 return q
         return None
 
+    def _on_controller_state(self, msg: Any) -> None:
+        self._held_msg = msg
+
+    def held_joints(self, timeout_s: float = 3.0) -> Optional[list]:
+        """The joint command the controller is holding right now, or None if it does not say."""
+        names = self._arm_joints()
+        self._held_msg = None
+        deadline = time.monotonic() + float(timeout_s)
+        while time.monotonic() < deadline:
+            self._rclpy.spin_once(self.client, timeout_sec=0.05)
+            msg = self._held_msg
+            if msg is None:
+                continue
+            ref = dict(zip(msg.joint_names, msg.reference.positions))
+            if all(n in ref for n in names):
+                return [float(ref[n]) for n in names]
+        return None
+
+    def _arm_joints(self) -> List[str]:
+        from pipeline.moveit_client import ARM_GROUPS
+
+        return list(ARM_GROUPS[self.arm]["joints"])
+
     def measured_joints(self, settle_s: float = 1.0, window_s: float = 1.0) -> Optional[list]:
         """Joint values after the arm has settled: median over ``window_s``."""
         end = time.monotonic() + float(settle_s)
@@ -1437,22 +1467,43 @@ class MoveItExecutor(Executor):
     def move_joints(self, name: str, positions: Sequence[float]) -> None:
         """Joint-space move. Used by the unfold, where a pose goal would let the
         planner pick any IK branch and a joint goal pins the configuration."""
-        import rclpy
-        from moveit_msgs.action import ExecuteTrajectory
-        from moveit_msgs.msg import RobotTrajectory
-
         ok, traj, msg = self.client.plan_joints(self.arm, list(positions),
                                                 start_state=None)
+        self._execute(name, ok, traj, msg, timeout_s=120.0)
+        self.log(f"  moved {name} (joint goal)")
+
+    def _execute(self, name: str, ok: bool, traj: Any, msg: str, *, timeout_s: float,
+                 before_send: Optional[Callable[[], None]] = None) -> None:
+        """Join the plan to the held command, check the path that will really be sent, then send it."""
+        import rclpy
+        from action_msgs.msg import GoalStatus
+        from control_msgs.action import FollowJointTrajectory
+
+        from pipeline.hold_start import StartError, check_start, join_from_held
+
         if not ok or traj is None:
             raise ExecutionError(f"plan failed for {name}: {msg}")
+        joints = self._arm_joints()
+        held, now = self.held_joints(), self.current_joints()
+        if held is None or now is None:
+            raise ExecutionError(f"{name}: cannot read what the arm is holding, so its start is unknown. Nothing was sent")
+        try:
+            check_start(traj, joints, held, now)
+            traj = join_from_held(traj, joints, held)
+        except StartError as exc:
+            raise ExecutionError(f"{name} refused before execution: {exc}") from exc
         if self.validator is not None:
             try:
                 self.validator(name, traj)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001 - any refusal stops the move
                 raise ExecutionError(f"{name} refused before execution: {exc}") from exc
-        goal = ExecuteTrajectory.Goal()
-        goal.trajectory = RobotTrajectory()
-        goal.trajectory.joint_trajectory = traj
+        self._check_joined(name, traj, joints)
+        if before_send is not None:
+            before_send()
+
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory = traj
+        goal.trajectory.header.stamp.sec, goal.trajectory.header.stamp.nanosec = 0, 0      # start now
         self._pending = None
         send = self._exec.send_goal_async(goal)
         rclpy.spin_until_future_complete(self.client, send, timeout_sec=15.0)
@@ -1460,18 +1511,39 @@ class MoveItExecutor(Executor):
         if handle is None or not handle.accepted:
             raise ExecutionError(f"{name} trajectory rejected")
         self._pending = handle
-        res_fut = handle.get_result_async()
-        deadline = time.monotonic() + 120.0
-        while not res_fut.done():
+        result_future = handle.get_result_async()
+        deadline = time.monotonic() + max(float(timeout_s), self._duration_s(traj) * 1.5 + 10.0)
+        self.last_leg_joints = []
+        while not result_future.done():
             rclpy.spin_once(self.client, timeout_sec=0.05)
+            q_now = self._read_joints()
+            if q_now is not None:
+                self.last_leg_joints.append(q_now)
             if time.monotonic() > deadline:
                 handle.cancel_goal_async()
                 self._pending = None
-                raise ExecutionError(f"{name} timed out")
+                raise ExecutionError(f"{name} timed out (goal cancelled)")
         self._pending = None
-        if int(res_fut.result().result.error_code.val) != 1:
-            raise ExecutionError(f"{name} execute failed")
-        self.log(f"  moved {name} (joint goal)")
+        answer = result_future.result()
+        # A cancelled goal comes back with the default error code, which is "successful": without the
+        # status, a move that Stop interrupted would count as done and the next one would be sent.
+        if int(answer.status) != GoalStatus.STATUS_SUCCEEDED or \
+                int(answer.result.error_code) != FollowJointTrajectory.Result.SUCCESSFUL:
+            how = "was stopped before its end" if int(answer.status) == GoalStatus.STATUS_CANCELED else "execute failed"
+            raise ExecutionError(f"{name} {how}: error_code={answer.result.error_code} {answer.result.error_string}")
+
+    @staticmethod
+    def _duration_s(traj: Any) -> float:
+        end = traj.points[-1].time_from_start
+        return float(end.sec) + float(end.nanosec) * 1e-9
+
+    def _check_joined(self, name: str, traj: Any, joints: Sequence[str], samples: int = 12) -> None:
+        """MoveIt planned a slightly different path: its collision model checks the joined one too."""
+        idx = [list(traj.joint_names).index(j) for j in joints]
+        n = len(traj.points)
+        for i in sorted({int(round(v)) for v in np.linspace(0, n - 1, min(n, samples))}):
+            if not self.client.state_valid(self.arm, [float(traj.points[i].positions[k]) for k in idx]):
+                raise ExecutionError(f"{name} refused before execution: MoveIt finds a collision at point {i + 1} of {n}")
 
     # -- moves -------------------------------------------------------------
 
@@ -1485,46 +1557,11 @@ class MoveItExecutor(Executor):
         self._run_planned(name, T_base, ok, traj, msg)
 
     def _run_planned(self, name: str, T_base: np.ndarray, ok: bool, traj: Any, msg: str) -> None:
-        import rclpy
+        def remember() -> None:
+            if name == "grasp":
+                self._T_last_grasp = np.asarray(T_base, dtype=np.float64).reshape(4, 4)
 
-        if not ok or traj is None:
-            raise ExecutionError(f"plan failed for {name}: {msg}")
-        if self.validator is not None:
-            try:
-                self.validator(name, traj)
-            except Exception as exc:  # noqa: BLE001 - any refusal stops the move
-                raise ExecutionError(f"{name} refused before execution: {exc}") from exc
-        if name == "grasp":
-            self._T_last_grasp = np.asarray(T_base, dtype=np.float64).reshape(4, 4)
-
-        from moveit_msgs.action import ExecuteTrajectory
-        from moveit_msgs.msg import RobotTrajectory
-
-        goal = ExecuteTrajectory.Goal()
-        goal.trajectory = RobotTrajectory()
-        goal.trajectory.joint_trajectory = traj
-        send = self._exec.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self.client, send, timeout_sec=15.0)
-        handle = send.result() if send.done() else None
-        if handle is None or not handle.accepted:
-            raise ExecutionError(f"{name} trajectory rejected")
-        self._pending = handle
-        result_future = handle.get_result_async()
-        deadline = time.monotonic() + 60.0
-        self.last_leg_joints = []
-        while not result_future.done():
-            rclpy.spin_once(self.client, timeout_sec=0.05)
-            q_now = self._read_joints()
-            if q_now is not None:
-                self.last_leg_joints.append(q_now)
-            if time.monotonic() > deadline:
-                handle.cancel_goal_async()
-                self._pending = None
-                raise ExecutionError(f"{name} timed out after 60 s (goal cancelled)")
-        self._pending = None
-        result = result_future.result().result
-        if int(result.error_code.val) != 1:
-            raise ExecutionError(f"{name} execute failed error_code={result.error_code.val}")
+        self._execute(name, ok, traj, msg, timeout_s=60.0, before_send=remember)
         self.log(f"  moved {name}")
 
     def retreat(self) -> None:

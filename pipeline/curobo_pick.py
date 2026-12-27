@@ -228,6 +228,7 @@ class CuroboPickExecutor:
         self.place_prior: Dict[Any, Dict[str, int]] = {}
         # reach-aware sampler variant (tilt_deg, jaw_offset_deg) -> {"ok": n}: tried first next trial (ordering only)
         self.grasp_prior: Dict[Any, Dict[str, int]] = {}
+        self.capture_joints: Optional[Dict[str, float]] = None     # the arm's joints in a recorded picture
         self.nudge_plan: Any = None
         self.nudge_prior: List[Tuple[str, float, float]] = []      # (face, lean, side lean) that planned before
         self.nudge_hover_prior: Dict[Tuple[str, float, float], Tuple[float, float]] = {}
@@ -288,6 +289,11 @@ class CuroboPickExecutor:
             self._q_home = np.asarray(home_joints(self.gm.model, self._home_xyz or DEFAULT_HOME_XYZ), dtype=np.float64)
         return self._q_home
 
+    def _measured_joint_map(self) -> Optional[Dict[str, float]]:
+        get = getattr(self.inner, "current_joints", None)
+        q = get() if callable(get) else None
+        return None if q is None else {f"openarm_{self.arm}_joint{i + 1}": float(v) for i, v in enumerate(q)}
+
     def _timed(self, key: str, fn: Any, *a: Any, **kw: Any) -> Any:
         t = time.perf_counter()
         r = fn(*a, **kw)
@@ -309,6 +315,14 @@ class CuroboPickExecutor:
         K = calib_mod.get_rectified_K(params)
         T = load_T_body_cam(None)
         pts = ob.backproject_body(depth, K, T)
+        # the raised arm is in the picture: left in, it blocks every grasp under it. In a dry run the
+        # joints are assumed, not measured, so there is nothing to cut out with.
+        joints = self.capture_joints or (None if self.dry_run else self._measured_joint_map())
+        if joints is not None:
+            own = ob.own_arm_mask(pts, joints, table_top_z=top)
+            if own.any():
+                self.log(f"  the robot's own arm is in the picture: {int(own.sum())} points left out of the obstacles")
+                pts = pts[~own]
         excl = None
         if target_mask is not None:
             import cv2

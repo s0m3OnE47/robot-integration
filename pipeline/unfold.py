@@ -67,6 +67,12 @@ BACK_ROUTES: Tuple[Tuple[str, Tuple[Tuple[float, ...], ...]], ...] = (
 UNFOLD_ABOVE_HOME_M = 0.07
 
 
+# The back route's via over the table edge, flown this much higher (its sag included): 53 mm over the edge
+# instead of 36 on the way up, 57 instead of 39 on the way down (plan-only on the robot, table 0.2498 m,
+# 2026-12-27). The plain via stays as the last try. 0.03 has no solution inside the joint limits.
+EDGE_VIA_RAISE_M: Tuple[float, ...] = (0.02, 0.0)
+
+
 @dataclass
 class UnfoldLeg:
     name: str
@@ -191,6 +197,18 @@ def _routes(model: ChainModel, vias: Optional[Sequence[Sequence[float]]],
     return backs[:1] + (sides if allow_side_swing or vias else [])
 
 
+def _over_the_edge(gravity: GravityModel, routes: Sequence[Tuple[str, int, List[np.ndarray]]]
+                   ) -> List[Tuple[str, int, List[np.ndarray]]]:
+    """Each back route with its last via raised first, then as it is. The side vias stay as measured."""
+    out = []
+    for name, idx, vias in routes:
+        if idx < 0:
+            high = [_raised(gravity, vias[-1], dz) for dz in EDGE_VIA_RAISE_M]
+            out += [(name, idx, list(vias[:-1]) + [v]) for v in high if v is not None]
+        out.append((name, idx, vias))
+    return out
+
+
 def settled(model: ChainModel, q: Sequence[float]) -> np.ndarray:
     """Where the arm rests under the command ``q``: what /joint_states reads there."""
     v = np.asarray(q, dtype=float).reshape(7)
@@ -198,21 +216,22 @@ def settled(model: ChainModel, q: Sequence[float]) -> np.ndarray:
 
 
 def _plan_chain(plan: UnfoldPlan, client: Any, guard: Any, model: ChainModel, arm: str,
-                q_first: Optional[np.ndarray], legs: Sequence[Tuple[str, np.ndarray]]) -> bool:
+                q_first: Optional[np.ndarray], legs: Sequence[Tuple[str, np.ndarray]],
+                q_held: Optional[Sequence[float]] = None) -> bool:
     """Plan legs in order, each from where the last one really leaves the arm.
 
-    On the robot every leg starts from the measured pose, which is the previous
-    command minus its sag (MoveIt rejects a first point over 0.01 rad from it). So
-    planning from the command would check a path the arm will not follow: that
-    start is lower, and clears the table by less.
+    On the robot every leg is planned from the measured pose, which is the previous
+    command minus its sag, and sent joined to the command still held there
+    (``pipeline/hold_start.py``). The same two poses are used here, so the guard sees
+    the path the arm will follow. ``q_held`` is the held command at ``q_first``.
     """
     q_from = q_first
     for name, q_to in legs:
-        leg = _plan_joint_leg(client, guard, model, name, q_from, q_to, arm=arm)
+        leg = _plan_joint_leg(client, guard, model, name, q_from, q_to, arm=arm, q_held=q_held)
         plan.legs.append(leg)
         if not leg.planned:
             return False
-        q_from = settled(model, q_to)
+        q_from, q_held = settled(model, q_to), q_to
     return True
 
 
@@ -222,7 +241,8 @@ def _via_names(prefix: str, n: int) -> List[str]:
 
 def _plan_route(plan: UnfoldPlan, routes: Sequence[Tuple[str, int, List[np.ndarray]]], client: Any, guard: Any,
                 model: ChainModel, arm: str, q_first: Optional[np.ndarray],
-                last_legs: Sequence[Tuple[str, np.ndarray]], prefix: str, reverse: bool) -> UnfoldPlan:
+                last_legs: Sequence[Tuple[str, np.ndarray]], prefix: str, reverse: bool,
+                q_held: Optional[Sequence[float]] = None) -> UnfoldPlan:
     """Try the routes in order; the first whose every leg plans and passes the guard wins.
 
     ``last_legs`` are the (name, goal) pairs flown after the route's vias.
@@ -235,7 +255,7 @@ def _plan_route(plan: UnfoldPlan, routes: Sequence[Tuple[str, int, List[np.ndarr
         if reverse and len(ordered) > 1:
             names = list(reversed(names))
         ok = _plan_chain(plan, client, guard, model, arm, q_first,
-                         list(zip(names, ordered)) + list(last_legs))
+                         list(zip(names, ordered)) + list(last_legs), q_held)
         plan.j1_range, plan.j2_range = _ranges(plan.legs)
         if ok:
             tcps = [model.tcp_pose(v)[:3, 3] for v in vias]
@@ -261,6 +281,7 @@ def plan_unfold(
     force: bool = False,
     only: Optional[Sequence[str]] = None,
     allow_side_swing: bool = False,
+    q_held: Optional[Sequence[float]] = None,
 ) -> UnfoldPlan:
     """Hanging -> via(s) -> above home -> home, chained joint goals, every leg guarded.
 
@@ -289,8 +310,8 @@ def plan_unfold(
     q_above = above_home_joints(model, home_xyz, q_home)
     if q_above is not None:
         last_legs.insert(0, ("unfold_above_home", q_above))
-    plan = _plan_route(plan, _routes(model, vias, only, allow_side_swing), client, guard, model, arm,
-                       q_start, last_legs, "unfold", reverse=False)
+    routes = _over_the_edge(GravityModel(model=model), _routes(model, vias, only, allow_side_swing))
+    plan = _plan_route(plan, routes, client, guard, model, arm, q_start, last_legs, "unfold", reverse=False, q_held=q_held)
     if not plan.ok and not allow_side_swing and not only and not vias:
         plan.reason += " (no fallback: the side-swing needs --allow-side-swing)"
     return plan
@@ -325,8 +346,9 @@ def plan_fold(
                        [("fold_to_hanging", fold_goal(model))], "fold", reverse=True)
 
 
-# How far to lift first when the fold cannot leave straight from the current pose.
-FOLD_RAISE_M: Tuple[float, ...] = (0.06, 0.12)
+# How far to lift before leaving. Leaving straight comes last: on the way sideways the hand first sinks a
+# few mm, and the real fingertips were 2-3 cm lower than modelled on 2026-12-27.
+FOLD_RAISE_M: Tuple[float, ...] = (0.06, 0.12, 0.0)
 AT_HANGING_RAD = 0.10           # all joints together: the arm is already down
 
 
@@ -339,11 +361,12 @@ def plan_fold_from(
     top_z: float = 0.2240,
     model: Optional[ChainModel] = None,
     allow_side_swing: bool = False,
+    q_held: Optional[Sequence[float]] = None,
 ) -> UnfoldPlan:
     """From wherever the arm is above the table, back to hanging. Every leg guarded.
 
-    Tries to leave straight for the route's last via, then with a lift of
-    ``FOLD_RAISE_M`` first. It does not go through home: home -> via 2 from the
+    Lifts by ``FOLD_RAISE_M`` first, then leaves for the route's last via (raised by
+    ``EDGE_VIA_RAISE_M``). It does not go through home: home -> via 2 from the
     sagged pose comes 28.8 mm from the table against 39 needed (plan-only, 2026-11-05),
     so that way never completes. A refusal is reported; nothing is relaxed.
     """
@@ -358,26 +381,24 @@ def plan_fold_from(
     plan = UnfoldPlan(ok=False, q_start=q.tolist())
     gravity = GravityModel(model=model)
     last_reason = ""
-    for route, idx, vias in _routes(model, None, None, allow_side_swing):
+    for route, idx, vias in _over_the_edge(gravity, _routes(model, None, None, allow_side_swing)):
         plan.route, plan.via_index = route, idx if idx >= 0 else None
         ordered = list(reversed(vias))
         names = _via_names("fold", len(ordered))
         if len(ordered) > 1:
             names = list(reversed(names))
         tail = list(zip(names, ordered)) + [("fold_to_hanging", fold_goal(model))]
-        for raise_m in (0.0,) + FOLD_RAISE_M:
+        for raise_m in FOLD_RAISE_M:
             plan.legs = []
             entry: List[Tuple[str, np.ndarray]] = []
             if raise_m:
                 # keep the tool as it is; the measured pose is where it really is now
-                T = model.tcp_pose(q)
-                T[2, 3] += raise_m
-                q_up, info = gravity.compensate(T, q0=q, orient=True, continuity=True)
+                q_up = _raised(gravity, q, raise_m)
                 if q_up is None:
-                    last_reason = f"lift of {raise_m:.2f} m: {info.get('reason')}"
+                    last_reason = f"a lift of {raise_m:.2f} m has no solution inside the joint limits"
                     continue
                 entry = [("fold_raise", q_up)]
-            ok = _plan_chain(plan, client, guard, model, arm, q, entry + tail)
+            ok = _plan_chain(plan, client, guard, model, arm, q, entry + tail, q_held)
             plan.j1_range, plan.j2_range = _ranges(plan.legs)
             if ok:
                 plan.ok = True
@@ -388,6 +409,13 @@ def plan_fold_from(
     if not allow_side_swing:
         plan.reason += " (the side-swing needs --allow-side-swing)"
     return plan
+
+
+def _raised(gravity: GravityModel, q: np.ndarray, dz: float) -> Optional[np.ndarray]:
+    """Command that settles ``dz`` over the tool pose of ``q``, same tool direction and configuration."""
+    T = gravity.model.tcp_pose(q)
+    T[2, 3] += dz
+    return gravity.compensate(T, q0=q, orient=True, continuity=True)[0]
 
 
 def _hanging(model: ChainModel) -> np.ndarray:
@@ -429,8 +457,11 @@ def _robot_state(arm: str, q: Optional[Sequence[float]]) -> Any:
 
 def _plan_joint_leg(client: Any, guard: Any, model: ChainModel, name: str,
                     q_from: Optional[np.ndarray], q_to: np.ndarray,
-                    *, arm: str) -> UnfoldLeg:
-    """Plan one joint goal from ``q_from`` and run the guard on it."""
+                    *, arm: str, q_held: Optional[Sequence[float]] = None) -> UnfoldLeg:
+    """Plan one joint goal from ``q_from``, join it to ``q_held`` and run the guard on the result."""
+    from .droop import LEFT_JOINTS
+    from .hold_start import held_or_plan
+
     start = _robot_state(arm, q_from)
 
     ok, traj, msg = client.plan_joints(arm, [float(v) for v in q_to], start_state=start)
@@ -440,6 +471,7 @@ def _plan_joint_leg(client: Any, guard: Any, model: ChainModel, name: str,
                     reason="" if ok else str(msg))
     if not ok or traj is None:
         return leg
+    traj = held_or_plan(traj, [j.replace("_left_", f"_{arm}_") for j in LEFT_JOINTS], q_held)
     leg.waypoints = len(traj.points)
     if guard is not None:
         try:

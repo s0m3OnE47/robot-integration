@@ -271,6 +271,41 @@ class RobotModel:
         return keep
 
 
+# The camera and the joints disagree by 3-5 cm at the hand (2026-12-27), so cutting the arm out with
+# SELF_MARGIN_M leaves a shell of it behind, and the planner takes that shell for an obstacle.
+OWN_ARM_REACH_M = 0.08      # how far from the modelled arm a point may be and still belong to it
+OWN_ARM_LINK_M = 0.02       # points closer than about this are one piece
+OWN_ARM_ABOVE_M = 0.025     # nothing this close to the table top is ever taken for the arm
+
+
+def own_arm_mask(points: np.ndarray, q: Dict[str, float], *, table_top_z: float) -> np.ndarray:
+    """True for the points of a cloud that are the robot's own raised arm.
+
+    Points inside the modelled arm, plus whatever is joined to them, within
+    ``OWN_ARM_REACH_M`` of the model. An object that stands apart from the arm stays
+    an obstacle even inside that distance, and so does everything low on the table.
+    """
+    from scipy import ndimage
+
+    p = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    out = np.zeros(len(p), dtype=bool)
+    high = np.flatnonzero(np.isfinite(p).all(axis=1) & (p[:, 2] > float(table_top_z) + OWN_ARM_ABOVE_M))
+    if not len(high):
+        return out
+    high = high[RobotModel(margin=OWN_ARM_REACH_M).self_mask(p[high], q)]
+    if not len(high):
+        return out
+    core = RobotModel(margin=SELF_MARGIN_M).self_mask(p[high], q)
+    cell = np.floor(p[high] / OWN_ARM_LINK_M).astype(int)
+    cell -= cell.min(axis=0)
+    grid = np.zeros(cell.max(axis=0) + 1, dtype=bool)
+    grid[tuple(cell.T)] = True
+    lab, _n = ndimage.label(grid, structure=np.ones((3, 3, 3)))
+    piece = lab[tuple(cell.T)]
+    out[high[np.isin(piece, np.unique(piece[core]))]] = True
+    return out
+
+
 def _point_segment_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
     ab = b - a
     denom = float(ab @ ab)
