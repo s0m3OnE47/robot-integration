@@ -132,10 +132,16 @@ what picking needs. The result counts only if the test poses miss by 3 mm or les
 **Checked so far, in simulation only:** with 0.3 px noise all offsets came back within 0.3 degrees, and the whole series ran
 against a simulated robot with known errors. Applying a result is a separate step.
 
-**On the real arm, 2026-12-28:** it rose to the loading pose, but the gripper missed the block three times. One goal closes
-the jaws in under 0.2 s, and open they are 84 mm apart, so the 76 mm plate does not rest on them. Now they close in
-small steps at 4 mm/s per finger, about 7 s, while you hold the block by the plate edge past the fingertips. The pickup still
-closes at once. Not yet repeated on the arm.
+**On the real arm, 2026-12-28:** it rose to the loading pose, but the gripper missed the block four times. It closed to a
+fixed 27 mm (three times in under 0.2 s, once slowly) without touching anything, and then the script opened it again.
+The peg is 40 mm one way and 24 mm the other, so a peg turned a quarter turn is never touched at 27 mm. Open, the
+jaws are 84 mm apart, so the 76 mm plate does not rest on them either: hold it by the edge past the fingertips.
+
+**Grip now.** The jaws close in small steps at 4 mm/s per finger until something resists, then hold it with the force from the
+**Grip strength** slider (10 to 35 N per finger, usual 20; in a terminal `GO 25`). They open by themselves only when they
+closed completely and felt nothing. The force is the motor stiffness (`kp_hand` 30) times how far the goal lies behind the
+fingers; the driver reports no torque, so it is calculated, not measured. At the first touch it can briefly be about 15 N even
+on a lower setting. 35 N is about 3 Nm, what the motor can hold for long. The pickup does not use the slider. Not yet run on the arm.
 
 If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 

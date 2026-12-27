@@ -308,7 +308,8 @@ class RealPick:
             t.daemon = True
             t.start()
 
-    def go(self) -> Optional[str]:
+    def go(self, grip: Any = None) -> Optional[str]:
+        """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper."""
         with self.lock:
             if self.state["phase"] != "waiting_go" or self.proc is None:
                 return "the arm script is not waiting for GO"
@@ -318,7 +319,8 @@ class RealPick:
             if self.helper is None or self.helper.poll() is not None:
                 return "the Stop button lost its connection to the arm. Start again"
             self.state["phase"] = "moving"
-            self.proc.stdin.write("GO\n")
+            close = "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
+            self.proc.stdin.write(f"GO {grip:.0f}\n" if close else "GO\n")
             self.proc.stdin.flush()
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
             self.touched = True

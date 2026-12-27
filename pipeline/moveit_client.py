@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -25,6 +24,8 @@ from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from shape_msgs.msg import SolidPrimitive
 from trajectory_msgs.msg import JointTrajectory
+
+TOUCH_M = 0.001                          # friction alone holds the fingers back 0.4 mm
 
 ARM_GROUPS = {
     "left": {
@@ -521,39 +522,52 @@ class MoveItPickClient(Node):
         )
 
 
-    def ramp_gripper(self, arm: str, start: float, position: float, speed: float, *,
-                     period: float = 0.1) -> GripperResult:
-        """Move the fingers from ``start`` (where they are now) to ``position`` at ``speed`` m/s per finger.
+    def squeeze_gripper(self, arm: str, read: Any, force_n: float, speed: float, *,
+                        period: float = 0.1) -> GripperResult:
+        """Close slowly until the fingers feel something, then hold it with about ``force_n`` per finger.
 
-        The controller has no speed setting: one goal makes the fingers jump. So the way is cut into small goals,
-        each replacing the one before. When the caller is killed the fingers stay at the last small goal.
+        ``read`` gives the finger position, m. ``stalled`` in the result: something is held; if not, the gripper
+        closed completely. The controller has no speed or force setting: one goal makes the fingers jump, and
+        the force is the motor's stiffness times how far the goal lies behind the fingers. So the goal moves
+        in small steps, each replacing the one before. When the caller is killed the fingers stay at the last one.
         """
         import rclpy
 
+        from .autonomy import FINGER_N_PER_M
+
         client = self._gripper_clients[arm]
-        joint = ARM_GROUPS[arm]["gripper_joint"]
-        steps = max(1, math.ceil(abs(position - start) / (speed * period)))
-        if not client.wait_for_server(timeout_sec=2.0):
-            steps = 1                                      # set_gripper reports it
-        next_at = time.monotonic()
-        for i in range(1, steps):
-            command = start + (position - start) * i / steps
-            goal = ParallelGripperCommand.Goal()
-            goal.command = JointState()
-            goal.command.name = [joint]
-            goal.command.position = [float(command)]
-            sent = client.send_goal_async(goal)
-            rclpy.spin_until_future_complete(self, sent, timeout_sec=1.0)
-            handle = sent.result() if sent.done() else None
-            if handle is None or not handle.accepted:      # never go on with a jump over the missing steps
-                detail = f"{arm} gripper {command:.4f} m: step not accepted, the fingers stay there"
-                self.get_logger().error(detail)
-                return GripperResult(ok=False, arm=arm, command=float(command), position=None, reached_goal=False,
-                                     stalled=False, outcome="rejected", detail=detail)
-            next_at = max(next_at + period, time.monotonic())   # late steps are not caught up
-            while time.monotonic() < next_at:
-                rclpy.spin_once(self, timeout_sec=max(0.0, next_at - time.monotonic()))
-        return self.set_gripper(arm, position)
+        want = float(force_n) / FINGER_N_PER_M
+        q = command = float(read())
+        seen, felt, at_end = [q], False, 0
+        if client.wait_for_server(timeout_sec=2.0):        # if not, set_gripper reports it
+            next_at = time.monotonic()
+            while at_end < 5:                              # closed: some more looks, so the fingers can catch up
+                command = max(0.0, command - speed * period)
+                at_end += command == 0.0
+                goal = ParallelGripperCommand.Goal()
+                goal.command = JointState()
+                goal.command.name = [ARM_GROUPS[arm]["gripper_joint"]]
+                goal.command.position = [command]
+                sent = client.send_goal_async(goal)
+                rclpy.spin_until_future_complete(self, sent, timeout_sec=1.0)
+                handle = sent.result() if sent.done() else None
+                if handle is None or not handle.accepted:  # never go on with a jump over the missing steps
+                    detail = f"{arm} gripper {command:.4f} m: step not accepted, the fingers stay there"
+                    self.get_logger().error(detail)
+                    return GripperResult(ok=False, arm=arm, command=command, position=q, reached_goal=False,
+                                         stalled=False, outcome="rejected", detail=detail)
+                next_at = max(next_at + period, time.monotonic())   # late steps are not caught up
+                while time.monotonic() < next_at:
+                    rclpy.spin_once(self, timeout_sec=max(0.0, next_at - time.monotonic()))
+                q = float(read())
+                seen.append(q)
+                still = len(seen) > 3 and abs(seen[-1] - seen[-4]) < 0.0003
+                felt = still and q - command >= max(want, TOUCH_M)
+                if felt:
+                    command = max(0.0, q - want)
+                    break
+        done = self.set_gripper(arm, command)
+        return replace(done, stalled=felt, position=float(read()))
 
 
 def plan_arm_sequence(

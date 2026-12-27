@@ -143,7 +143,7 @@ def make_handler(eng: Engine):
             if self.path == "/api/real/stop":                # never refused: safe to press at any time
                 return self.js(eng.real.stop())
             if self.path == "/api/real/go":
-                why = eng.real.go()
+                why = eng.real.go(r.get("grip"))
                 return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
             if self.path == "/api/real/start":
                 if eng.busy or not eng.jobs.empty():

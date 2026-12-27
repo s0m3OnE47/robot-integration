@@ -137,7 +137,7 @@ class FakeArm:
     def __init__(self, rig, block=True):
         self.rig, self.block, self.q, self.finger, self.moves = rig, block, np.zeros(7), 0.0, []
         self.aborted, self.refuse, self.fail_at, self.lose_at = False, set(), None, None
-        self.only_from_load = None
+        self.only_from_load, self.forces, self.stops = None, [], []
 
     def current_joints(self):
         return list(mc.settled(self.rig.gm, self.q))
@@ -166,10 +166,11 @@ class FakeArm:
         self.finger = 0.044
         return True
 
-    def close_gripper(self, cmd, speed):
-        assert cmd < 0.0185 and speed <= 0.005
-        self.finger = 0.0205 if self.block else cmd
-        return True
+    def squeeze(self, force_n, speed):
+        assert speed <= 0.005
+        self.forces.append(force_n)
+        self.finger = self.stops.pop(0) if self.stops else 0.022 if self.block else 0.0005
+        return NS(stalled=self.finger > 0.001, detail="")
 
     def abort(self):
         self.aborted = True
@@ -273,32 +274,69 @@ def test_the_guard_keeps_the_held_block_away_from_the_table(rig):
     assert seen == ["a", "b"]
 
 
+class Grip(NS):
+    def __bool__(self):
+        return self.ok
+
+
+def test_the_grip_force_comes_with_go_and_stays_in_range(rig, tmp_path):
+    for word, force in (("GO", 20), ("GO 30", 30), ("GO 500", 35), ("go 1", 10)):
+        arm = FakeArm(rig)
+        run(rig, tmp_path, arm, ["GO", word, "no"])
+        assert arm.forces == [force]
+    arm = FakeArm(rig)
+    assert run(rig, tmp_path, arm, ["GO", "GO x"]).code == mc.DECLINED and not arm.forces
+
+
+def test_it_never_opens_by_itself_while_it_holds_something(rig, tmp_path):
+    arm = FakeArm(rig)
+    arm.stops = [0.040, 0.022]                             # first the plate, then the peg
+    r = run(rig, tmp_path, arm, ["GO", "GO", "no"])
+    assert r.code == mc.DECLINED and arm.finger == 0.040 and "caught the plate" in r.text
+    arm = FakeArm(rig)
+    arm.finger = 0.022
+    r = run(rig, tmp_path, arm, ["GO", "no"])
+    assert r.code == mc.DECLINED and arm.finger == 0.022 and "The gripper opens" in r.text
+
+
 def test_a_gripper_that_does_not_close_ends_the_run(rig, tmp_path):
     arm = FakeArm(rig)
-    arm.close_gripper = lambda cmd, speed: False
+    arm.squeeze = lambda f, v: Grip(ok=False, stalled=False, detail="step not accepted")
     r = run(rig, tmp_path, arm)
-    assert r.code == mc.FAILED and "did not close" in r.text and r.attached == []
+    assert r.code == mc.FAILED and "did not close. step not accepted" in r.text and r.attached == []
 
 
-@pytest.mark.parametrize("refuse_at", [None, 10])
-def test_slow_close_goes_in_small_even_steps(refuse_at, monkeypatch):
+@pytest.mark.parametrize("stop,force", [(0.022, 20), (0.022, 35), (0.014, 10), (None, 20), ("refused", 20)])
+def test_the_gripper_closes_slowly_until_it_feels_something(stop, force, monkeypatch):
     rclpy = pytest.importorskip("rclpy")
-    from pipeline.moveit_client import MoveItPickClient
-    sent, now = [], [0.0]
+    from pipeline.autonomy import FINGER_N_PER_M
+    from pipeline.moveit_client import GripperResult, MoveItPickClient
+    sent, now, q = [], [0.0], [0.0439]
 
     def send(goal):
-        sent.append((now[0], goal.command.position[0]))
-        return NS(done=lambda: True, result=lambda: NS(accepted=len(sent) != refuse_at))
+        sent.append(goal.command.position[0])
+        return NS(done=lambda: True, result=lambda: NS(accepted=stop != "refused" or len(sent) != 10))
+
+    def spin(_n, timeout_sec):                             # the fingers follow 0.4 mm late, and stop at the block
+        now[0] += timeout_sec + 1e-6
+        q[0] = max(min(q[0], max(sent[-1], 0.0) + 0.0004), stop if isinstance(stop, float) else 0.0)
+
+    def last(arm, p):
+        sent.append(p)
+        return GripperResult(True, arm, p, q[0], False, True, "stalled", "")
 
     monkeypatch.setattr("time.monotonic", lambda: now[0])
     monkeypatch.setattr(rclpy, "spin_until_future_complete", lambda *a, **k: None)
-    monkeypatch.setattr(rclpy, "spin_once", lambda _n, timeout_sec: now.__setitem__(0, now[0] + timeout_sec + 1e-6))
+    monkeypatch.setattr(rclpy, "spin_once", spin)
     node = NS(_gripper_clients={"left": NS(wait_for_server=lambda timeout_sec: True, send_goal_async=send)},
-              get_logger=lambda: NS(error=lambda _m: None), set_gripper=lambda arm, q: sent.append((now[0], q)) or "final")
-    r = MoveItPickClient.ramp_gripper(node, "left", 0.0439, 0.015, mc.CLOSE_SPEED)
-    q = [0.0439] + [p for _t, p in sent]
-    assert max(abs(np.diff(q))) <= 0.0004 + 1e-9 and np.all(np.diff(q) < 0)
-    if refuse_at:
-        assert not r and len(sent) == refuse_at            # no jump to the end
+              get_logger=lambda: NS(error=lambda _m: None), set_gripper=last)
+    r = MoveItPickClient.squeeze_gripper(node, "left", lambda: q[0], force, mc.CLOSE_SPEED)
+    steps = np.diff([0.0439] + sent)
+    assert min(steps) >= -0.0004 - 1e-9                    # never a jump towards closed
+    if stop == "refused":
+        assert not r and len(sent) == 10
+    elif stop is None:
+        assert r and not r.stalled and r.position < mc.FINGER_NOTHING and 11 < now[0] < 12
     else:
-        assert r == "final" and q[-1] == 0.015 and 7.0 < sent[-1][0] < 7.6
+        assert r.stalled and r.position == stop and np.isclose((stop - sent[-1]) * FINGER_N_PER_M, force)
+        assert (stop - min(sent)) * FINGER_N_PER_M < max(force, 10) + 8 and 5 < now[0] < 9

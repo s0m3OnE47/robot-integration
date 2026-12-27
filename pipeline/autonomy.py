@@ -72,6 +72,9 @@ MAX_ACCEL_SCALE = 0.25
 FINGER_ZERO_M = 0.002
 FINGER_MIN_M = 0.000
 FINGER_MAX_M = 0.044
+# Grip force of one finger per metre that the goal lies behind it: kp_hand 30 Nm/rad (control_gains.yaml), 23.8 motor
+# rad per metre, shared by two fingers. Calculated, not measured: the driver reports no gripper torque.
+FINGER_N_PER_M = 30.0 * 23.8 ** 2 / 2
 MIN_RETRY_SEPARATION_M = 0.005  # a retry must move the fingers this far
 
 
@@ -1580,13 +1583,14 @@ class MoveItExecutor(Executor):
     def open_gripper(self) -> Any:
         return self.client.set_gripper(self.arm, FINGER_MAX_M, None)
 
-    def close_gripper(self, position_m: float, speed: Optional[float] = None) -> Any:
-        """Close at once, or with ``speed`` (m/s per finger) slowly."""
-        if speed is None:
-            return self.client.set_gripper(self.arm, position_m, None)
+    def close_gripper(self, position_m: float) -> Any:
+        return self.client.set_gripper(self.arm, position_m, None)
+
+    def squeeze(self, force_n: float, speed: float) -> Any:
+        """Close at ``speed`` m/s per finger until something resists, then hold it with ``force_n`` per finger."""
         if self.current_joints() is None:                  # an old finger reading would start with a jump
             raise ExecutionError("no joint positions, so the gripper cannot close slowly")
-        return self.client.ramp_gripper(self.arm, self.finger_position(), position_m, speed)
+        return self.client.squeeze_gripper(self.arm, self.finger_position, force_n, speed)
 
     def finger_position(self) -> float:
         if self._finger_q is None:
