@@ -38,7 +38,8 @@ class LimpReader:
         if iface not in DEFAULT_IFACE.values():
             raise ValueError("Select the configured left or right bus.")
         if bus_is_owned():
-            raise RuntimeError("Cannot confirm that ROS control has stopped. Leave the arm supported.")
+            raise RuntimeError("The robot bring-up (ROS control) is still running, or this could not be checked. "
+                               "Keep the arm supported, stop it with: zsh scripts/teardown.sh")
         self.iface = iface
         self._sock = socket.socket(socket.PF_CAN, socket.SOCK_RAW, socket.CAN_RAW)
         try:

@@ -247,9 +247,10 @@ class Window(QMainWindow):
             lay.addWidget(check)
         lay.addWidget(label("Keep clear of joint gaps. Stop if you feel resistance or cannot support the arm. "
                             "Never try to reach an example angle by force.", "warn"))
-        self.connection = label("", "sub")
-        lay.addWidget(self.connection)
         lay.addStretch()
+        self.connection = label("", "warn")             # next to the button: a refusal must not be missed
+        self.connection.hide()
+        lay.addWidget(self.connection)
         self.start = button("Connect to disabled encoders", self.connect, True)
         lay.addWidget(self.start)
 
@@ -441,8 +442,9 @@ class Window(QMainWindow):
             self.reader = LimpReader(self.iface)
             guide.sample(self.reader.read_all())
         except Exception as error:
-            self.disconnect(str(error))
+            self.disconnect(f"Not connected. {error}\nThe boxes are cleared: check them again, then connect.")
             return
+        self.connection.hide()
         self.show_step()
         self.timer.start()
 
@@ -455,6 +457,7 @@ class Window(QMainWindow):
         for check in self.checks:
             check.setChecked(False)
         self.connection.setText(reason)
+        self.connection.show()
         self.show_step()
 
     def confirm_changed(self, checked):

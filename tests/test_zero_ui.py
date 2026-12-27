@@ -253,3 +253,18 @@ def test_confirmation_is_per_observation_and_rechecked_at_capture(app, tmp_path,
     w.disconnect()
     assert not w.confirm.isChecked() and w.reader is None
     w.close()
+
+
+def test_a_refused_connection_says_why_next_to_the_button(app, tmp_path, monkeypatch):
+    """2026-12-27: a bring-up was still running, and Connect seemed to do nothing."""
+    monkeypatch.setattr("pipeline.zero_reader.bus_is_owned", lambda: True)
+    w = gui.Window("left", True, tmp_path)
+    w.show()
+    assert not w.connection.isVisible()
+    for c in w.checks:
+        c.click()
+    w.start.click()
+    assert w.reader is None and w.connection.isVisible()
+    assert "bring-up" in w.connection.text() and "teardown.sh" in w.connection.text()
+    assert not any(c.isChecked() for c in w.checks)
+    w.close()
