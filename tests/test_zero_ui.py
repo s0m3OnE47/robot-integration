@@ -82,7 +82,7 @@ def test_hd_visual_view_matches_annotation_projection(window, app):
     transforms = {name: frames[name] if name.startswith(active) else v.idle[name]
                   for name in v.mesh_data}
     image = v._hd.render(width, height, basis, scale, shift, transforms, active,
-                         set(), None, 0, False)
+                         set(), None, 0)
     assert image is not None
     rgba = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
         height, image.bytesPerLine())[:, :width*4].reshape(height, width, 4)
@@ -140,8 +140,7 @@ def test_navigation_jumps_do_not_manufacture_readings(window):
     w.next.click()
     w.motors[1].click()
     w.stop_jump.click()
-    assert w.rows[w.index].key == "fixture2" and w.view.fixture
-    assert not w.demo.isEnabled() and w.view.start is None
+    assert w.rows[w.index].key == "fixture2" and w.view.dial
     w.skip.click()
     assert w.rows[w.index].key == "fixture4"
     w.partial.click()
@@ -152,16 +151,29 @@ def test_navigation_jumps_do_not_manufacture_readings(window):
     assert w.rows[w.index].key == "fixture4"
 
 
-def test_no_installed_path_to_any_fixture_reference(window):
+def test_full_range_steps_play_on_the_whole_mounted_robot(window, app):
+    """2026-12-27: these steps showed a lone housing, so nobody could tell what to do."""
     w = window
+    lo, hi = guide.endpoint_references(w.model)
     for i, step in enumerate(w.rows):
         w.jump_to(i)
         assert w.view.joint == step.joint
         if step.fixture:
-            assert w.view.fixture and not w.demo.isEnabled()
-            assert w.view.start is None and w.view.actual is None
+            j = step.joint-1
+            assert w.view.dial == (lo[j], hi[j], w.examples[f"fixture{step.joint}"][j])
+            assert w.demo.isEnabled() and not w.closeup.isChecked()
             w.play()
-            assert not w.animation.isActive()
+            assert w.animation.isActive()
+            w.play()
+            begin = step.start if step.start is not None else w.rows[i-1].target
+            for f, pose in ((0., begin), (1., step.target)):
+                w.preview(fraction=f)
+                assert np.allclose(w.view.target, pose), (step.key, f)
+            if step.kind == "fixture":               # the way there goes around the desk, not straight
+                w.preview(fraction=.5)
+                assert not np.allclose(w.view.target, (begin+step.target)/2, atol=.05)
+        else:
+            assert w.view.dial is None
         if step.kind in ("low", "high"):
             assert "Operating limit" in w.ref.text()
             assert ("Design reference" in w.ref.text()) == (
@@ -337,6 +349,13 @@ def test_larger_text_fits_and_can_be_changed(window, app):
             page = window.pages.currentWidget()
             assert page.horizontalScrollBar().maximum() == 0, (window.text_size, window.rows[index].key)
             assert page.verticalScrollBar().maximum() == 0, (window.text_size, window.rows[index].key)
+        for joint in range(1, 9):
+            window.show_test(joint)
+            window.animation.stop()
+            app.processEvents()
+            page = window.pages.currentWidget()
+            assert page.horizontalScrollBar().maximum() == page.verticalScrollBar().maximum() == 0, joint
+        window.testing = 0
     assert window.text_size == gui.TEXT_SIZES[-1]       # stops at the largest size
     window.change_text_size(-1)
     assert window.text_size == gui.TEXT_SIZES[-2]
@@ -484,8 +503,129 @@ def test_the_elbow_reference_is_recorded_wherever_it_is(measuring, elbow):
         assert not w.next.isEnabled()
         assert measuring.hold(w), w.hint.text()
         if w.rows[w.index].kind in ("fixture", "centre"):
-            assert w.view.target[3] == pytest.approx(degrees*guide.D)    # the picture follows the joint
+            assert w.view.actual[3] == pytest.approx(degrees*guide.D)    # the picture follows the joint
+            assert w.view.dial[2] == pytest.approx((degrees if w.rows[w.index].kind == "fixture" else elbow)*guide.D)
         if w.rows[w.index].kind == "centre":
             assert f"{elbow:+.1f}°" in w.ref.text()
         w.next.click()
     assert gui.json.loads(w.path.read_text())["motors"]["J4"]["status"] == "MEASURED"
+
+
+def finished(measuring):
+    """A window with a complete simulated report."""
+    w = measuring.open()
+    measuring.begin(w)
+    for r in w.rows:
+        measuring.arm.q[:] = w.examples[r.key]
+        assert measuring.hold(w), (r.key, w.hint.text())
+        w.next.click()
+    assert w.pages.currentIndex() == 2 and w.reader is None
+    return w
+
+
+def move(measuring, w, joint, change, steps=6):
+    for _ in range(steps):
+        measuring.arm.q[joint-1] += change/steps
+        w.poll()
+
+
+def end_demo(measuring, w):
+    assert w.animation.isActive()                # the screen shows the movement first
+    measuring.hold(w)
+    seen = list(w.turns[w.testing-1].seen)
+    measuring.arm.q[w.testing-1] += .5           # moving along with the demonstration does not count
+    w.poll()
+    measuring.arm.q[w.testing-1] -= .5
+    assert w.turns[w.testing-1].seen == seen
+    w.begin -= 10
+    w.tick()
+    assert not w.animation.isActive()
+    w.poll()
+
+
+def test_movement_test_follows_every_motor_by_hand(measuring):
+    w = finished(measuring)
+    report = gui.json.loads(w.path.read_text())
+    assert "movement_test" not in report
+    measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
+    w.trial.click()                              # the checklist is still ticked: straight to the test
+    assert w.reader is not None and w.pages.currentIndex() == 4 and w.testing == 1
+    for j in range(1, 9):
+        assert w.testing == j and w.test_motors[j-1].isChecked()
+        end_demo(measuring, w)
+        (first, sign), (second, _) = w.turns[j-1].movement.ways
+        assert first in w.test_hint.text()
+        move(measuring, w, j, sign*.3)
+        assert "seen" in w.test_ways[0].text() and "move it now" in w.test_ways[1].text()
+        assert second in w.test_hint.text()
+        move(measuring, w, j, -sign*.3)
+        assert w.turns[j-1].done and w.test_motors[j-1].text() == f"J{j} ✓"
+        assert np.allclose(w.view.target, measuring.arm.q[:7])       # the model stands as the arm does
+        w.test_next.click()
+    w.show_test(8)
+    assert "All 8 motors" in w.test_hint.text()
+    saved = gui.json.loads(w.path.read_text())
+    assert {v["status"] for v in saved.pop("movement_test").values()} == {"PASSED"}
+    assert saved == report                       # the calibration result itself is untouched
+    w.close_test()
+    assert w.reader is None and w.pages.currentIndex() == 2 and not w.testing
+
+
+def test_movement_test_reports_a_reversed_motor(measuring):
+    w = finished(measuring)
+    w.trial.click()
+    w.show_test(7)
+    end_demo(measuring, w)
+    (first, sign), _ = w.turns[6].movement.ways
+    move(measuring, w, 7, -sign*.3)
+    move(measuring, w, 7, sign*.6)               # coming back must not hide it
+    assert "other way" in w.test_ways[0].text() and "do not power it" in w.test_hint.text()
+    assert w.test_motors[6].text() == "J7 ✗"
+    result = gui.json.loads(w.path.read_text())["movement_test"]
+    assert result["J7"]["status"] == "WRONG WAY" and result["J1"]["status"] == "NOT FINISHED"
+    w.test_retry.click()
+    end_demo(measuring, w)
+    move(measuring, w, 7, sign*.3)
+    assert w.turns[6].seen == [first]
+    w.test_retry.click()
+    assert w.turns[6].seen == []
+
+
+def test_movement_test_survives_a_lost_connection(measuring, monkeypatch):
+    w = finished(measuring)
+    w.trial.click()
+    before = dict(w.data)
+    monkeypatch.setattr(w.reader, "read_all", lambda: (_ for _ in ()).throw(RuntimeError("Status fault")))
+    w.poll()
+    assert w.reader is None and w.pages.currentIndex() == 0 and "Status fault" in w.connection.text()
+    assert not w.animation.isActive() and not w.start.isEnabled()
+    measuring.begin(w)                           # the checklist again, then back to the same motor
+    assert w.pages.currentIndex() == 4 and w.testing == 1 and w.data == before
+    w.close_test()
+    assert w.pages.currentIndex() == 2
+    w.disconnect()
+    w.open_test()                                # an unticked checklist always comes first
+    assert w.reader is None and w.pages.currentIndex() == 0
+
+
+def test_full_range_picture_follows_the_real_arm(measuring):
+    w = measuring.open()
+    measuring.begin(w)
+    w.jump_to(next(i for i, r in enumerate(w.rows) if r.key == "fixture1"))
+    measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
+    w.poll()
+    assert np.allclose(w.view.target, w.rows[w.index].target)        # hold it like this
+    assert np.allclose(w.view.actual[:7], measuring.arm.q[:7])       # the arm is still here
+    assert w.safe.text().startswith("J") and "Watch the desk" in w.safe.text()
+    assert measuring.hold(w), w.hint.text()                          # a warning, not a refusal
+    measuring.arm.q[:7] = w.rows[w.index].target
+    w.poll()
+    assert "Two people" in w.safe.text()
+    assert measuring.hold(w), w.hint.text()
+    w.next.click()
+    assert w.rows[w.index].key == "low1"
+    measuring.arm.q[0] -= .5
+    w.poll()
+    assert w.view.target[0] == w.rows[w.index].target[0]
+    assert np.allclose(w.view.target[1:], measuring.arm.q[1:7])
+    assert w.view.dial[2] == pytest.approx(w.data["fixture1"][0])

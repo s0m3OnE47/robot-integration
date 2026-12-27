@@ -1,0 +1,24 @@
+"""No test may stop the robot software or switch a CAN bus.
+
+2026-12-27: a window test had no stand-in for the clean-up before Connect. With can1 down,
+it really switched can1 on. With a bring-up running, it could have made the arms go limp.
+"""
+import re
+import subprocess
+
+import pytest
+
+REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm-can-|\bip link set\b|\bcan(send|gen|play)\b")
+
+
+@pytest.fixture(autouse=True)
+def no_real_robot_commands(monkeypatch):
+    start = subprocess.Popen.__init__
+
+    def guarded(self, args, *more, **kw):
+        text = args if isinstance(args, str) else " ".join(map(str, args))
+        if REAL.search(text):
+            pytest.fail(f"A test tried to run a real robot command: {text}")
+        start(self, args, *more, **kw)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded)

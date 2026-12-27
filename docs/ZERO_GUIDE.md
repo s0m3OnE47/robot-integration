@@ -27,7 +27,7 @@ For a quick visual check, open the [left arm motor map](images/zero-guide/motors
 
 ## What each step checks
 
-Both sides have 27 in-place examples followed by 12 separate fixture checks. In practice, keep the real robot still.
+Both sides have 27 in-place examples, then 12 full-range checks of J1, J2 and J4 by hand on the mounted robot. A movement test follows the report. In practice, keep the real robot still.
 
 | Steps | Joint | What to look for |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ Both sides have 27 in-place examples followed by 12 separate fixture checks. In 
 | 15–20 | J3, J5 | For each twist, use a tape mark across adjacent parts. Observe both stops and recheck the centre. |
 | 21–26 | J6, J7 | Check both stops and the centre for each wrist axis. Hold the arm anywhere the hand clears the desk and stand. The J6 motor sits above the wrist. Its linkage moves the hand at a separate pivot. J7 sits at the wrist hinge. On both arms its low stop is with the hand bent back and its high stop with the hand bent forward. |
 | 27 | none | A last reading of the final pose, for the record. |
-| 28–39 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. The reference is your own tape mark at any angle, even with the elbow straight. The guide only asks you to find it again within 4°. |
+| 28–39 | J1, J2, J4 | For each joint: set your own tape mark, turn the joint by hand to its low stop and to its high stop, then return to the mark. Any angle works as the mark, even a straight elbow. The guide only asks you to find it again within 4°. |
 
 **Let gravity do the settling.** Gravity pulls the hanging shoulder with about 0.2 Nm per degree and the limp motor resists with about 1 Nm, so the arm can stop a few degrees short of vertical. Lower it slowly, let go, and tap the upper arm lightly if it sticks. Do not push it to vertical. J1 uses the average of the forward and the back stop, which cancels the friction. J2 can only settle from the outside, so its result is less certain. The straight hand meets the desk at about 14° forward in the model, which is why the forward swing is limited to 12°.
 
@@ -50,7 +50,33 @@ There is one physical exception. Where the shoulder hangs depends on where the a
 
 **Watch the hand yourself during J6 and J7.** The guide does not check the distance to the desk or stand. In the model, about 22° out to the side and 14° back is clear for the full wrist movement.
 
-The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference. The shoulder and elbow extremes therefore have **no installed-arm animation**. Those last 12 checks are **fixture checks**: a fixture is a separate, approved support jig or test stand that carries the arm off the robot, locks the other links and exposes the joint's full travel without hitting the desk, body or stand. Their screens show only the selected housing and reference range. Choose **Skip fixtures and finish** at step 27 when no such jig is available. The report keeps the in-place results and marks the session incomplete.
+The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference.
+
+## Full-range checks on the mounted robot
+
+Steps 28 to 39 measure the whole travel of J1, J2 and J4 while the arm stays on the robot. No jig is needed. One person carries the arm, and a second person watches the desk, the head and the cables and works the screen. **The motors are off, so a raised arm falls when you let go.**
+
+- **Read the picture.** The green arc is the joint's whole travel, with **Low stop**, **High stop** and **Your mark** on it. The solid arm shows the pose to hold or the stop to reach. The dashed line is the real arm. **Show movement** plays the way.
+- **Hold the elbow bent outward for J1 and J2.** A straight arm would hit the desk or the head on these sweeps. Show movement on the "Set your mark" step also shows a clear way there from hanging.
+- **J1** swings from just behind hanging, forward and over the top. **J2** swings from just inward of straight ahead, out to the side and past vertical. **J4** goes from straight to fully bent.
+- **The joint's own stop counts.** Contact with the desk, head, stand or a cable is not a stop. Skip the step if the way is blocked.
+- **Another pose is allowed.** If a held joint is more than 15° away from the pose shown, the guide says so, because the clear way was only checked for that pose. It does not refuse the reading.
+
+`scripts/check_zero_clearance.py` checks these poses, the way there and the full sweeps for both arms. It knows the robot, the desk and the static boxes. It does not know cables, tools or anything placed on the desk since.
+
+Choose **Skip full-range checks and finish** at step 27 if nobody can help. The report keeps the in-place results and marks the session incomplete.
+
+## Movement test
+
+**Movement test** on the report page checks that every motor turns the way the model thinks it does. No motor is switched on.
+
+1. The model shows the movement of one motor, first one way and then the other.
+2. Move the same joint by hand. More than 5° is enough (for the gripper, about 11 mm per finger). The model copies the real arm, and each way gets a tick by itself.
+3. **Next motor** continues. The result is saved with the report as `movement_test`.
+
+A cross means the encoder ran the opposite way to the words on screen. Choose **Try again** first, in case the joint was moved the other way. If it stays, that motor is reversed in the model: do not power it until that is fixed. J2 is only asked to go outward and back, because the stand is 4° inward of hanging.
+
+The test shows direction only. It says nothing about the size of an offset, and nothing about how the motor behaves under power. In offline practice it plays the movements on screen only.
 
 ![J8 open example with both fingers and their starting positions](images/zero-guide/gripper.png)
 
@@ -74,7 +100,7 @@ python3 scripts/calibrate_zero_soft.py --measure --arm right
 - **Record** only when the arm is steady. Only the checked motor has to be still. The guide checks its direction and angle and takes an additional fresh reading. Confirm each actual endpoint and reference individually. Going back, or recording a step again, clears that motor's later readings. Other motors keep theirs.
 - **Choose any motor** with **J1** to **J8**, in any order. A tick marks a motor with all its in-place readings. J1 and J2 share the first relaxed reading.
 - **Continue** an unfinished session from the last 24 hours with the box on the first page. Its readings are checked again and saved to a new file. Clear the box if a motor zero was changed since.
-- **Pause** before a setup change. The full-range fixture must support the loads, preserve the joint references and expose the stops independently of the desk or stand. Do not attempt those sweeps on the installed robot.
+- **Pause** before a setup change. Support a raised arm before you pause.
 - **Read the report** for low, high and estimated offset per joint. J1 uses the stops after the forward and the back swing. J2 uses the first and the last relaxed reading. Endpoint checks test plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Each motor gets its own result as soon as its own readings are complete. The combined arm correction is withheld while any reading is missing, inconsistent or unconfirmed. The lab's **Readings** button compares estimates on screen only.
 
 Measurement sessions save after each step in `outputs/zero_guide/`. Practice uses simulated readings and saves only on request. Replay a saved file by passing its path in place of the example below.
@@ -114,7 +140,7 @@ python3 scripts/calibrate_zero_soft.py --dry-run
 QT_QPA_PLATFORM=offscreen python3 -m pytest -q tests/test_zero_guide.py tests/test_zero_ui.py tests/test_v1_model.py
 ```
 
-With the matching ROS 2 and MoveIt workspace sourced, check the installed-arm examples against the model, other arm, desk and joint bounds. The checker samples intermediate poses and gripper openings. It excludes fixture steps and does not certify hardware clearance.
+With the matching ROS 2 and MoveIt workspace sourced, check the installed-arm examples against the model, other arm, desk and joint bounds. The checker samples intermediate poses and gripper openings. It includes the full-range sweeps and the movement test. It does not certify hardware clearance.
 
 ```bash
 python3 scripts/check_zero_clearance.py

@@ -21,6 +21,13 @@ def model(request):
     return g.load_model(request.param)
 
 
+@pytest.fixture(autouse=True)
+def nothing_to_clean_up(monkeypatch):
+    """Whatever this machine's CAN bus and robot software do, a window test must not depend on it."""
+    monkeypatch.setattr("pipeline.arm_release.needs", lambda iface: [])
+    monkeypatch.setattr("pipeline.arm_release.prepare", lambda *a, **k: pytest.fail("Unexpected clean-up"))
+
+
 def analyse(model, data, practice=False, confirmed_endpoints=None):
     if confirmed_endpoints is None:
         confirmed_endpoints = [row.key for row in g.steps(model) if row.confirmation]
@@ -426,7 +433,7 @@ def test_all_measured_steps_and_saved_report(gui, monkeypatch, tmp_path):
     w.close()
 
 
-def test_clearance_samples_only_cover_in_place_checks(model):
+def test_clearance_samples_cover_every_step_and_the_movement_test(model):
     from scripts.check_zero_clearance import samples
 
     rows = g.steps(model)
@@ -435,8 +442,16 @@ def test_clearance_samples_only_cover_in_place_checks(model):
     assert np.allclose(poses["finish"], poses["centre5"])
     assert np.allclose(poses["finish"], poses["base"])
     cases = [(key, width) for arm, key, width, *_ in samples() if arm == model.arm]
-    assert {key for key, _ in cases} == {row.key for row in rows if not row.fixture}
+    assert {key for key, _ in cases} == {row.key for row in rows} | {f"test{j}" for j in range(1, 9)}
     assert {width for key, width in cases if key == "open8"} == set(np.linspace(0., .044, 45))
+    # The full sweeps are covered from stop to stop, and so is the way there from hanging.
+    lo, hi = (np.array(v) for v in model.joint_limits())
+    for j in g.FIXTURE_JOINTS:
+        q = np.array([s[3:] for s in samples() if s[0] == model.arm and s[1] in (f"low{j}", f"high{j}")])
+        ends = [np.clip(v[j-1], lo[j-1], hi[j-1]) for v in g.endpoint_references(model)]
+        assert q[:, j-1].min() == pytest.approx(ends[0]) and q[:, j-1].max() == pytest.approx(ends[1])
+        first = next(s[3:] for s in samples() if s[0] == model.arm and s[1] == f"fixture{j}")
+        assert np.allclose(first, np.clip(model.guide_rest, lo, hi))
 
 
 def test_excess_swing_blocks_a_capture(model):
@@ -485,7 +500,6 @@ def test_hanging_steps_still_need_a_straight_elbow(model):
 
 
 def test_turning_the_wrong_motor_is_not_recorded(model):
-    data = g.example(model)
     row = next(row for row in g.steps(model) if row.key == "low5")
     q = np.zeros(8)
     q[2] = -1.5
@@ -575,11 +589,12 @@ def test_opposite_friction_stops_cancel(model):
 def test_words_match_where_the_model_takes_the_hand(model):
     """The left J7 was corrected in the model on 2026-12-25, but its words were typed in by hand."""
     seen = {}
-    for row in g.steps(model):
+    rows = {row.key: row for row in g.steps(model)}
+    for row in rows.values():
         if row.kind not in ("low", "high", "move") or row.joint in (3, 4, 5):
             continue
         i = row.joint-1
-        start = row.target.copy()
+        start = model.guide_rest.copy() if row.fixture else row.target.copy()  # a sweep names the straight arm
         start[i] = model.guide_rest[i]
         nudged = start.copy()
         nudged[i] += np.sign(row.target[i]-start[i])*.05
@@ -615,3 +630,91 @@ def test_any_marked_angle_is_a_fixture_reference(model, joint, angles):
     mark[joint-1] = side*300*g.D
     assert "outside its travel" in g.sample_problem(
         rows[f"fixture{joint}"], mark, data, model, confirmed=True)
+
+
+def test_full_range_pictures_show_the_mounted_arm_and_a_way_there(model):
+    """2026-12-27: Aniket moves the mounted arm by hand, so the model has to show the whole arm."""
+    rows = {row.key: row for row in g.steps(model)}
+    lo, hi = g.endpoint_references(model)
+    for j in g.FIXTURE_JOINTS:
+        mark, low, high, back = (rows[f"{kind}{j}"] for kind in ("fixture", "low", "high", "centre"))
+        assert np.allclose(mark.start, model.guide_rest) and mark.via
+        for end, value in ((low, lo[j-1]), (high, hi[j-1])):
+            assert end.target[j-1] == value
+            others = np.arange(7) != j-1
+            assert np.allclose(end.target[others], mark.target[others])     # only the checked joint turns
+        assert np.allclose(back.target, mark.target)
+        assert "falls if you let go" in mark.cue
+        held = np.r_[mark.target, 0.]
+        assert g.pose_note(low, held) == ""
+        held[j-1] += 1.
+        assert g.pose_note(low, held) == ""                                 # turning the joint is the task
+        other = 1 if j != 2 else 0
+        held[other] += 20*g.D
+        assert g.pose_note(low, held).startswith(f"J{other+1} is at")
+        assert g.sample_problem(low, np.r_[low.target, 0.], {f"fixture{j}": [*mark.target, 0.]},
+                                model, confirmed=True) == ""
+    assert g.pose_note(rows["low7"], np.ones(8)) == ""
+
+
+def test_along_goes_through_every_pose_at_an_even_speed():
+    a, b, c = np.zeros(2), np.array([1., 0]), np.array([1., 3.])
+    assert np.allclose(g.along((a, b, c), .25), b)
+    assert np.allclose(g.along((a, b, c), .625), [1, 1.5])
+    assert np.allclose(g.along((a, b, c), 1.), c) and np.allclose(g.along((a, a, c), 0.), a)
+    assert np.allclose(g.along((a, a), .5), a)
+
+
+def test_movement_test_words_match_the_model(model):
+    side = 1 if model.arm == "left" else -1
+    for move in g.movements(model):
+        j = move.joint
+        (first, sign), (second, back) = move.ways
+        assert sign == -back and first != second
+        start, out, other, end = move.turns
+        assert start == end and np.sign(out-start) == sign and np.sign(other-out) == back
+        assert abs(out-start) >= move.need_rad and abs(other-out) >= move.need_rad  # the example passes
+        if j == 8:
+            assert (first, sign) == ("open", np.sign(g.GRIPPER_OPEN_RAD))
+            continue
+        if j == 4:
+            assert (first, sign) == ("bend", 1)
+            continue
+        nudged = move.pose.copy()
+        nudged[j-1] += sign*.05
+        if j in (3, 5):
+            turn = model.fk(move.pose), model.fk(nudged)
+            link = f"openarm_{model.arm}_link{j}"
+            rel = turn[1][link][:3, :3] @ turn[0][link][:3, :3].T
+            assert ("counterclockwise" if rel[1, 0] > 0 else "clockwise") == first
+            continue
+        x, y, _ = model.tcp_pose(nudged)[:3, 3] - model.tcp_pose(move.pose)[:3, 3]
+        assert {"forward": x, "back": -x, "outward": y*side, "inward": -y*side,
+                "robot left": y, "robot right": -y}[first] > .003, j
+        if j == 2:
+            assert min(v*side for v in (start, out, other)) <= 0 and first == "outward"
+            assert other == start                       # never inward of hanging: the stand is there
+
+
+def test_a_turn_ticks_each_way_and_keeps_a_wrong_reading(model):
+    for move in g.movements(model):
+        turn = g.Turn(move)
+        sign, need = move.ways[0][1], move.need_rad
+        for value in (0., .5*need, -.3*need, .4*need):      # small wobbles are not a movement
+            turn.update(1. + sign*value)
+        assert not turn.seen and not turn.wrong
+        turn.update(1. + sign*.8*need)
+        assert turn.seen == [move.ways[0][0]] and not turn.done
+        for value in (1., 2., 3., 4.):                      # still going the first way is fine
+            turn.update(1. + sign*value*need)
+        assert not turn.wrong and not turn.done
+        turn.update(1. + sign*2.9*need)                     # counted from the farthest point
+        assert turn.done and not turn.wrong
+        reversed_motor = g.Turn(move)
+        for value in (0., -1.1*need, 2*need):               # coming back does not hide it
+            reversed_motor.update(sign*value)
+        assert reversed_motor.wrong and not reversed_motor.seen
+        reversed_motor.retry()
+        for value in (0., 1.1*need):
+            reversed_motor.update(sign*value)
+        assert reversed_motor.seen and not reversed_motor.wrong

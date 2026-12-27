@@ -44,6 +44,31 @@ RESULT_KEYS = {1: ("rest0", "rest1"), 2: ("base", "rest3"),
 BEFORE = {"rest0": "move0", "rest1": "move1", "move2": "base", "move3": "move2",
           "rest3": "move3", "straight": "bend"}
 
+# The full J1, J2 and J4 sweeps are done by hand on the mounted robot. These poses, in left-arm
+# degrees J1 to J4, keep the hand off the desk, stand and head for the whole sweep. The last
+# pose is held. The ones before it show a clear way there from hanging.
+# scripts/check_zero_clearance.py checks both arms, ways included.
+_TUCKED = ((49, -20, 0, 0), (60, -20, -90, 0), (60, -20, -90, 100))
+FULL_RANGE_WAY = {
+    1: _TUCKED,
+    2: (*_TUCKED, (-15, -20, -90, 100), (-15, -20, 0, 100), (-15, -20, 0, 30)),
+    4: ((60, -10, 0, 0), (60, -10, -90, 0), (60, -10, -90, 20)),
+}
+FULL_RANGE_POSE = {
+    1: "Arm a little out to the side, elbow bent outward by about 100°.",
+    2: "Arm raised about 65° forward, elbow bent about 30°. Keep the elbow bent outward on the way there, "
+       "so the hand clears the desk.",
+    4: "Arm hanging about 10° back, upper arm turned so the elbow bends outward.",
+}
+FULL_RANGE_MOVE = {
+    (1, "forward"): "forward, up and over the top",
+    (1, "back"): "back past hanging",
+    (2, "outward"): "out to the side, up and just past vertical",
+    (2, "inward"): "in, just past straight ahead",
+    (4, "straight"): "until it is straight",
+    (4, "bent"): "until it is fully bent",
+}
+
 # Recorded physical stops from config/static_scene.yaml:56–64. A missing
 # endpoint uses the URDF design reference, never a measured operating cap.
 _LEFT_PHYSICAL_STOPS = {
@@ -101,6 +126,25 @@ class Step:
     fixture: bool = False
     confirmation: str = ""
     start: np.ndarray | None = None  # Default: the previous example
+    via: tuple = ()  # Poses between start and target that keep the way clear
+
+
+def along(points, fraction):
+    """A pose on the way through these poses, at an even joint speed."""
+    lengths = np.array([np.max(abs(b-a)) for a, b in zip(points, points[1:])])
+    left = float(np.clip(fraction, 0, 1))*lengths.sum()
+    for a, b, length in zip(points, points[1:], lengths):
+        if left <= length and length:
+            return a + (b-a)*left/length
+        left -= length
+    return points[-1].copy()
+
+
+def full_range_way(model, joint):
+    """Poses from hanging to where the arm is held for this joint's full sweep."""
+    side = 1 if model.arm == "left" else -1
+    return [model.guide_rest.copy()] + [np.array([a*side, b*side, c*side, d, 0, 0, 0])*D
+                                        for a, b, c, d in FULL_RANGE_WAY[joint]]
 
 
 def endpoint_references(model):
@@ -132,7 +176,7 @@ def hand_direction(model, joint, pose, change):
 
 
 def steps(model):
-    """Small supported checks first, then separate fixture-only endpoint checks."""
+    """Small supported checks first, then the full-range checks of J1, J2 and J4 by hand."""
     rest = model.guide_rest
     lo, hi = endpoint_references(model)
     rows = [Step("base", 1, "Find the relaxed pose",
@@ -218,41 +262,37 @@ def steps(model):
                          pose.copy(), "centre", GRIPPER_OPEN_RAD,
                          confirmation="I rechecked the same centre mark."))
     rows.append(Step("finish", 2, "Finish the in-place checks",
-                     "Let the arm hang or rest it on its support. Full-range J1, J2 and J4 "
-                     "checks require a separate approved fixture. Skip them if unavailable.",
+                     "Let the arm hang or rest it on its support. The full-range J1, J2 and J4 "
+                     "checks come next. You move the supported arm by hand. Skip them if nobody can help.",
                      rest.copy(), "finish", GRIPPER_OPEN_RAD, start=rest.copy()))
 
     for j in FIXTURE_JOINTS:
-        neutral = rest.copy()
-        if j == 4:
-            neutral[3] = 20*D  # Reference inside the elbow span for the separate fixture.
-        name = NAMES[j-1]
-        fixture_cue = ("Off-stand check only. A fixture is a sturdy support jig or test stand that "
-                       "carries the arm's weight and lets this joint move through its full range. "
-                       "Use only an approved setup that keeps the joint reference and exposes both stops. "
-                       "Keep clear of gaps. ")
+        way = full_range_way(model, j)
+        neutral = way[-1]
+        name = NAMES[j-1].lower()
+        # Named with the straight arm. A bent elbow puts the hand level with the J1 axis, where it
+        # goes neither forward nor back.
         low_direction, high_direction = ("straight", "bent") if j == 4 else (
-            hand_direction(model, j, neutral, change) for change in (-1, 1))
-        rows.append(Step(f"fixture{j}", j, f"Fixture J{j} · Set the reference",
-                         fixture_cue + f"Secure the other links. Hold the {name.lower()} joint at any "
-                         "angle and put tape across it as your reference mark. You return to the same "
-                         "mark at the end. Skip if no fixture is available.",
-                         neutral.copy(), "fixture", fixture=True,
-                         confirmation="This joint is supported in an approved off-rig fixture."))
+            hand_direction(model, j, rest, change) for change in (-1, 1))
+        rows.append(Step(f"fixture{j}", j, f"J{j} full range · Set your mark",
+                         f"{FULL_RANGE_POSE[j]} The motors are off, so the arm falls if you let go. Hold the "
+                         f"upper arm and the wrist. Then put tape across the {name} joint. Any angle "
+                         "works. You return to this mark at the end.",
+                         neutral.copy(), "fixture", fixture=True, start=way[0], via=tuple(way[1:-1]),
+                         confirmation="The arm is supported and the whole way is clear."))
         for kind, direction, value in (("low", low_direction, lo[j-1]), ("high", high_direction, hi[j-1])):
             target = neutral.copy()
             target[j-1] = value
             rows.append(Step(f"{kind}{j}", j, f"J{j} {kind} stop · {direction}",
-                             fixture_cue + "Keep the other links still. Observe the actual end of "
-                             "travel, separate from an obstruction or a software limit. Stop at "
-                             "first resistance. The model angle is a plausibility reference. "
-                             "Skip if the physical stop cannot be identified safely.",
+                             f"Keep that pose. Move only the {name} {FULL_RANGE_MOVE[j, direction]}. "
+                             "End where the joint itself stops, at first resistance. Watch the desk, the head "
+                             "and the cables: contact with them is not the stop. Skip if the way is blocked.",
                              target, kind, fixture=True,
                              confirmation=f"I independently identified the {direction} stop."))
-        rows.append(Step(f"centre{j}", j, f"Fixture J{j} · Recheck the reference",
-                         fixture_cue + "With support, return to the same tape mark.",
+        rows.append(Step(f"centre{j}", j, f"J{j} full range · Return to your mark",
+                         "Keep supporting the arm. Move the joint back until your tape lines up again.",
                          neutral.copy(), "centre", fixture=True,
-                         confirmation="I rechecked the same reference mark on the fixture."))
+                         confirmation="I rechecked the same reference mark."))
     return rows
 
 
@@ -401,6 +441,86 @@ def live_hint(row, q, model):
     aim = (row.target[i] - model.guide_rest[i])/D
     now = (sample(q)[i] - model.guide_rest[i])/D * np.sign(aim)
     return f"J{row.joint}: {now:.0f}° now, aim for about {abs(aim):.0f}°. Then hold still."
+
+
+def pose_note(row, q):
+    """For a full-range sweep: which held joint is far from the pose that was checked for clearance."""
+    if not row.fixture:
+        return ""
+    gaps = [0 if i == row.joint-1 else abs(q[i] - row.target[i])/D for i in range(4)]
+    i = int(np.argmax(gaps))
+    if gaps[i] <= 15:
+        return ""
+    return (f"J{i+1} is at {q[i]/D:+.0f}°. The clear way shown has it near {row.target[i]/D:+.0f}°. "
+            "Watch the desk, stand and head.")
+
+
+@dataclass(frozen=True)
+class Movement:
+    """One motor's movement test: there and back, by hand or on screen."""
+    joint: int
+    ways: tuple  # ((word, sign of the motor angle), ...) in the order they are asked
+    pose: np.ndarray
+    turns: tuple  # Motor angles of the demonstration: start, first way, other way, start
+    need_rad: float
+
+
+def movements(model):
+    """A small movement both ways for every motor, clear of the desk and stand from hanging."""
+    result = []
+    rest = model.guide_rest
+    for j in range(1, 9):
+        pose = rest.copy()
+        if j in (6, 7):  # The hand needs space from the desk and stand, as in the wrist checks.
+            pose[1] += jc.expected_sign(model, 2, rest)*22*D
+            pose[0] -= jc.expected_sign(model, 1, rest)*14*D
+        if j == 8:
+            result.append(Movement(j, (("open", -1), ("close", 1)), pose, (0., GRIPPER_OPEN_RAD, 0., 0.), .25))
+            continue
+        if j == 4:
+            words = {1: "bend", -1: "straighten"}
+        else:
+            words = {sign: hand_direction(model, j, pose, sign) for sign in (1, -1)}
+        first = next((sign for sign, word in words.items() if word in ("forward", "outward", "bend")), 1)
+        out, back = {1: (8, 8), 2: (12, 0), 4: (9, 0)}.get(j, (20, 20))  # J2 meets the stand inward.
+        at = pose[j-1]
+        result.append(Movement(j, ((words[first], first), (words[-first], -first)), pose,
+                               (at, at + first*out*D, at - first*back*D, at), 5*D))
+    return result
+
+
+class Turn:
+    """Watches one motor through the two ways it is asked to move."""
+
+    def __init__(self, movement):
+        self.movement, self.seen = movement, []
+        self.retry()
+
+    def retry(self):
+        """Ask for the current way again. Ways already seen stay."""
+        self.low = self.high = None
+        self.wrong = False
+
+    @property
+    def done(self):
+        return len(self.seen) == 2
+
+    def update(self, value):
+        """Take a motor angle. A reading that ran the other way stays flagged until a retry.
+
+        Only the first way can be wrong. After it, going on further is just a bigger swing,
+        and the way back counts from the farthest point.
+        """
+        if self.done or self.wrong:
+            return
+        value *= self.movement.ways[len(self.seen)][1]
+        self.low = value if self.low is None else min(self.low, value)
+        self.high = value if self.high is None else max(self.high, value)
+        if value - self.low >= self.movement.need_rad:
+            self.seen.append(self.movement.ways[len(self.seen)][0])
+            self.low = self.high = -value  # the way back starts here
+        elif not self.seen and self.high - value >= self.movement.need_rad:
+            self.wrong = True
 
 
 def example(model):

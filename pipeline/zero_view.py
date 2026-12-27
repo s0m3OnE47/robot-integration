@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient,
 from PySide6.QtWidgets import QWidget
 
 from .droop import BIMANUAL_URDF
-from .zero_guide import GRIPPER_OPEN_RAD, endpoint_references, hanging, load_model
+from .zero_guide import GRIPPER_OPEN_RAD, hanging, load_model
 
 MOTOR = "#b44708"
 MOTION = "#006e70"
@@ -142,7 +142,6 @@ class _VtkSurfaces:
         self.color_views = {}
         self.actors = {}
         self.matrix = {}
-        self.fixture_pd = {}
 
         self.rw = vtk.vtkRenderWindow()
         self.rw.SetOffScreenRendering(1)
@@ -194,21 +193,6 @@ class _VtkSurfaces:
         self.w2i.SetInputBufferTypeToRGBA()
         self.w2i.ReadFrontBufferOff()
         self.w2i.Update()
-        self._fixture_actor = vtk.vtkActor()
-        mapper = vtk.vtkPolyDataMapper()
-        mapper.SetScalarModeToUseCellData()
-        mapper.SetColorModeToDirectScalars()
-        mapper.ScalarVisibilityOn()
-        self._fixture_actor.SetMapper(mapper)
-        prop = self._fixture_actor.GetProperty()
-        prop.SetAmbient(0.24)
-        prop.SetDiffuse(0.78)
-        prop.SetSpecular(0.10)
-        prop.SetSpecularPower(18.0)
-        prop.SetInterpolationToPhong()
-        prop.BackfaceCullingOff()
-        self._fixture_actor.SetVisibility(0)
-        self.ren.AddActor(self._fixture_actor)
 
     def _polydata(self, pts, polys, normals, colors):
         vtk = self.vtk
@@ -257,57 +241,19 @@ class _VtkSurfaces:
         rgb = self.IDLE[None, :] * (0.55 + 0.45 * lum)[:, None]
         return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
 
-    def _fixture_colours(self, name, mask):
-        lum = self.lum[name][mask]
-        rgb = self.ORANGE[None, :] * (0.62 + 0.38 * lum)[:, None]
-        return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
-
-    def _fixture_geometry(self, key, name, mask):
-        if key in self.fixture_pd:
-            return self.fixture_pd[key]
-        pts, polys, normals, _ = self.mesh_data[name]
-        selected = np.flatnonzero(mask)
-        sub_polys = polys[selected]
-        used, inverse = np.unique(sub_polys, return_inverse=True)
-        sub_pts = pts[used]
-        sub_normals = normals[used]
-        sub_polys = inverse.reshape(-1, 3).astype(np.int32)
-        colours = self._fixture_colours(name, selected)
-        pd, _ = self._polydata(sub_pts, sub_polys, sub_normals, colours)
-        self.fixture_pd[key] = pd
-        return pd
-
     def render(self, width, height, basis, scale, shift, frames, active, driven,
-               housing, joint, fixture):
-        vtk = self.vtk
+               housing, joint):
         width, height = max(2, int(width)), max(2, int(height))
         if tuple(self.rw.GetSize()) != (width, height):
             self.rw.SetSize(width, height)
 
-        if fixture:
-            owner, mask = housing if housing else (None, None)
-            for actor in self.actors.values():
-                actor.SetVisibility(0)
-            if owner is not None and mask is not None:
-                key = (owner, float(mask.sum()), int(joint))
-                pd = self._fixture_geometry(key, owner, mask)
-                self._fixture_actor.GetMapper().SetInputData(pd)
-                self._set_mask(self.matrix[owner], frames[owner])
-                self._fixture_actor.SetUserMatrix(self.matrix[owner])
-                self._fixture_actor.GetMapper().Modified()
-                self._fixture_actor.SetVisibility(1)
-            else:
-                self._fixture_actor.SetVisibility(0)
-        else:
-            self._fixture_actor.SetVisibility(0)
-            for name, actor in self.actors.items():
-                actor.SetVisibility(1)
-                self._set_mask(self.matrix[name], frames[name])
-                actor.SetUserMatrix(self.matrix[name])
-                colours = self._state_colours(name, active, driven, housing, joint)
-                self.color_views[name][:] = colours
-                self.color_arrays[name].Modified()
-                self.pd[name].Modified()
+        for name, actor in self.actors.items():
+            actor.SetVisibility(1)
+            self._set_mask(self.matrix[name], frames[name])
+            actor.SetUserMatrix(self.matrix[name])
+            self.color_views[name][:] = self._state_colours(name, active, driven, housing, joint)
+            self.color_arrays[name].Modified()
+            self.pd[name].Modified()
 
         camera = self.ren.GetActiveCamera()
         camera.ParallelProjectionOn()
@@ -414,11 +360,13 @@ class ArmView(QWidget):
                         if pick else "")
 
     def show_pose(self, target, *, start=None, joint=0, actual=None, status="Model",
-                  grip=0., start_grip=None, fixture=False, goal=None):
+                  grip=0., start_grip=None, goal=None, dial=None, path=(), way=0):
+        """``dial``: (low stop, high stop, mark) of the joint. ``path``: poses to keep in the frame.
+        ``way``: sign of the motor angle the user is asked for, when there is no start pose."""
         self.target, self.start, self.joint = target, start, joint
         self.grip, self.start_grip = grip, start_grip
         self.actual, self.status = actual, status
-        self.fixture, self.goal = fixture, goal
+        self.goal, self.dial, self.path, self.way = goal, dial, path, way
         self._interaction()
         self.update()
 
@@ -465,17 +413,19 @@ class ArmView(QWidget):
         motor = motor_centre(frames, self.model.arm, j) if j else None
         region = QRectF(1, 59, w-2, h-100)
         shift = np.array([w/2, region.center().y()])
-        if j and (self.focus or self.fixture):
+        if j and self.focus:
             # Stable framing around the housing, including the offset J6 drive.
             span = {1: .56, 2: .56, 3: .45, 4: .46, 5: .44, 6: .53, 7: .45, 8: .32}[j]
             scale = min(w-50, h-135)/span
             shift -= basis[:2] @ motor*scale
-            if not self.fixture and self.mode != 3:
+            if self.mode != 3:
                 shift[1] -= (h-135)*(.24 if j in (6, 8) else .15)
         else:
             bounds = [origins, [tcp[:3, 3]], [[0, 0, 0], [0, 0, .984], [0, -sign*.19, .06]]]
             if self.start is not None:
                 bounds += [self.model.joint_axes_world(self.start)[1], [self.model.tcp_pose(self.start)[:3, 3]]]
+            for q in self.path:
+                bounds += [self.model.joint_axes_world(q)[1], [self.model.tcp_pose(q)[:3, 3]]]
             if j:
                 # Leave space for both wrist sweeps without zooming during playback.
                 bounds += [[[0, sign*.60, .06], [0, sign*.60, .70]]]
@@ -489,21 +439,19 @@ class ArmView(QWidget):
         def uv(xyz):
             return np.asarray(xyz) @ basis[:2].T * scale + shift
 
-        if not self.fixture:
-            stroke(p, "#d9e4ec", 1)
-            for t in np.linspace(-.6, .6, 13):
-                for a, b in [([-.6, t, 0], [.6, t, 0]), ([t, -.6, 0], [t, .6, 0])]:
-                    p.drawLine(point(uv(a)), point(uv(b)))
+        stroke(p, "#d9e4ec", 1)
+        for t in np.linspace(-.6, .6, 13):
+            for a, b in [([-.6, t, 0], [.6, t, 0]), ([t, -.6, 0], [t, .6, 0])]:
+                p.drawLine(point(uv(a)), point(uv(b)))
         if not self._paint_surfaces(p, w, h, frames, basis, scale, shift, active):
             self._surfaces(p, frames, basis, scale, shift, active, region)
-        if not self.fixture:
-            self._compare(p, uv)
+        self._compare(p, uv)
         if j:
-            if self.fixture:
-                self._range(p, endpoint_references(self.model))
-            elif j == 8:
+            if j == 8:
                 self._jaw_arrows(p, uv, tcp)
-            elif self.start is not None:
+            elif self.dial:
+                self._dial(p, uv, axes[j-1], origins, tcp)
+            elif self.start is not None or self.way:
                 self._direction(p, uv, axes[j-1], origins[j-1], tcp)
             centre = uv(motor)
             # The label is attached to the case, not the moving pivot.
@@ -526,28 +474,25 @@ class ArmView(QWidget):
         self.label(p, 18, 25, self.model.arm.upper()+" ARM", INK, 13, True)
         self.label(p, 18, 49, self.status, MUTED, 12)
         if j:
-            x = self.label(p, w-18, 25, "●  Range" if self.fixture else "➜  Move", MOTION, 13, True, True)
+            x = self.label(p, w-18, 25, "●  Range" if self.dial else "➜  Move", MOTION, 13, True, True)
             self.label(p, x-16, 25, "●  Motor", MOTOR, 13, True, True)
-        if self.fixture:
-            note = "Isolated reference only   •   No mounted path"
-        elif self.goal is not None:
+        if self.goal is not None:
             note = ("Choose Front, Body side or From above to place a target." if not self.mode
                     else "Click the view to set a target in this plane.")
         elif self.actual is not None:
-            note = "Dashed line = encoder readings"
+            note = "Dashed line = the real arm now"
         elif self.start is not None:
             note = "Dashed line = starting pose"
         else:
             note = "Body coordinates"
         self.label(p, 17, h-17, note, MUTED, 12)
-        if not self.fixture:
-            origin = np.array([w-52., h-86.])
-            for i, title in enumerate("XYZ"):
-                d = basis[:2, i]
-                if np.linalg.norm(d) > .1:
-                    stroke(p, "#647e95", 2)
-                    p.drawLine(point(origin), point(origin+d*22))
-                    self.label(p, *(origin+d*33+[-4, 4]), title, MUTED, 11, True)
+        origin = np.array([w-52., h-86.])
+        for i, title in enumerate("XYZ"):
+            d = basis[:2, i]
+            if np.linalg.norm(d) > .1:
+                stroke(p, "#647e95", 2)
+                p.drawLine(point(origin), point(origin+d*22))
+                self.label(p, *(origin+d*33+[-4, 4]), title, MUTED, 11, True)
 
     def _paint_surfaces(self, p, w, h, frames, basis, scale, shift, active):
         if self._hd is None:
@@ -560,7 +505,7 @@ class ArmView(QWidget):
             housing = self.housings.get(self.joint)
             driven = self.driven.get(self.joint, set()) if self.joint else set()
             image = self._hd.render(w, h, basis, scale, shift, transforms, active, driven,
-                                    housing, self.joint, self.fixture)
+                                    housing, self.joint)
             if image is None:
                 return False
             p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -577,10 +522,6 @@ class ArmView(QWidget):
         housing, mask = self.housings.get(j, (None, None))
         for name, mesh in self.meshes.items():
             selected = name.startswith(active)
-            if self.fixture:
-                if name != housing:
-                    continue
-                mesh = mesh[mask]
             t = frames[name] if selected else self.idle[name]
             shapes.append((mesh @ t[:3, :3].T + t[:3, 3]) @ basis.T)
             base = [137, 158, 180] if selected else [197, 210, 222]
@@ -590,10 +531,7 @@ class ArmView(QWidget):
                 base = [56, 124, 158] if name.endswith(("link0", "link3", "link5", "link7")) else [95, 164, 186]
             fill = np.tile(base, (len(mesh), 1))
             if name == housing:
-                if self.fixture:
-                    fill[:] = [255, 137, 41]
-                else:
-                    fill[mask] = [255, 137, 41]
+                fill[mask] = [255, 137, 41]
             colours.append(fill)
         shapes = np.vstack(shapes)
         normals = np.cross(shapes[:, 1]-shapes[:, 0], shapes[:, 2]-shapes[:, 0])
@@ -631,7 +569,7 @@ class ArmView(QWidget):
         p.drawEllipse(point(trail[-2]), 5, 5)
 
     def _jaw_arrows(self, p, uv, tcp):
-        opening = self.start_grip == 0.
+        opening = self.way < 0 if self.way else self.start_grip == 0.
         for sign in (-1, 1):
             path = uv(tcp[:3, 3]-.012*tcp[:3, 2]+sign*np.array([[.015], [.080]])*tcp[:3, 1])
             if np.linalg.norm(path[1]-path[0]) > 5:
@@ -639,37 +577,80 @@ class ArmView(QWidget):
 
     def _direction(self, p, uv, axis, origin, tcp):
         j = self.joint
-        delta = self.target[j-1]-self.start[j-1]
+        delta = self.way*.7 if self.way else self.target[j-1]-self.start[j-1]
         if abs(delta) < .0005:
             return
         # J6's pivot sits on the wrist, 75 mm beyond the highlighted motor.
         # Project the TCP onto the pivot plane to avoid a shift along the axis.
         twist = j in (3, 5)
-        lever = tcp[:3, 1] if twist else tcp[:3, 3]-origin
+        lever = np.array([1., 0, 0]) if twist else tcp[:3, 3]-origin  # a twist shows on the front
         u = lever-np.dot(lever, axis)*axis
         u /= max(1e-9, np.linalg.norm(u))
         v = np.cross(axis, u)
         phase = np.linspace(-np.sign(delta)*np.clip(abs(delta), .64, 2.7), 0, 36)
+        if twist:
+            phase -= phase.mean()
+        elif self.way:  # The solid arm is where it is now, so point ahead of it.
+            phase += delta
         radius = .086 if twist else .13 if j < 5 else .098
         arc = uv(origin+radius*(np.cos(phase[:, None])*u+np.sin(phase[:, None])*v))
         arrow(p, arc)
 
-    def _range(self, p, limits):
+    def _dial(self, p, uv, axis, origins, tcp):
+        """The joint's whole travel around its axis: both stops, the user's mark and the pointer."""
         i = self.joint-1
-        low, high = (a[i] for a in limits)
-        w, y = self.width(), self.height()-99
-        stroke(p, "#ffffff", 1)
-        p.setBrush(QColor("#ffffff"))
-        p.drawRoundedRect(QRectF(14, y-27, w-28, 80), 8, 8)
-        stroke(p, "#bfcedd", 5)
-        p.drawLine(QPointF(44, y), QPointF(w-44, y))
-        x = 44+(w-88)*np.clip((self.target[i]-low)/(high-low), 0, 1)
-        stroke(p, MOTION, 2)
+        low, high, mark = self.dial
+        origin = origins[i]
+        lever = (tcp[:3, 3] if self.joint == 4 else origins[3]) - origin  # hand, or elbow
+        u = lever-np.dot(lever, axis)*axis
+        origin = origin + lever - u  # level with the part that swings, not hidden in the body
+        u /= max(1e-9, np.linalg.norm(u))
+        v = np.cross(axis, u)
+
+        def at(angle, radius):
+            turn = np.asarray(angle)-self.target[i]
+            return uv(origin + radius*(np.cos(turn)[..., None]*u + np.sin(turn)[..., None]*v))
+
+        arc = QPolygonF([point(a) for a in at(np.linspace(low, high, 90), .20)])
+        for colour, width in (("#ffffff", 8), (MOTION, 4)):
+            stroke(p, colour, width)
+            p.drawPolyline(arc)
+        stroke(p, MOTION, 2, True)
+        p.drawLine(point(uv(origin)), point(at(self.target[i], .20)))
         p.setBrush(QColor(MOTION))
-        p.drawEllipse(QPointF(x, y), 6, 6)
-        self.label(p, 25, y+28, f"{np.degrees(low):+.1f}°", MUTED)
-        self.label(p, w-25, y+28, f"{np.degrees(high):+.1f}°", MUTED, right=True)
-        self.label(p, w/2-60*self.text_size, y+28, "Reference range", MOTION, 12, True)
+        p.drawEllipse(point(at(self.target[i], .20)), 6, 6)
+        taken = []
+        for angle, text, colour in ((low, "Low stop", MOTION), (high, "High stop", MOTION),
+                                    (mark, "Your mark", MOTOR)):
+            if angle is None:
+                continue
+            a, b = at(angle, .175), at(angle, .225)
+            stroke(p, "#ffffff", 9)
+            p.drawLine(point(a), point(b))
+            stroke(p, colour, 5)
+            p.drawLine(point(a), point(b))
+            out = b - uv(origin)
+            out /= max(1e-9, np.linalg.norm(out))
+            self._tag(p, b + out*[62, 24]*self.text_size, f"{text}  {np.degrees(angle):+.0f}°", colour, taken)
+
+    def _tag(self, p, centre, text, colour, taken):
+        """A small label that stays in the picture and off the labels drawn before it."""
+        font = QFont("DejaVu Sans")
+        font.setPixelSize(round(12*self.text_size))
+        font.setBold(True)
+        w, h = QFontMetricsF(font).horizontalAdvance(text)+14, 22*self.text_size
+        x = np.clip(centre[0], 8+w/2, self.width()-8-w/2)
+        y = np.clip(centre[1], 62+h/2, self.height()-46-h/2)
+        box = QRectF(x-w/2, y-h/2, w, h)
+        for other in taken:
+            if box.intersects(other):
+                box.moveTop(other.bottom()+3 if other.bottom()+3+h < self.height()-44 else other.top()-h-3)
+        taken.append(box)
+        y = box.center().y()
+        stroke(p, colour, 1.2)
+        p.setBrush(QColor("#ffffff"))
+        p.drawRoundedRect(box, 6, 6)
+        self.label(p, x-w/2+7, y+4*self.text_size, text, colour, 12, True)
 
     def _target(self, p, uv, tcp, region):
         now = uv(tcp)

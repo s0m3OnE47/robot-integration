@@ -2,8 +2,8 @@
 """Check visual guide examples against both arms and the static scene, offline.
 
 Use a sourced ROS workspace with the matching V1 description, SRDF and MoveIt.
-No hardware, camera or running ROS node is needed. Fixture-only endpoints
-have no mounted path. This check covers every in-place example, not a fixture.
+No hardware, camera or running ROS node is needed. This covers every example,
+the full J1, J2 and J4 sweeps on the mounted robot, and the movement test.
 """
 from pathlib import Path
 import subprocess
@@ -21,24 +21,34 @@ from pipeline.table_guard import StaticScene  # noqa: E402
 
 def samples():
     for arm in ("left", "right"):
-        rows = guide.steps(guide.load_model(arm))
+        model = guide.load_model(arm)
+        bounds = model.joint_limits()
         start = None
-        for row in rows:
-            if row.fixture:
-                start = None
-                continue
+        for row in guide.steps(model):
+            if row.kind == "fixture":
+                start = None  # Each full-range check shows its own way from hanging.
             origin = row.target if start is None else start
             # Some examples begin elsewhere. Check the way there too.
-            points = [origin, *([] if row.start is None else [row.start]), row.target]
+            points = [*([origin] if row.start is None or start is not None else []),
+                      *([] if row.start is None else [row.start]), *row.via, row.target]
             poses = np.vstack([np.linspace(a, b, 1 + int(np.ceil(max(abs(b-a)) / guide.D)))
                                for a, b in zip(points, points[1:])])
             # The checker takes finger displacement in metres, while J8 guide
             # references use motor radians. Sweep the complete URDF jaw range.
             travels = np.linspace(0., .044, 45) if row.joint == 8 else (0., .022, .044)
-            for q in poses:
+            for q in poses.clip(*bounds):  # Two recorded stops lie a hair beyond the URDF limit.
                 for travel in travels:
                     yield (arm, row.key, travel, *q)
             start = row.target
+        for test in guide.movements(model):
+            turns = [(0., .022, .044)] if test.joint == 8 else [
+                np.linspace(a, b, 1 + int(np.ceil(abs(b-a)/guide.D))) for a, b in zip(test.turns, test.turns[1:])]
+            for angle in np.concatenate(turns):
+                q = test.pose.copy()
+                if test.joint != 8:
+                    q[test.joint-1] = angle
+                for travel in (0., .022, .044):
+                    yield (arm, f"test{test.joint}", travel, *q)
 
 
 def main():

@@ -259,6 +259,7 @@ class Window(QMainWindow):
         self.guide_page()
         self.summary_page()
         self.lab_page()
+        self.test_page()
         self.notice = label("", "sub")
         self.notice.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row(main, self.notice)
@@ -349,7 +350,7 @@ class Window(QMainWindow):
         self.confirm = QCheckBox()
         self.confirm.toggled.connect(self.confirm_changed)
         lay.addWidget(self.confirm)
-        self.partial = button("Finish without fixture checks", self.finish_partial)
+        self.partial = button("Finish without full-range checks", self.finish_partial)
         lay.addWidget(self.partial)
         lay.addStretch()
         self.pause = button("Pause", self.disconnect)
@@ -385,7 +386,9 @@ class Window(QMainWindow):
         lay.addWidget(self.explain)
         lay.addStretch()
         self.retry = button("Review steps", self.previous)
-        row(lay, self.retry, button("Save report", self.save_file, True))
+        row(lay, self.retry, button("Save report", self.save_file))
+        self.trial = button("Movement test", self.open_test, True)
+        lay.addWidget(self.trial)
 
     def lab_page(self):
         lay = page(self.pages)
@@ -449,14 +452,138 @@ class Window(QMainWindow):
         lay.addWidget(label("Screen only. Joint limits are checked. Collisions with the robot and desk "
                             "are not checked here.", "warn"))
 
+    def test_page(self):
+        lay = page(self.pages)
+        self.test_tag = label("", "tag")
+        self.test_title = label("", "title")
+        self.test_cue = label("", "body")
+        self.test_ways = [label("", "info") for _ in range(2)]
+        self.test_hint = label("", "hint")
+        for w in (self.test_tag, self.test_title, self.test_cue, *self.test_ways, self.test_hint):
+            lay.addWidget(w)
+        self.test_motors = []
+        for j, name in enumerate((*guide.NAMES, "Gripper"), 1):
+            b = button(f"J{j}", lambda n=j: self.show_test(n))
+            b.setProperty("jump", True)
+            b.setAccessibleName(f"Test J{j} {name}")
+            b.setCheckable(True)
+            b.setToolTip(name)
+            self.test_motors.append(b)
+        row(lay, *self.test_motors)
+        lay.addWidget(label("No motor is switched on. You move the arm, and the screen follows it."
+                            if self.measure else "Screen only. Leave the real robot still.", "warn"))
+        lay.addStretch()
+        self.test_retry = button("Try again", self.retry_test)
+        row(lay, button("Back to report", self.close_test), None, self.test_retry)
+        self.test_next = button("Next motor", lambda: self.show_test(self.testing % 8 + 1), True)
+        lay.addWidget(self.test_next)
+
+    def open_test(self):
+        """After the report: move every motor both ways and compare with the screen."""
+        self.testing = self.testing or 1
+        if self.measure and self.reader is None:
+            self.look()
+            if self.todo or not all(w.isChecked() for w in self.checks):
+                self.pages.setCurrentIndex(0)    # same checklist and connection as before
+                self.allow_connect()
+                return
+            self.open_reader()
+            return
+        self.show_test(self.testing)
+
+    def show_test(self, joint):
+        self.testing = joint
+        self.buffer.clear()
+        self.pages.setCurrentIndex(4)
+        self.pages.currentWidget().verticalScrollBar().setValue(0)
+        self.tab.setEnabled(self.reader is None)
+        self.demo.setVisible(True)
+        self.demo.setEnabled(True)
+        self.closeup.setVisible(True)
+        self.closeup.setEnabled(True)
+        self.closeup.setChecked(joint in (3, 5, 6, 7, 8))
+        self.test_tag.setText(f"MOVEMENT TEST     ·     MOTOR {joint} OF 8")
+        self.test_title.setText(f"J{joint}  {(*guide.NAMES, 'Gripper')[joint-1]}")
+        self.turns[joint-1].retry()
+        self.render_test()
+        self.animation.stop()
+        self.play()                              # show the movement first, then follow the real arm
+
+    def retry_test(self):
+        self.turns[self.testing-1].seen.clear()
+        self.show_test(self.testing)
+
+    def close_test(self):
+        self.testing = 0
+        if self.reader is not None:
+            self.reader.close()
+            self.reader = None
+        self.show_step()
+
+    def render_test(self):
+        turn = self.turns[self.testing-1]
+        ways = turn.movement.ways
+        names = [word for word, _ in ways]
+        part = ("fingers" if self.testing == 8 else "elbow" if self.testing == 4 else
+                "upper arm" if self.testing == 3 else "forearm" if self.testing == 5 else "hand")
+        seen_from = ", seen from above" if self.testing in (3, 5) else ""
+        self.test_cue.setText(f"Watch the model turn J{self.testing}: {names[0]}, then {names[1]}{seen_from}. "
+                              + (f"Then move the {part} the same way by hand, a little is enough. "
+                                 "Keep the arm supported." if self.measure else
+                                 "On the real arm you repeat this by hand."))
+        for k, box in enumerate(self.test_ways):
+            state = ("✓  seen" if k < len(turn.seen) else "" if not self.measure else
+                     "✗  the reading went the other way" if turn.wrong and k == len(turn.seen) else
+                     "move it now" if k == len(turn.seen) else "next")
+            box.setText(f"{k+1}.  {names[k].capitalize()}" + (f"     {state}" if state else ""))
+        done = sum(t.done for t in self.turns)
+        if not self.measure:
+            hint = "Choose Show movement to see it again."
+        elif turn.done:
+            hint = "All 8 motors move the right way." if done == 8 else f"J{self.testing} moves the right way. {done} of 8 done."
+        elif turn.wrong:
+            hint = (f"I asked for {names[len(turn.seen)]}. If you did move it that way, this motor is reversed "
+                    "in the model: do not power it. If not, choose Try again.")
+        else:
+            hint = f"Move the {part} {names[len(turn.seen)]} by hand."
+        self.test_hint.setText(hint)
+        self.test_retry.setEnabled(bool(turn.seen or turn.wrong))
+        for j, (b, t) in enumerate(zip(self.test_motors, self.turns), 1):
+            b.setChecked(j == self.testing)
+            b.setText(f"J{j} ✓" if t.done else f"J{j} ✗" if t.wrong else f"J{j}")
+
+    def preview_test(self, actual=None, fraction=None):
+        """The demonstration, or the real arm as it moves."""
+        turn = self.turns[self.testing-1]
+        move, i = turn.movement, self.testing-1
+        q, grip = move.pose.copy(), 0.
+        if fraction is not None or actual is None:
+            legs = [np.array([v]) for v in move.turns]
+            value = float(guide.along(legs, fraction or 0.)[0])
+            travelled = np.cumsum([0, *(abs(b-a)[0] for a, b in zip(legs, legs[1:]))])
+            leg = int(np.searchsorted(travelled[1:-1], (fraction or 0.)*travelled[-1], side="right"))
+            way = int(np.sign(legs[leg+1][0]-legs[leg][0])) or move.ways[0][1]
+            if self.testing == 8:
+                grip = value
+            else:
+                q[i] = value
+            status = "Model only   •   " + dict((s, w) for w, s in move.ways)[way].capitalize()
+        else:
+            q, grip = np.array(actual[:7]), actual[7]
+            way = 0 if turn.done else move.ways[len(turn.seen)][1]
+            status = "The real arm now"
+        self.view.show_pose(q, joint=self.testing, status=status, grip=grip, way=way)
+
     def reset(self):
         self.animation.stop()
+        self.testing = 0
         keep_lab = getattr(self, "lab", False)
         self.model = guide.load_model(["left", "right"][self.side.currentIndex()])
         self.closeup.setChecked(False)
         self.view.arm(self.model)
         self.rows = guide.steps(self.model)
         self.examples = guide.example(self.model)
+        self.turns = [guide.Turn(m) for m in guide.movements(self.model)]
         self.history, self.confirmed = [], set()
         self.jump.clear()
         for n, step in enumerate(self.rows, 1):
@@ -555,7 +682,10 @@ class Window(QMainWindow):
             self.index = self.unrecorded(0)
         self.old = None                          # decided once: a pause keeps this session
         self.keep.hide()
-        self.show_step()
+        if self.testing:
+            self.show_test(self.testing)
+        else:
+            self.show_step()
         self.timer.start()
 
     def disconnect(self, reason="Paused. Confirm the checklist before reconnecting."):
@@ -568,6 +698,12 @@ class Window(QMainWindow):
             check.setChecked(False)
         self.connection.setText(reason)
         self.connection.show()
+        if self.testing:
+            self.animation.stop()
+            self.pages.setCurrentIndex(0)
+            self.demo.setEnabled(False)
+            self.view.show_pose(guide.hanging(self.model), status="Offline display pose")
+            return
         self.show_step()
 
     def confirm_changed(self, checked):
@@ -585,6 +721,9 @@ class Window(QMainWindow):
         try:
             q = guide.sample(self.reader.read_all())
             t = time.monotonic()
+            if self.testing:
+                self.follow(q)
+                return
             self.buffer.append((t, q))
             if not self.animation.isActive():
                 self.preview(q)
@@ -595,11 +734,37 @@ class Window(QMainWindow):
                 self.hint.setText(guide.live_hint(self.rows[self.index], q, self.model) or issue)
             else:
                 self.hint.setText(issue or "Steady. Record this reading when ready.")
+            note = guide.pose_note(self.rows[self.index], q)
+            if note and self.safe.text() != note or not note and self.noted:
+                self.safe.setText(note or self.care())
+            self.noted = bool(note)
             self.next.setEnabled(not issue and not self.animation.isActive())
             if self.rows[self.index].kind == "finish":
                 self.partial.setEnabled(self.next.isEnabled())
         except Exception as error:
             self.disconnect(f"Reading stopped. {error}")
+
+    def follow(self, q):
+        """Movement test: the model copies the real arm, and each way ticks off by itself."""
+        if self.animation.isActive():            # the demonstration comes first
+            return
+        turn = self.turns[self.testing-1]
+        before = len(turn.seen), turn.wrong
+        turn.update(q[self.testing-1])
+        self.preview_test(q)
+        if before != (len(turn.seen), turn.wrong):
+            self.render_test()
+            self.save_file()
+
+    def care(self):
+        r = self.rows[self.index]
+        if not self.measure:
+            return "Practice uses simulated readings. Leave the real robot still."
+        if r.fixture:
+            return "The arm is heavy when raised. Two people are safer. Stop if anything pulls or touches."
+        if r.joint in (6, 7):
+            return "Watch the hand near the desk and stand. The guide does not check for contact."
+        return "Support the arm. Stop if obstructed. Skip uncertain checks."
 
     @staticmethod
     def readings(q, source):
@@ -621,9 +786,9 @@ class Window(QMainWindow):
         if r.fixture:
             mark = self.data.get(f"fixture{r.joint}") if self.measure and r.kind == "centre" else None
             if mark is not None:
-                return (f"Your J{r.joint} mark    {np.degrees(mark[i]):+.1f}°    ·    Off the robot only"
+                return (f"Your J{r.joint} mark    {np.degrees(mark[i]):+.1f}°"
                         "\nLine up the same tape mark, within 4°.")
-            return (f"J{r.joint} reference mark    Example {np.degrees(r.target[i]):+.1f}°    ·    Off the robot only"
+            return (f"J{r.joint} mark    Example {np.degrees(r.target[i]):+.1f}°"
                     "\nAny angle works. Mark it, so you can return to it.")
         if r.kind == "base":
             return "Gravity reference   ·   Relaxed shoulder and straight elbow. Hanging differs from encoder zero."
@@ -663,24 +828,22 @@ class Window(QMainWindow):
         self.pages.currentWidget().verticalScrollBar().setValue(0)
         r = self.rows[self.index]
         self.jump.setCurrentIndex(self.index)
-        self.demo.setEnabled(self.index > 0 and not r.fixture and r.kind != "finish")
-        self.closeup.setEnabled(not r.fixture)
-        self.closeup.setChecked(r.fixture or r.joint in (3, 5, 6, 7, 8))
+        self.demo.setEnabled(self.index > 0 and r.kind != "finish")
+        self.closeup.setEnabled(True)
+        self.closeup.setChecked(r.joint in (3, 5, 6, 7, 8))
         self.progress.setValue(self.index+1)
         name = (*guide.NAMES, "Gripper")[r.joint-1].upper()
-        stage = "FIXTURE ONLY" if r.fixture else "IN PLACE"
+        stage = "FULL RANGE BY HAND" if r.fixture else "IN PLACE"
         motor = "J1 AND J2" if r.kind == "base" else f"J{r.joint}   {name}"
         done = "     ·     RECORDED" if self.measure and r.key in self.data else ""
         self.counter.setText(f"{self.index+1:02} / {len(self.rows)}     {stage}     ·     {motor}{done}")
         self.header.setText(r.title)
         self.cue.setText(r.cue)
         self.ref.setText(self.reference(r))
-        self.safe.setText(("Watch the hand near the desk and stand. The guide does not check for contact."
-                           if r.joint in (6, 7) and not r.fixture else
-                           "Support the arm. Stop if obstructed. Skip uncertain checks.") if self.measure
-                          else "Practice uses simulated readings. Leave the real robot still.")
+        self.safe.setText(self.care())
+        self.noted = False
         self.hint.setText("Waiting for fresh status." if self.measure else
-                          ("Review only. No mounted motion is shown for fixture checks." if r.fixture
+                          ("The green arc is the joint's whole travel. Show movement plays it." if r.fixture
                            else "Orange marks the motor. Teal shows the part to move."))
         self.readout.setText("Waiting for encoders…" if self.measure else
                              self.readings(self.examples[r.key], "Example"))
@@ -695,7 +858,7 @@ class Window(QMainWindow):
             item.setText(f"J{j} ✓" if self.measure and self.recorded(j) else f"J{j}")
         self.location.setText(LOCATIONS[r.joint-1])
         self.location.setVisible(not r.fixture)
-        suffix = "  ·  fixture only" if r.joint in guide.FIXTURE_JOINTS else ""
+        suffix = "  ·  full range" if r.joint in guide.FIXTURE_JOINTS else ""
         if r.joint == 8:
             self.stop_jump.setText("Review open jaws" if r.key == "close8" else "Review closed jaws")
         elif r.kind in ("low", "high"):
@@ -704,16 +867,28 @@ class Window(QMainWindow):
             self.stop_jump.setText(f"Review both J{r.joint} stops{suffix}")
         self.partial.setVisible(r.fixture or r.kind == "finish")
         self.partial.setEnabled(not self.measure or r.fixture)
-        self.partial.setText("Finish without remaining fixture checks" if r.fixture
-                             else "Skip fixtures and finish")
+        self.partial.setText("Finish without the remaining full-range checks" if r.fixture
+                             else "Skip full-range checks and finish")
         self.back.setEnabled(bool(self.history))
         self.next.setEnabled(not self.measure)
         self.next.setText("Record steady reading" if self.measure else "Next example")
         if r.kind == "finish":
-            self.next.setText("Record and review fixture steps" if self.measure else "Review fixture steps")
+            self.next.setText("Record and go to full-range checks" if self.measure else "Review full-range checks")
         elif self.index == len(self.rows)-1:
             self.next.setText("Record and show report" if self.measure else "Show report")
+        self.path_shown = self.shown_path(r) if r.fixture else ()
         self.preview()
+
+    def shown_path(self, step):
+        """Poses that stay in the frame during this full-range step."""
+        if step.kind == "fixture":
+            return (step.start, *step.via, step.target)
+        ends = guide.endpoint_references(self.model)
+        points = []
+        for value in np.linspace(ends[0][step.joint-1], ends[1][step.joint-1], 13):
+            points.append(step.target.copy())
+            points[-1][step.joint-1] = value
+        return points
 
     def preview(self, actual=None, fraction=1.):
         step = self.rows[self.index]
@@ -722,44 +897,65 @@ class Window(QMainWindow):
         if origin is None:
             q, gripper, start_grip = step.target, step.gripper_rad, None
         else:
-            q = start + (step.target-start)*fraction
+            q = guide.along((start, *step.via, step.target), fraction)
             start_grip = guide.GRIPPER_OPEN_RAD if step.key == "close8" else origin.gripper_rad
             gripper = start_grip + (step.gripper_rad-start_grip)*fraction
-        if actual is not None and not step.fixture and step.kind not in ("base", "finish"):
+        dial = None
+        if step.fixture:
+            i = step.joint-1
+            if not self.measure:
+                mark = self.examples[f"fixture{step.joint}"][i]
+            elif step.kind == "fixture":         # the mark goes wherever the joint is held
+                mark = None if actual is None else actual[i]
+            else:
+                mark = self.data.get(f"fixture{step.joint}", [None]*8)[i]
+            dial = (*(ends[i] for ends in guide.endpoint_references(self.model)), mark)
+            if step.kind == "centre" and self.measure and mark is not None and not self.animation.isActive():
+                q = q.copy()
+                q[i] = mark
+        if actual is not None and step.kind not in ("base", "finish", "fixture"):
             # Show the arm where it is. Only the checked motor has somewhere to go.
             q = np.array(actual[:7])
             if step.joint != 8:
-                q[step.joint-1], gripper = step.target[step.joint-1], actual[7]
-        elif actual is not None and step.kind in ("fixture", "centre"):
-            q = np.array(q)  # The mark is wherever the joint is now.
-            q[step.joint-1] = actual[step.joint-1]
-        status = "Fixture only" if step.fixture else "Model example"
+                goal = dial[2] if step.fixture and step.kind == "centre" else step.target[step.joint-1]
+                q[step.joint-1], gripper = goal, actual[7]
+        status = "Model example"
+        if step.fixture:
+            status = ("Hold the arm like this" if step.kind == "fixture" else "Back to your mark"
+                      if step.kind == "centre" else f"Turn J{step.joint} to this stop")
         if step.joint == 8:
             status = f"Finger travel   {44*gripper/guide.GRIPPER_OPEN_RAD:.1f} mm each"
         elif step.joint == 6:
             status = "J6 drive above wrist pivot"
         self.view.show_pose(q, start=start, joint=step.joint,
-                            actual=None if step.fixture else actual, status=status, grip=gripper,
-                            start_grip=start_grip, fixture=step.fixture)
+                            actual=actual, status=status, grip=gripper,
+                            start_grip=start_grip, dial=dial, path=self.path_shown)
 
     def play(self):
         if self.animation.isActive():
             self.animation.stop()
             self.demo.setText("Show movement")
-            self.preview()
-        elif self.demo.isEnabled() and self.index and self.index < len(self.rows):
+            if self.testing:
+                self.preview_test()
+            else:
+                self.preview()
+        elif self.demo.isEnabled() and (self.testing or 0 < self.index < len(self.rows)):
             self.begin = time.monotonic()
-            self.demo.setText("Show end pose")
+            self.demo.setText("Stop" if self.testing else "Show end pose")
             if self.measure:
                 self.next.setEnabled(False)
             self.animation.start()
 
     def tick(self):
-        elapsed = min(1., (time.monotonic()-self.begin)/2.5)
+        long = self.testing or self.rows[self.index].fixture
+        elapsed = min(1., (time.monotonic()-self.begin)/(5. if long else 2.5))
         if elapsed >= 1:
             self.animation.stop()
             self.demo.setText("Show movement")
-        self.preview(fraction=(1-np.cos(elapsed*np.pi))/2)
+        if self.testing:
+            self.preview_test(fraction=elapsed)
+        else:
+            self.preview(fraction=(1-np.cos(elapsed*np.pi))/2)
 
     def _sample(self):
         if not self.reader or self.animation.isActive():
@@ -802,7 +998,7 @@ class Window(QMainWindow):
         elif self.measure and not redoing and not (skip and r.kind == "fixture"):
             self.index = self.unrecorded(self.index)
         elif skip and r.kind == "fixture":
-            # No approved fixture means no endpoint prompts for this joint.
+            # Without a mark there is nothing to come back to: skip this joint's stops too.
             self.index += 3
         self.after_base = None
         self.show_step()
@@ -917,7 +1113,11 @@ class Window(QMainWindow):
                 kind = "readings" if self.measure else "practice"
                 self.path = self.out / (datetime.now().strftime("%Y%m%d_%H%M%S_%f")+
                                         f"_{self.model.arm}_{kind}.json")
-            result = self.summary or self.calculate()
+            result = dict(self.summary or self.calculate())
+            if any(t.seen or t.wrong for t in self.turns):
+                result["movement_test"] = {
+                    f"J{j}": dict(status="PASSED" if t.done else "WRONG WAY" if t.wrong else "NOT FINISHED",
+                                  seen=list(t.seen)) for j, t in enumerate(self.turns, 1)}
             tmp = self.path.with_suffix(".partial")
             tmp.write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
             tmp.replace(self.path)
@@ -930,6 +1130,7 @@ class Window(QMainWindow):
         if self.reader:
             return
         self.lab = not self.lab
+        self.testing = 0
         self.axes.setVisible(self.width() >= 1200 or self.lab)
         self.tab.setText("Zero guide" if self.lab else "FK / IK lab")
         if not self.lab:
