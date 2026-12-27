@@ -1,6 +1,6 @@
 # Visual zero checks and kinematics for OpenArm V1
 
-Practice first. The guide shows where to look, what should move and how to compare a recorded position with the V1 model. It never enables motors, sends a motion command or writes an encoder zero. In measurement mode it can stop leftover robot software first, which makes the motors go limp.
+Practice first. The guide shows where to look, what should move and how to compare a recorded position with the V1 model. The steps only read the motors, and nothing writes an encoder zero. The [movement test](#movement-test) after the report is the one part that switches a motor on, one at a time, when you press its button. In measurement mode it can stop leftover robot software first, which makes the motors go limp.
 
 ## Open the guide
 
@@ -68,15 +68,24 @@ Choose **Skip full-range checks and finish** at step 27 if nobody can help. The 
 
 ## Movement test
 
-**Movement test** on the report page checks that every motor turns the way the model thinks it does. No motor is switched on.
+**Movement test** on the report page drives each motor by 5° under its own power, so you can see that the motor works and turns the way the model thinks it does. **The real arm moves.** Keep a hand on the emergency stop.
 
-1. The model shows the movement of one motor, first one way and then the other.
-2. Move the same joint by hand. More than 5° is enough (for the gripper, about 11 mm per finger). The model copies the real arm, and each way gets a tick by itself.
-3. **Next motor** continues. The result is saved with the report as `movement_test`.
+1. Let the arm hang freely, with the gripper closed and nothing near it. The last calibration step leaves the gripper open: close it by hand. The page says so if a joint has to move a little first.
+2. The model shows the movement of one motor. Then tick the box and press **Move J1 by 5°**.
+3. J1, J3, J5, J6 and J7 go 5° one way, 5° the other way and back. J2 goes outward and back, because the stand is close on the inside. J4 bends and straightens, and the gripper opens and closes. The model copies the real arm.
+4. Say whether the real arm moved the same way as the model. **Next motor** continues. The result is saved with the report as `movement_test`.
 
-A cross means the encoder ran the opposite way to the words on screen. Choose **Try again** first, in case the joint was moved the other way. If it stays, that motor is reversed in the model: do not power it until that is fixed. J2 is only asked to go outward and back, because the stand is 4° inward of hanging.
+**STOP**, **Esc** and **Space** stop the motor. The emergency stop always comes first.
 
-The test shows direction only. It says nothing about the size of an offset, and nothing about how the motor behaves under power. In offline practice it plays the movements on screen only.
+- Only the tested motor is on, and only while it moves. The others stay off and are watched.
+- Position control asks for at most 6 Nm at J1 and J2, 4 Nm at J3 and J4, and 1.5 Nm at J5 to J8. Each 5° takes about 2.5 seconds.
+- The motor is switched off if it goes 2° too far, moves too fast, gets hot, reports a fault or stops answering, if another joint moves, or if another program uses the bus.
+- A separate program, `pipeline/motor_move.py`, drives the motor. It switches the motor off by itself if the window closes or freezes for a second.
+- If the motor does not confirm that it is off, the window says so in red. Press the emergency stop.
+
+**No, other way** means that motor is reversed in the model: do not run the robot until that is fixed. "Did not reach 5°" means more force was needed than allowed. Check for a cable or contact before trying again.
+
+`scripts/check_zero_clearance.py` checks the whole region from which a motor may be switched on, for both arms, with the 5° and the overrun. It does not know cables or things placed on the desk. The motor program itself is tested on simulated motors (`tests/test_motor_move.py`), and tests cannot reach the real bus. In offline practice the movements play on screen only.
 
 ![J8 open example with both fingers and their starting positions](images/zero-guide/gripper.png)
 
@@ -99,7 +108,7 @@ python3 scripts/calibrate_zero_soft.py --measure --arm right
 - **Connect** only after confirming the checklist. The button says what it will do first: stop the robot software (`scripts/teardown.sh`), switch the CAN bus on, or only connect. It stops nothing while a robot job runs, or while the last joint readings show a raised arm, because the arms go limp. Nothing is restarted afterwards: start the bring-up yourself when you finish. The reader requests fresh status from all eight motor IDs. Missing, duplicate, enabled, faulted or inconsistent replies stop the session. A process check can detect ROS control but cannot rule out every other bus client.
 - **Record** only when the arm is steady. Only the checked motor has to be still. The guide checks its direction and angle and takes an additional fresh reading. Confirm each actual endpoint and reference individually. Going back, or recording a step again, clears that motor's later readings. Other motors keep theirs.
 - **Choose any motor** with **J1** to **J8**, in any order. A tick marks a motor with all its in-place readings. J1 and J2 share the first relaxed reading.
-- **Continue** an unfinished session from the last 24 hours with the box on the first page. Its readings are checked again and saved to a new file. Clear the box if a motor zero was changed since.
+- **Continue** the last session from the past 24 hours with the box on the first page. Its readings are checked again and saved to a new file. A finished one opens its report, so the movement test needs no new calibration. Clear the box if a motor zero was changed since.
 - **Pause** before a setup change. Support a raised arm before you pause.
 - **Read the report** for low, high and estimated offset per joint. J1 uses the stops after the forward and the back swing. J2 uses the first and the last relaxed reading. Endpoint checks test plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Each motor gets its own result as soon as its own readings are complete. The combined arm correction is withheld while any reading is missing, inconsistent or unconfirmed. The lab's **Readings** button compares estimates on screen only.
 

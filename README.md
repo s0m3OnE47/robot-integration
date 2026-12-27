@@ -67,4 +67,4 @@ python3 scripts/calibrate_zero_soft.py
 
 The [OpenArm workspace index](https://github.com/s0m3OnE47/openarm) links the five forks. The [ROS 2 manifest](https://github.com/s0m3OnE47/openarm_ros2/blob/main/openarm.repos) pins matching description and CAN revisions for reproducible builds. The integration guide uses the expanded V1 model stored here.
 
-The zero guide can record disabled encoder feedback only after an explicit choice of arm and a preparation checklist. It never changes motor zeros. Other tools in the workspace can move hardware. Read the relevant procedure before using them.
+The zero guide can record disabled encoder feedback only after an explicit choice of arm and a preparation checklist. It never changes motor zeros. Its [movement test](docs/ZERO_GUIDE.md#movement-test) is the one part that moves the arm: 5° per motor, one at a time, on a button press. Other tools in the workspace can move hardware. Read the relevant procedure before using them.

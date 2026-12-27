@@ -455,72 +455,72 @@ def pose_note(row, q):
             "Watch the desk, stand and head.")
 
 
+TEST_DEG = 5  # How far the movement test drives each motor, each way
+# Where the arm may hang when a motor is switched on, in degrees from the relaxed pose:
+# J1 back and forward, J2 inward and outward, then J3 to J7 either way. The clearance check
+# covers this whole region plus the movement itself.
+START_SLACK = ((8, 1), (-1.5, 8), (8, 8), (3, 2), (10, 10), (7, 7), (13, 1.5))
+START_OPEN_RAD = .25  # The gripper starts closed, or open by at most 11 mm per finger
+OVERRUN_DEG = 2  # A motor is switched off this far past its 5°
+
+
 @dataclass(frozen=True)
 class Movement:
-    """One motor's movement test: there and back, by hand or on screen."""
+    """One motor's movement test, from where the arm hangs and back."""
     joint: int
-    ways: tuple  # ((word, sign of the motor angle), ...) in the order they are asked
+    ways: tuple  # ((word, sign of the motor angle), ...) in the order they are driven
     pose: np.ndarray
-    turns: tuple  # Motor angles of the demonstration: start, first way, other way, start
-    need_rad: float
+    turns: tuple  # Motor angles: start, end of the first way, other end or start again (, start)
+
+    @property
+    def legs(self):
+        """Waypoints in radians from the start, for the motor."""
+        return tuple(float(v-self.turns[0]) for v in self.turns[1:])
 
 
 def movements(model):
-    """A small movement both ways for every motor, clear of the desk and stand from hanging."""
-    result = []
-    rest = model.guide_rest
+    """5° each way for every motor, from hanging. J2, J4 and J8 have room on one side only."""
+    result, rest = [], model.guide_rest
     for j in range(1, 9):
-        pose = rest.copy()
-        if j in (6, 7):  # The hand needs space from the desk and stand, as in the wrist checks.
-            pose[1] += jc.expected_sign(model, 2, rest)*22*D
-            pose[0] -= jc.expected_sign(model, 1, rest)*14*D
         if j == 8:
-            result.append(Movement(j, (("open", -1), ("close", 1)), pose, (0., GRIPPER_OPEN_RAD, 0., 0.), .25))
-            continue
-        if j == 4:
+            words = {-1: "open", 1: "close"}
+        elif j == 4:
             words = {1: "bend", -1: "straighten"}
         else:
-            words = {sign: hand_direction(model, j, pose, sign) for sign in (1, -1)}
-        first = next((sign for sign, word in words.items() if word in ("forward", "outward", "bend")), 1)
-        out, back = {1: (8, 8), 2: (12, 0), 4: (9, 0)}.get(j, (20, 20))  # J2 meets the stand inward.
-        at = pose[j-1]
-        result.append(Movement(j, ((words[first], first), (words[-first], -first)), pose,
-                               (at, at + first*out*D, at - first*back*D, at), 5*D))
+            words = {sign: hand_direction(model, j, rest, sign) for sign in (1, -1)}
+        first = next((sign for sign, word in words.items() if word in ("forward", "outward", "bend", "open")), 1)
+        at = 0. if j == 8 else rest[j-1]
+        out, other = at + first*TEST_DEG*D, at - first*TEST_DEG*D
+        turns = (at, out, at) if j in (2, 4, 8) else (at, out, other, at)  # J2 meets the stand inward.
+        result.append(Movement(j, ((words[first], first), (words[-first], -first)), rest.copy(), turns))
     return result
 
 
-class Turn:
-    """Watches one motor through the two ways it is asked to move."""
+def start_box(model):
+    """Lowest and highest arm angles from which the movement test may switch a motor on."""
+    ends = []
+    for j, (less, more) in enumerate(START_SLACK, 1):
+        sign = 1
+        if j in (1, 2):
+            sign = 1 if hand_direction(model, j, model.guide_rest, 1) in ("forward", "outward") else -1
+        ends.append(sorted((model.guide_rest[j-1] - sign*less*D, model.guide_rest[j-1] + sign*more*D)))
+    return tuple(np.array(ends).T)
 
-    def __init__(self, movement):
-        self.movement, self.seen = movement, []
-        self.retry()
 
-    def retry(self):
-        """Ask for the current way again. Ways already seen stay."""
-        self.low = self.high = None
-        self.wrong = False
-
-    @property
-    def done(self):
-        return len(self.seen) == 2
-
-    def update(self, value):
-        """Take a motor angle. A reading that ran the other way stays flagged until a retry.
-
-        Only the first way can be wrong. After it, going on further is just a bigger swing,
-        and the way back counts from the farthest point.
-        """
-        if self.done or self.wrong:
-            return
-        value *= self.movement.ways[len(self.seen)][1]
-        self.low = value if self.low is None else min(self.low, value)
-        self.high = value if self.high is None else max(self.high, value)
-        if value - self.low >= self.movement.need_rad:
-            self.seen.append(self.movement.ways[len(self.seen)][0])
-            self.low = self.high = -value  # the way back starts here
-        elif not self.seen and self.high - value >= self.movement.need_rad:
-            self.wrong = True
+def power_problem(model, q):
+    """Why no motor may be switched on now. Empty when the arm hangs as it should."""
+    q = sample(q)
+    lo, hi = start_box(model)
+    for i in (0, 1, 3, 2, 4, 5, 6):
+        if not lo[i] <= q[i] <= hi[i]:
+            sign = 1 if q[i] < lo[i] else -1
+            gap = max(1, int(np.ceil(abs(q[i] - (lo[i] if sign > 0 else hi[i]))/D)))
+            way = ("so it bends" if sign > 0 else "straight") if i == 3 else hand_direction(
+                model, i+1, model.guide_rest, sign)
+            return f"The arm must hang straight and clear first. Move J{i+1} about {gap}° {way}, then let go."
+    if not -START_OPEN_RAD <= q[7] <= .1:
+        return "Close the gripper by hand first. Open fingers come close to the stand."
+    return ""
 
 
 def example(model):
@@ -659,8 +659,8 @@ def report(model, captured, *, practice, source_hash, confirmed_endpoints=()):
     return result
 
 
-def unfinished(model, folder, max_age_hours=24):
-    """The latest unfinished measurement of this arm: (time saved, samples, confirmed keys)."""
+def last_session(model, folder, max_age_hours=24):
+    """The latest measurement of this arm: (time saved, samples, confirmed keys)."""
     for path in sorted(folder.glob(f"*_{model.arm}_readings.json"), reverse=True):
         saved = path.stat().st_mtime
         if time.time() - saved > max_age_hours*3600:
@@ -677,8 +677,6 @@ def unfinished(model, folder, max_age_hours=24):
                     data[row.key] = q
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if old["status"] == "MEASURED":
-            return None
         if data:
             return saved, data, confirmed & set(data)
     return None

@@ -3,7 +3,8 @@
 
 This entry point no longer drives to stops or programs encoder flash.
 Use --measure to make a status-only connection available after the GUI
-checklist. No ROS, cameras or vendor bindings are required.
+checklist. Only the movement test after the report drives a motor, 5° at
+a time, when its button is pressed. No ROS, cameras or vendor bindings are required.
 """
 from __future__ import annotations
 

@@ -523,44 +523,94 @@ def finished(measuring):
     return w
 
 
-def move(measuring, w, joint, change, steps=6):
-    for _ in range(steps):
-        measuring.arm.q[joint-1] += change/steps
-        w.poll()
+class FakeMover:
+    """Stands in for the motor program: ``said`` is what it reports, poll by poll."""
+    made = []
+
+    def __init__(self, arm, joint):
+        self.arm, self.joint, self.said, self.stopped, self.alive = arm, joint, [], 0, 0
+        self.made.append(self)
+
+    def poll(self):
+        self.alive += 1
+        return self.said.pop(0) if self.said else []
+
+    def stop(self):
+        self.stopped += 1
+
+
+@pytest.fixture
+def mover(monkeypatch):
+    FakeMover.made = []
+    monkeypatch.setattr(gui, "Mover", FakeMover)
+    return FakeMover.made
+
+
+def done(move, **change):
+    asked = [v/guide.D for v in move.legs]
+    return [dict(dict(done=True, ok=True, off=True, switched_on=True, asked_deg=asked, reached_deg=asked,
+                      peak_torque_nm=2., problem=""), **change)]
 
 
 def end_demo(measuring, w):
     assert w.animation.isActive()                # the screen shows the movement first
     measuring.hold(w)
-    seen = list(w.turns[w.testing-1].seen)
-    measuring.arm.q[w.testing-1] += .5           # moving along with the demonstration does not count
-    w.poll()
-    measuring.arm.q[w.testing-1] -= .5
-    assert w.turns[w.testing-1].seen == seen
+    assert not w.test_go.isEnabled()
     w.begin -= 10
     w.tick()
     assert not w.animation.isActive()
-    w.poll()
+    measuring.hold(w)
 
 
-def test_movement_test_follows_every_motor_by_hand(measuring):
+def hanging(measuring):
+    w = finished(measuring)
+    measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
+    measuring.arm.q[1] -= 3*guide.D
+    w.trial.click()                              # the checklist is still ticked: straight to the test
+    assert w.reader is not None and w.pages.currentIndex() == 4 and w.testing == 1
+    return w
+
+
+def test_movement_test_drives_every_motor_on_the_button(measuring, mover):
     w = finished(measuring)
     report = gui.json.loads(w.path.read_text())
     assert "movement_test" not in report
+    w.close()
+    w = measuring.open()                         # the finished check opens again, without a new one
+    assert "finished check" in w.keep.text() and w.keep.isChecked()
+    measuring.begin(w)
+    assert w.pages.currentIndex() == 2 and len(w.data) == len(w.rows) and w.reader is None
     measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
-    w.trial.click()                              # the checklist is still ticked: straight to the test
-    assert w.reader is not None and w.pages.currentIndex() == 4 and w.testing == 1
+    measuring.arm.q[1] -= 3*guide.D
+    w.trial.click()
     for j in range(1, 9):
         assert w.testing == j and w.test_motors[j-1].isChecked()
+        w.test_ready.setChecked(False)
         end_demo(measuring, w)
-        (first, sign), (second, _) = w.turns[j-1].movement.ways
-        assert first in w.test_hint.text()
-        move(measuring, w, j, sign*.3)
-        assert "seen" in w.test_ways[0].text() and "move it now" in w.test_ways[1].text()
-        assert second in w.test_hint.text()
-        move(measuring, w, j, -sign*.3)
-        assert w.turns[j-1].done and w.test_motors[j-1].text() == f"J{j} ✓"
-        assert np.allclose(w.view.target, measuring.arm.q[:7])       # the model stands as the arm does
+        assert "Tick the box" in w.test_hint.text() and not w.test_go.isEnabled()
+        w.start_move()
+        assert len(mover) == j-1                 # nothing moves without the tick
+        w.test_ready.setChecked(True)
+        assert w.test_go.isEnabled() and w.test_go.text() == f"Move J{j} by 5°"
+        w.test_go.click()
+        run = mover[-1]
+        assert (run.arm, run.joint) == ("left", j) and w.reader is None and not w.timer.isActive()
+        assert w.test_go.text() == "STOP" and all(k.isEnabled() for k in w.stops)
+        assert not any(b.isEnabled() for b in (*w.test_motors, w.test_back, w.test_next, w.demo))
+        test = w.moves[j-1]
+        for leg in range(len(test.legs)):
+            q = measuring.arm.q.copy()
+            q[j-1] += test.legs[leg]
+            run.said.append([dict(q=q.tolist(), leg=leg)])
+            w.poll_move()
+            assert np.allclose(w.view.target, q[:7])                 # the model stands as the arm does
+        run.said.append(done(test))
+        w.poll_move()
+        assert w.mover is None and w.reader is not None and not any(k.isEnabled() for k in w.stops)
+        assert "Did the real arm" in w.test_hint.text() and not w.test_same.isHidden()
+        assert "5.0°" in w.test_ways[0].text() and "5.0°" in w.test_ways[1].text()
+        w.test_same.click()
+        assert w.test_motors[j-1].text() == f"J{j} ✓" and w.test_same.isHidden()
         w.test_next.click()
     w.show_test(8)
     assert "All 8 motors" in w.test_hint.text()
@@ -571,29 +621,87 @@ def test_movement_test_follows_every_motor_by_hand(measuring):
     assert w.reader is None and w.pages.currentIndex() == 2 and not w.testing
 
 
-def test_movement_test_reports_a_reversed_motor(measuring):
-    w = finished(measuring)
-    w.trial.click()
-    w.show_test(7)
+def test_movement_test_needs_a_hanging_closed_arm(measuring, mover):
+    w = hanging(measuring)
     end_demo(measuring, w)
-    (first, sign), _ = w.turns[6].movement.ways
-    move(measuring, w, 7, -sign*.3)
-    move(measuring, w, 7, sign*.6)               # coming back must not hide it
-    assert "other way" in w.test_ways[0].text() and "do not power it" in w.test_hint.text()
-    assert w.test_motors[6].text() == "J7 ✗"
-    result = gui.json.loads(w.path.read_text())["movement_test"]
-    assert result["J7"]["status"] == "WRONG WAY" and result["J1"]["status"] == "NOT FINISHED"
-    w.test_retry.click()
+    w.test_ready.setChecked(True)
+    assert w.test_go.isEnabled()
+    for joint, change, words in ((2, 6*guide.D, "J2"), (4, 20*guide.D, "J4"), (8, -1.2, "gripper")):
+        measuring.arm.q[joint-1] += change
+        measuring.hold(w)
+        assert not w.test_go.isEnabled() and words in w.test_hint.text()
+        measuring.arm.q[joint-1] -= change
+    measuring.arm.sway = .8*guide.D
+    measuring.hold(w)
+    assert not w.test_go.isEnabled() and "still" in w.test_hint.text()
+    w.start_move()
+    assert not mover
+
+
+@pytest.mark.parametrize("how", ["button", "Esc", "Space", "close"])
+def test_every_stop_reaches_the_motor_program(measuring, mover, how):
+    w = hanging(measuring)
     end_demo(measuring, w)
-    move(measuring, w, 7, sign*.3)
-    assert w.turns[6].seen == [first]
-    w.test_retry.click()
-    assert w.turns[6].seen == []
+    w.test_ready.setChecked(True)
+    w.test_go.click()
+    for call in (w.close_test, w.switch, lambda: w.show_test(3)):
+        call()                                   # nothing else gets through while it moves
+        assert w.testing == 1 and w.mover is mover[0] and w.pages.currentIndex() == 4
+    if how == "button":
+        w.test_go.click()
+    elif how == "close":
+        assert not w.close() and w.isVisible()   # first the motor goes off
+    else:
+        next(k for k in w.stops if k.key().toString() == how).activated.emit()
+    assert mover[0].stopped == 1 and len(mover) == 1
+    w.poll_move()
+    assert mover[0].stopped == 2                 # said again until the program ends
+    mover[0].said.append(done(w.moves[0], ok=False, reached_deg=[], problem="You pressed Stop."))
+    w.poll_move()
+    assert w.mover is None and w.isVisible() == (how != "close")
+    assert gui.json.loads(w.path.read_text())["movement_test"]["J1"]["status"] == "STOPPED"
+    if how != "close":
+        assert "You pressed Stop. The motor is off." == w.test_hint.text()
+        assert not w.test_ready.isChecked() and not w.test_go.isEnabled()
+
+
+def test_movement_test_reports_trouble(measuring, mover):
+    w = hanging(measuring)
+    end_demo(measuring, w)
+    w.test_ready.setChecked(True)
+    w.test_go.click()
+    mover[0].said.append(done(w.moves[0]))
+    w.poll_move()
+    w.test_other.click()                         # the arm went the other way
+    assert "Do not run the robot" in w.test_hint.text() and w.test_motors[0].text() == "J1 ✗"
+    measuring.hold(w)
+    assert "Do not run the robot" in w.test_hint.text()             # it stays on screen
+    w.test_go.click()
+    mover[1].said.append(done(w.moves[0], ok=False, problem="J1 did not reach 5° with the small force allowed."))
+    w.poll_move()
+    assert "did not reach" in w.test_hint.text() and w.test_same.isHidden()
+    w.test_ready.setChecked(True)
+    measuring.hold(w)
+    w.test_go.click()
+    w.close()
+    mover[2].said.append(done(w.moves[0], ok=False, off=False, problem="The arm connection failed."))
+    w.poll_move()                                # maybe still on: the window stays and says so
+    assert w.isVisible() and w.reader is None and not w.test_go.isEnabled()
+    assert "Press the emergency stop now" in w.test_hint.text()
+    status = gui.json.loads(w.path.read_text())["movement_test"]["J1"]
+    assert status["status"] == "STOPPED" and status["off"] is False
+
+
+def test_practice_never_offers_a_motor(window):
+    window.show_test(1)
+    assert window.test_go.isHidden() and window.test_ready.isHidden()
+    window.test_go.click()
+    window.start_move()
+    assert window.mover is None
 
 
 def test_movement_test_survives_a_lost_connection(measuring, monkeypatch):
-    w = finished(measuring)
-    w.trial.click()
+    w = hanging(measuring)
     before = dict(w.data)
     monkeypatch.setattr(w.reader, "read_all", lambda: (_ for _ in ()).throw(RuntimeError("Status fault")))
     w.poll()

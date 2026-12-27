@@ -1,4 +1,8 @@
-"""OpenArm calibration guide. Display and measurement only."""
+"""OpenArm calibration guide. The steps only read the motors.
+
+The movement test after the report is the one exception: a button there starts ``motor_move``,
+a separate program that drives one motor by 5° and switches it off again.
+"""
 from __future__ import annotations
 
 from collections import deque
@@ -17,6 +21,7 @@ from PySide6.QtWidgets import (QListView, QScrollArea, QSizePolicy, QApplication
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from . import arm_release, zero_guide as guide
+from .motor_move import Mover
 from .zero_reader import DEFAULT_IFACE, LimpReader
 from .zero_view import ArmView
 
@@ -58,6 +63,9 @@ QPushButton, QComboBox, QDoubleSpinBox {
 QPushButton:hover {background: #e5f4f4;}
 QPushButton[primary="true"] {background: #086c65; color: white; border-color: #086c65; font-weight: bold;}
 QPushButton[primary="true"]:hover {background: #005954;}
+QPushButton[stop="true"] {background: #c3201f; color: white; border: 2px solid #8f1211; font-size: @19px;
+    font-weight: bold; padding: 13px 10px;}
+QPushButton[stop="true"]:hover {background: #a11514;}
 QPushButton:disabled {background: #ebf0f5; border-color: #ebf0f5; color: #8595a5;}
 QLabel[role="brand"] {font-size: @22px; font-weight: bold; color: #102c46;}
 QLabel[role="title"] {font-size: @23px; font-weight: bold; color: #112d43;}
@@ -205,6 +213,8 @@ class Window(QMainWindow):
         self.measure, self.out = measure, out
         self.reader = None
         self.cleaner = None
+        self.mover = None                        # the program that drives a motor, while it runs
+        self.closing = False
         self.todo = []
         self.watch = QTimer(self)
         self.watch.setInterval(2000)
@@ -213,6 +223,12 @@ class Window(QMainWindow):
         self.timer = QTimer(self)
         self.timer.setInterval(110)
         self.timer.timeout.connect(self.poll)
+        self.moving = QTimer(self)
+        self.moving.setInterval(60)              # also tells that program that the window is alive
+        self.moving.timeout.connect(self.poll_move)
+        self.stops = [QShortcut(QKeySequence(key), self, self.stop_move) for key in ("Esc", "Space")]
+        for shortcut in self.stops:
+            shortcut.setEnabled(False)
         self.animation = QTimer(self)
         self.animation.setInterval(55)
         self.animation.timeout.connect(self.tick)
@@ -300,7 +316,7 @@ class Window(QMainWindow):
             lay.addWidget(check)
         lay.addWidget(label("Keep clear of joint gaps. Stop if you feel resistance or cannot support the arm. "
                             "Never try to reach an example angle by force.", "warn"))
-        self.keep = QCheckBox()                  # readings of an unfinished session
+        self.keep = QCheckBox()                  # readings of the last session
         self.keep.setChecked(True)
         lay.addWidget(self.keep)
         lay.addStretch()
@@ -461,6 +477,9 @@ class Window(QMainWindow):
         self.test_hint = label("", "hint")
         for w in (self.test_tag, self.test_title, self.test_cue, *self.test_ways, self.test_hint):
             lay.addWidget(w)
+        self.test_same = button("Yes, same way", lambda: self.answer_test(True), True)
+        self.test_other = button("No, other way", lambda: self.answer_test(False))
+        row(lay, self.test_same, self.test_other)
         self.test_motors = []
         for j, name in enumerate((*guide.NAMES, "Gripper"), 1):
             b = button(f"J{j}", lambda n=j: self.show_test(n))
@@ -470,16 +489,23 @@ class Window(QMainWindow):
             b.setToolTip(name)
             self.test_motors.append(b)
         row(lay, *self.test_motors)
-        lay.addWidget(label("No motor is switched on. You move the arm, and the screen follows it."
-                            if self.measure else "Screen only. Leave the real robot still.", "warn"))
+        lay.addWidget(label("One motor is switched on, with little force, only while it moves. The others stay off. "
+                            "Keep your hands off the arm." if self.measure else
+                            "Screen only. Leave the real robot still.", "warn"))
         lay.addStretch()
-        self.test_retry = button("Try again", self.retry_test)
-        row(lay, button("Back to report", self.close_test), None, self.test_retry)
-        self.test_next = button("Next motor", lambda: self.show_test(self.testing % 8 + 1), True)
-        lay.addWidget(self.test_next)
+        self.test_ready = QCheckBox("The arm hangs freely and is clear.\nMy hand is on the emergency stop.")
+        self.test_ready.toggled.connect(self.allow_move)
+        self.test_ready.setVisible(self.measure)
+        lay.addWidget(self.test_ready)
+        self.test_go = button("", self.start_move, True)
+        self.test_go.setVisible(self.measure)
+        lay.addWidget(self.test_go)
+        self.test_back = button("Back to report", self.close_test)
+        self.test_next = button("Next motor", lambda: self.show_test(self.testing % 8 + 1))
+        row(lay, self.test_back, None, self.test_next)
 
     def open_test(self):
-        """After the report: move every motor both ways and compare with the screen."""
+        """After the report: each motor drives itself 5° both ways, and the screen follows."""
         self.testing = self.testing or 1
         if self.measure and self.reader is None:
             self.look()
@@ -492,7 +518,12 @@ class Window(QMainWindow):
         self.show_test(self.testing)
 
     def show_test(self, joint):
+        if self.mover is not None:
+            return
         self.testing = joint
+        if self.measure and self.reader is None:
+            self.open_test()                     # connect first; that comes back here
+            return
         self.buffer.clear()
         self.pages.setCurrentIndex(4)
         self.pages.currentWidget().verticalScrollBar().setValue(0)
@@ -504,58 +535,173 @@ class Window(QMainWindow):
         self.closeup.setChecked(joint in (3, 5, 6, 7, 8))
         self.test_tag.setText(f"MOVEMENT TEST     ·     MOTOR {joint} OF 8")
         self.test_title.setText(f"J{joint}  {(*guide.NAMES, 'Gripper')[joint-1]}")
-        self.turns[joint-1].retry()
         self.render_test()
         self.animation.stop()
         self.play()                              # show the movement first, then follow the real arm
 
-    def retry_test(self):
-        self.turns[self.testing-1].seen.clear()
-        self.show_test(self.testing)
-
     def close_test(self):
+        if self.mover is not None:
+            return
         self.testing = 0
         if self.reader is not None:
             self.reader.close()
             self.reader = None
         self.show_step()
 
-    def render_test(self):
-        turn = self.turns[self.testing-1]
-        ways = turn.movement.ways
-        names = [word for word, _ in ways]
-        part = ("fingers" if self.testing == 8 else "elbow" if self.testing == 4 else
-                "upper arm" if self.testing == 3 else "forearm" if self.testing == 5 else "hand")
-        seen_from = ", seen from above" if self.testing in (3, 5) else ""
-        self.test_cue.setText(f"Watch the model turn J{self.testing}: {names[0]}, then {names[1]}{seen_from}. "
-                              + (f"Then move the {part} the same way by hand, a little is enough. "
-                                 "Keep the arm supported." if self.measure else
-                                 "On the real arm you repeat this by hand."))
+    @staticmethod
+    def verdict(result):
+        if not result["ok"]:
+            return "STOPPED" if result["stopped"] else "FAILED"
+        return {None: "NOT CONFIRMED", True: "PASSED", False: "WRONG WAY"}[result["same_way"]]
+
+    def render_test(self, leg=None):
+        """``leg``: the part of the movement that is running now."""
+        j, move, result = self.testing, self.moves[self.testing-1], self.moved.get(self.testing)
+        names, both = [word for word, _ in move.ways], len(move.legs) == 3
+        seen_from = ", seen from above" if j in (3, 5) else ""
+        path = (f"{guide.TEST_DEG}° {names[0]}, {guide.TEST_DEG}° {names[1]}{seen_from}, then to where it was." if both
+                else f"{guide.TEST_DEG}° {names[0]}, then {names[1]} to where it was.")
+        self.test_cue.setText(f"The motor turns J{j} by itself: {path}" if self.measure else f"J{j} turns {path}")
         for k, box in enumerate(self.test_ways):
-            state = ("✓  seen" if k < len(turn.seen) else "" if not self.measure else
-                     "✗  the reading went the other way" if turn.wrong and k == len(turn.seen) else
-                     "move it now" if k == len(turn.seen) else "next")
-            box.setText(f"{k+1}.  {names[k].capitalize()}" + (f"     {state}" if state else ""))
-        done = sum(t.done for t in self.turns)
+            text = f"{k+1}.  {names[k].capitalize()}"
+            if leg is not None:
+                text += "     moving now" if k == leg else "     ✓" if k < leg else ""
+            elif result and len(result["reached_deg"]) > k:
+                text += f"     {abs(result['reached_deg'][k] - (0 if both or not k else result['reached_deg'][0])):.1f}°"
+            box.setText(text)
+        states = {n: self.verdict(r) for n, r in self.moved.items()}
+        state = states.get(j) if leg is None else None
         if not self.measure:
             hint = "Choose Show movement to see it again."
-        elif turn.done:
-            hint = "All 8 motors move the right way." if done == 8 else f"J{self.testing} moves the right way. {done} of 8 done."
-        elif turn.wrong:
-            hint = (f"I asked for {names[len(turn.seen)]}. If you did move it that way, this motor is reversed "
-                    "in the model: do not power it. If not, choose Try again.")
+        elif leg is not None:
+            hint = f"J{j} is moving. Press STOP, Esc or Space to stop." if leg < 2 else f"J{j} goes back to where it was."
+        elif state is None:
+            hint = ""                            # allow_move says what is needed
+        elif result and not result["off"]:
+            hint = (f"⚠  J{j} may still be switched on. Press the emergency stop now. {result['problem']}")
+        elif state == "NOT CONFIRMED":
+            hint = "Did the real arm move the same way as the model?"
+        elif state == "PASSED":
+            count = sum(v == "PASSED" for v in states.values())
+            hint = ("All 8 motors move by themselves, the right way." if count == 8 else
+                    f"J{j} moves the right way. {count} of 8 done.")
+        elif state == "WRONG WAY":
+            hint = f"J{j} is reversed in the model. Do not run the robot until this is fixed."
         else:
-            hint = f"Move the {part} {names[len(turn.seen)]} by hand."
+            hint = f"{result['problem']} The motor is off."
+        self.test_result = hint
         self.test_hint.setText(hint)
-        self.test_retry.setEnabled(bool(turn.seen or turn.wrong))
-        for j, (b, t) in enumerate(zip(self.test_motors, self.turns), 1):
-            b.setChecked(j == self.testing)
-            b.setText(f"J{j} ✓" if t.done else f"J{j} ✗" if t.wrong else f"J{j}")
+        self.test_hint.setStyleSheet("color: #c3201f;" if state and not result["off"] else "")
+        for b in (self.test_same, self.test_other):
+            b.setVisible(state == "NOT CONFIRMED")
+        for n, b in enumerate(self.test_motors, 1):
+            b.setChecked(n == j)
+            b.setText(f"J{n}" + {None: "", "PASSED": " ✓", "NOT CONFIRMED": " ?"}.get(states.get(n), " ✗"))
+        busy = self.mover is not None
+        for w in (*self.test_motors, self.test_ready, self.test_back, self.test_next, self.demo):
+            w.setEnabled(not busy)
+        for shortcut in self.stops:
+            shortcut.setEnabled(busy)
+        if self.test_go.property("stop") != busy:
+            self.test_go.setProperty("stop", busy)
+            self.test_go.style().unpolish(self.test_go)
+            self.test_go.style().polish(self.test_go)
+        self.test_go.setText("STOP" if busy else f"{'Move' if state is None else 'Repeat'} J{j} by {guide.TEST_DEG}°")
+        self.allow_move()
 
-    def preview_test(self, actual=None, fraction=None):
+    def allow_move(self, *_):
+        """The button needs the tick, a still arm, and an arm that hangs clear of everything."""
+        if self.mover is not None:
+            self.test_go.setEnabled(True)        # it is the STOP button now
+            return
+        if not self.measure or not self.testing:
+            return
+        q = stable(self.buffer, time.monotonic()) if self.reader is not None else None
+        problem = guide.power_problem(self.model, self.buffer[-1][1]) if self.buffer else ""
+        self.test_go.setEnabled(q is not None and not problem and self.test_ready.isChecked()
+                                and not self.animation.isActive())
+        if self.test_result:
+            return                               # a result or a question stays until the next movement
+        self.test_hint.setText("Watch the model first." if self.animation.isActive() else problem if problem else
+                               "Let the arm hang still." if q is None else
+                               "Tick the box when the arm is clear." if not self.test_ready.isChecked() else
+                               f"Ready. Press Move J{self.testing} by {guide.TEST_DEG}°.")
+
+    def start_move(self):
+        if self.mover is not None:
+            self.stop_move()
+            return
+        if not self.test_go.isEnabled() or self.reader is None:
+            return
+        self.timer.stop()
+        self.animation.stop()
+        self.demo.setText("Show movement")
+        self.buffer.clear()
+        self.reader.close()                      # one program at a time talks to the motors
+        self.reader = None
+        self.moved.pop(self.testing, None)
+        self.halted = False
+        try:
+            self.mover = Mover(self.model.arm, self.testing)
+        except OSError as error:
+            self.disconnect(f"The movement did not start. {error}")
+            return
+        self.moving.start()
+        self.render_test(leg=0)
+
+    def stop_move(self):
+        if self.mover is not None:
+            self.halted = True
+            self.mover.stop()
+            self.test_hint.setText("Stopping.")
+
+    def poll_move(self):
+        if self.mover is None:
+            return
+        if self.halted:
+            self.mover.stop()
+        for message in self.mover.poll():
+            if message.get("done"):
+                self.end_move(message)
+                return
+            move, leg = self.moves[self.testing-1], message["leg"]
+            if not self.halted:
+                self.render_test(leg=leg)
+            self.preview_test(message["q"], way=int(np.sign(move.turns[leg+1]-move.turns[leg])))
+
+    def end_move(self, result):
+        self.moving.stop()
+        self.mover = None
+        self.moved[self.testing] = dict(result, stopped=self.halted, same_way=None)
+        if not result["ok"]:
+            self.test_ready.setChecked(False)    # look at the arm again before the next try
+        self.save_file()
+        if not result["off"]:                    # stay here: this warning must not be missed
+            self.closing = False
+            self.render_test()
+            return
+        if self.closing:
+            self.close()
+            return
+        try:
+            self.reader = LimpReader(self.iface)
+            guide.sample(self.reader.read_all())
+        except Exception as error:
+            said = f"J{self.testing}: {result['problem']}\n" if result["problem"] else ""
+            self.disconnect(f"{said}Reading stopped after the movement. {error}")
+            return
+        self.render_test()
+        self.timer.start()
+
+    def answer_test(self, same):
+        """Only the user can see whether the real arm and the model agree."""
+        self.moved[self.testing]["same_way"] = same
+        self.render_test()
+        self.save_file()
+
+    def preview_test(self, actual=None, fraction=None, way=0):
         """The demonstration, or the real arm as it moves."""
-        turn = self.turns[self.testing-1]
-        move, i = turn.movement, self.testing-1
+        move, i = self.moves[self.testing-1], self.testing-1
         q, grip = move.pose.copy(), 0.
         if fraction is not None or actual is None:
             legs = [np.array([v]) for v in move.turns]
@@ -570,7 +716,6 @@ class Window(QMainWindow):
             status = "Model only   •   " + dict((s, w) for w, s in move.ways)[way].capitalize()
         else:
             q, grip = np.array(actual[:7]), actual[7]
-            way = 0 if turn.done else move.ways[len(turn.seen)][1]
             status = "The real arm now"
         self.view.show_pose(q, joint=self.testing, status=status, grip=grip, way=way)
 
@@ -583,7 +728,7 @@ class Window(QMainWindow):
         self.view.arm(self.model)
         self.rows = guide.steps(self.model)
         self.examples = guide.example(self.model)
-        self.turns = [guide.Turn(m) for m in guide.movements(self.model)]
+        self.moves, self.moved, self.halted, self.test_result = guide.movements(self.model), {}, False, ""
         self.history, self.confirmed = [], set()
         self.jump.clear()
         for n, step in enumerate(self.rows, 1):
@@ -594,12 +739,14 @@ class Window(QMainWindow):
         self.path = None
         self.after_base = None
         self.lab = False
-        self.old = guide.unfinished(self.model, Path(self.out)) if self.measure else None
+        self.old = guide.last_session(self.model, Path(self.out)) if self.measure else None
         self.keep.setVisible(self.old is not None)
         if self.old:
             saved = datetime.fromtimestamp(self.old[0])
             day = "today" if saved.date() == datetime.now().date() else "yesterday"
-            self.keep.setText(f"Continue from {saved:%H:%M} {day} ({len(self.old[1])} readings).")
+            count = len(self.old[1])
+            self.keep.setText(f"Continue from {saved:%H:%M} {day} ({count} readings)." if count < len(self.rows) else
+                              f"Open the finished check from {saved:%H:%M} {day}, for its report and Movement test.")
             self.keep.setToolTip("Clear this if a motor zero was changed or a motor was moved on its mount since.")
         self.bounds = guide.limits(self.model)
         for slider, a, b in zip(self.sliders, *self.bounds):
@@ -614,9 +761,11 @@ class Window(QMainWindow):
         self.axes.setVisible(self.width() >= 1200)
         self.progress.setRange(0, len(self.rows))
         self.iface = DEFAULT_IFACE[self.model.arm]
-        self.setup_note.setText(f"Robot {self.model.arm} arm on {self.iface}. This mode requests motor status. "
-                                "It cannot move the robot or change motor zeros.")
-        self.notice.setText("No camera or motion commands.   •   The robot's left is on your right when you face it.")
+        self.setup_note.setText(f"Robot {self.model.arm} arm on {self.iface}. The steps only read the motors. "
+                                "Motor zeros never change." + (" Only the Movement test, after the report, switches "
+                                                               "a motor on, when you press its button."
+                                                               if self.measure else ""))
+        self.notice.setText("The robot's left is on your right when you face it.")
         self.show_step()
         if keep_lab:
             self.switch()
@@ -698,6 +847,7 @@ class Window(QMainWindow):
             check.setChecked(False)
         self.connection.setText(reason)
         self.connection.show()
+        self.test_ready.setChecked(False)
         if self.testing:
             self.animation.stop()
             self.pages.setCurrentIndex(0)
@@ -721,10 +871,12 @@ class Window(QMainWindow):
         try:
             q = guide.sample(self.reader.read_all())
             t = time.monotonic()
-            if self.testing:
-                self.follow(q)
-                return
             self.buffer.append((t, q))
+            if self.testing:                     # the model copies the real arm
+                if not self.animation.isActive():
+                    self.preview_test(q)
+                self.allow_move()
+                return
             if not self.animation.isActive():
                 self.preview(q)
             self.readout.setText(self.readings(q, "Encoders"))
@@ -743,18 +895,6 @@ class Window(QMainWindow):
                 self.partial.setEnabled(self.next.isEnabled())
         except Exception as error:
             self.disconnect(f"Reading stopped. {error}")
-
-    def follow(self, q):
-        """Movement test: the model copies the real arm, and each way ticks off by itself."""
-        if self.animation.isActive():            # the demonstration comes first
-            return
-        turn = self.turns[self.testing-1]
-        before = len(turn.seen), turn.wrong
-        turn.update(q[self.testing-1])
-        self.preview_test(q)
-        if before != (len(turn.seen), turn.wrong):
-            self.render_test()
-            self.save_file()
 
     def care(self):
         r = self.rows[self.index]
@@ -1114,10 +1254,11 @@ class Window(QMainWindow):
                 self.path = self.out / (datetime.now().strftime("%Y%m%d_%H%M%S_%f")+
                                         f"_{self.model.arm}_{kind}.json")
             result = dict(self.summary or self.calculate())
-            if any(t.seen or t.wrong for t in self.turns):
+            if self.moved:
                 result["movement_test"] = {
-                    f"J{j}": dict(status="PASSED" if t.done else "WRONG WAY" if t.wrong else "NOT FINISHED",
-                                  seen=list(t.seen)) for j, t in enumerate(self.turns, 1)}
+                    f"J{j}": dict(status=self.verdict(r), **{k: r[k] for k in (
+                        "asked_deg", "reached_deg", "peak_torque_nm", "problem", "off")})
+                    for j, r in sorted(self.moved.items())}
             tmp = self.path.with_suffix(".partial")
             tmp.write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
             tmp.replace(self.path)
@@ -1126,9 +1267,9 @@ class Window(QMainWindow):
             self.notice.setText(f"Could not save. {exc}")
 
     def switch(self):
-        self.animation.stop()
-        if self.reader:
+        if self.reader or self.mover is not None:
             return
+        self.animation.stop()
         self.lab = not self.lab
         self.testing = 0
         self.axes.setVisible(self.width() >= 1200 or self.lab)
@@ -1256,6 +1397,11 @@ class Window(QMainWindow):
     def closeEvent(self, event):
         if self.cleaner is not None:             # never leave the robot software half stopped
             self.progress_note("Still preparing the arm. Close the window when this is done")
+            event.ignore()
+            return
+        if self.mover is not None:               # the motor goes off first, then the window closes
+            self.closing = True
+            self.stop_move()
             event.ignore()
             return
         self.watch.stop()

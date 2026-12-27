@@ -40,15 +40,23 @@ def samples():
                 for travel in travels:
                     yield (arm, row.key, travel, *q)
             start = row.target
+        # The movement test may start anywhere in its start box. Check the corners and the inside of
+        # that box, plus each motor's own movement and the overrun where it is switched off.
+        lo, hi = guide.start_box(model)
+        lo[:2] -= 2*guide.D  # The J1 and J2 encoder zeros may be this far off.
+        hi[:2] += 2*guide.D
+        rng = np.random.default_rng(8)
+        starts = np.vstack([lo + (hi-lo)*np.array(list(np.ndindex(*[2]*7))), rng.uniform(lo, hi, (128, 7))])
         for test in guide.movements(model):
-            turns = [(0., .022, .044)] if test.joint == 8 else [
-                np.linspace(a, b, 1 + int(np.ceil(abs(b-a)/guide.D))) for a, b in zip(test.turns, test.turns[1:])]
-            for angle in np.concatenate(turns):
-                q = test.pose.copy()
-                if test.joint != 8:
-                    q[test.joint-1] = angle
-                for travel in (0., .022, .044):
-                    yield (arm, f"test{test.joint}", travel, *q)
+            legs = [0.] if test.joint == 8 else [v + np.sign(v)*guide.OVERRUN_DEG*guide.D for v in test.legs]
+            for q in starts:
+                for leg in {round(v, 9) for v in legs}:
+                    p = q.copy()
+                    if test.joint != 8:
+                        p[test.joint-1] += leg
+                    # Closed, and the widest start. J8 opens it a little further.
+                    for travel in (0., .016 if test.joint == 8 else .011):
+                        yield (arm, f"test{test.joint}", travel, *p.clip(*bounds))
 
 
 def main():

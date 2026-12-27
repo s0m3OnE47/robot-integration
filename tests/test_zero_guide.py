@@ -530,24 +530,24 @@ def test_each_shoulder_motor_needs_only_its_own_swings(model, joint, keys):
     assert r["motors"][f"J{joint}"]["status"] == "MEASURED", r["motors"]
 
 
-def test_unfinished_session_is_found_and_rechecked(model, tmp_path):
+def test_last_session_is_found_and_rechecked(model, tmp_path):
     def save(name, data, **change):
         report = {**analyse(model, data), **change}
         (tmp_path/f"{name}_{model.arm}_readings.json").write_text(json.dumps(report))
-    assert g.unfinished(model, tmp_path) is None
+    assert g.last_session(model, tmp_path) is None
     full = g.example(model)
     part = {key: full[key] for key in ("base", "low6", "high6")}
     part["high6"] = [0.]*8                       # not a stop: must not come back
     save("20260101_1", {**part, "out": full["base"]})    # a step older versions had
-    _, data, confirmed = g.unfinished(model, tmp_path)
+    _, data, confirmed = g.last_session(model, tmp_path)
     assert list(data) == ["base", "low6"] and confirmed == {"low6"}
     save("20260101_2", part, urdf_sha256="old")
     save("20260101_3", part, practice=True)
     (tmp_path/f"20260101_4_{model.arm}_readings.json").write_text("{")
-    assert list(g.unfinished(model, tmp_path)[1]) == ["base", "low6"]
-    assert g.unfinished(model, tmp_path, max_age_hours=0) is None
-    save("20260101_5", full)                       # finished: nothing to continue
-    assert g.unfinished(model, tmp_path) is None
+    assert list(g.last_session(model, tmp_path)[1]) == ["base", "low6"]
+    assert g.last_session(model, tmp_path, max_age_hours=0) is None
+    save("20260101_5", full)                       # finished: its report and movement test open again
+    assert set(g.last_session(model, tmp_path)[1]) == {row.key for row in g.steps(model)}
 
 
 def shoulder(model, degrees_forward):
@@ -671,9 +671,11 @@ def test_movement_test_words_match_the_model(model):
         j = move.joint
         (first, sign), (second, back) = move.ways
         assert sign == -back and first != second
-        start, out, other, end = move.turns
-        assert start == end and np.sign(out-start) == sign and np.sign(other-out) == back
-        assert abs(out-start) >= move.need_rad and abs(other-out) >= move.need_rad  # the example passes
+        start, out, *other, end = move.turns
+        assert start == end and np.allclose(move.pose, model.guide_rest)
+        assert out-start == pytest.approx(sign*5*g.D)
+        assert [v-start for v in other] == ([] if j in (2, 4, 8) else [pytest.approx(back*5*g.D)])
+        assert np.allclose(move.legs, np.array(move.turns[1:])-start)
         if j == 8:
             assert (first, sign) == ("open", np.sign(g.GRIPPER_OPEN_RAD))
             continue
@@ -692,29 +694,36 @@ def test_movement_test_words_match_the_model(model):
         assert {"forward": x, "back": -x, "outward": y*side, "inward": -y*side,
                 "robot left": y, "robot right": -y}[first] > .003, j
         if j == 2:
-            assert min(v*side for v in (start, out, other)) <= 0 and first == "outward"
-            assert other == start                       # never inward of hanging: the stand is there
+            assert first == "outward"                   # never inward of hanging: the stand is there
 
 
-def test_a_turn_ticks_each_way_and_keeps_a_wrong_reading(model):
-    for move in g.movements(model):
-        turn = g.Turn(move)
-        sign, need = move.ways[0][1], move.need_rad
-        for value in (0., .5*need, -.3*need, .4*need):      # small wobbles are not a movement
-            turn.update(1. + sign*value)
-        assert not turn.seen and not turn.wrong
-        turn.update(1. + sign*.8*need)
-        assert turn.seen == [move.ways[0][0]] and not turn.done
-        for value in (1., 2., 3., 4.):                      # still going the first way is fine
-            turn.update(1. + sign*value*need)
-        assert not turn.wrong and not turn.done
-        turn.update(1. + sign*2.9*need)                     # counted from the farthest point
-        assert turn.done and not turn.wrong
-        reversed_motor = g.Turn(move)
-        for value in (0., -1.1*need, 2*need):               # coming back does not hide it
-            reversed_motor.update(sign*value)
-        assert reversed_motor.wrong and not reversed_motor.seen
-        reversed_motor.retry()
-        for value in (0., 1.1*need):
-            reversed_motor.update(sign*value)
-        assert reversed_motor.seen and not reversed_motor.wrong
+def test_motors_are_only_powered_from_hanging(model):
+    side = 1 if model.arm == "left" else -1
+    lo, hi = g.start_box(model)
+    good = np.r_[(lo+hi)/2, 0.]
+    assert not g.power_problem(model, good)
+    forward = -1 if model.arm == "left" else 1
+    for i, change, words in ((0, forward*9*g.D, "Move J1 about"), (0, -forward*9*g.D, "Move J1 about"),
+                             (1, side*9*g.D, "J2"), (1, -side*9*g.D, "J2"), (3, 40*g.D, "straight"),
+                             (4, 15*g.D, "J5"), (6, -9*g.D, "J7"), (7, -1.2, "gripper")):
+        q = good.copy()
+        q[i] += change
+        assert words in g.power_problem(model, q), (i, change)
+    # Doing what the message says ends the problem.
+    q = good.copy()
+    q[0] = lo[0]-3.5*g.D
+    text = g.power_problem(model, q)
+    assert "about 4°" in text and g.hand_direction(model, 1, model.guide_rest, 1) in text
+    q[0] += 4*g.D
+    assert not g.power_problem(model, q)
+
+
+def test_real_hanging_readings_of_the_left_arm():
+    """2026-12-27: the arm hangs a little differently each time. Friction holds it there."""
+    model = g.load_model("left")
+    base = [.875, -.039, .007, .031, .02, -.008, -.008, -.008]
+    assert not g.power_problem(model, base)
+    assert g.power_problem(model, [.825, *base[1:]]).startswith(
+        "The arm must hang straight and clear first. Move J1 about 2° back")
+    assert "Move J2 about 1° outward" in g.power_problem(model, [base[0], -.02, *base[2:]])
+    assert "gripper" in g.power_problem(model, [*base[:7], -1.205])      # as the last step leaves it
