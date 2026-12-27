@@ -251,8 +251,8 @@ class SafeExecutor(Executor):
     def open_gripper(self) -> Any:
         return self.inner.open_gripper()
 
-    def close_gripper(self, position_m: float) -> Any:
-        return self.inner.close_gripper(position_m)
+    def close_gripper(self, position_m: float, **kw: Any) -> Any:
+        return self.inner.close_gripper(position_m, **kw)
 
     def finger_position(self) -> float:
         return self.inner.finger_position()

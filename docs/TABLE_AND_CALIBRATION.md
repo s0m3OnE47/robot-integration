@@ -130,7 +130,12 @@ reading - offset - bending. The camera pose is held fixed, so the result is rela
 what picking needs. The result counts only if the test poses miss by 3 mm or less and the block did not slip.
 
 **Checked so far, in simulation only:** with 0.3 px noise all offsets came back within 0.3 degrees, and the whole series ran
-against a simulated robot with known errors. Not yet run on the real arm. Applying a result is a separate step.
+against a simulated robot with known errors. Applying a result is a separate step.
+
+**On the real arm, 2026-12-28:** it rose to the loading pose, but the gripper missed the block three times. One goal closes
+the jaws in under 0.2 s, and open they are 84 mm apart, so the 76 mm plate does not rest on them. Now they close in
+small steps at 4 mm/s per finger, about 7 s, while you hold the block by the plate edge past the fingertips. The pickup still
+closes at once. Not yet repeated on the arm.
 
 If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 
@@ -142,7 +147,7 @@ If a run is stopped with the block in the gripper, MoveIt keeps the block in its
 | Touch-probing the table plane with the fingertip | Droop (65+ mm) and the soft wrist gains corrupt it. It needs force sensing. |
 | Laser tracker / CMM | Not available. |
 | **Limp gravity + stops (Stage 1)** | **Chosen first**: no motion, no torque, catches gross errors, mapping and sign errors. |
-| **Marker in the gripper, measured joints (Stage 2)** | Ready, not yet run on the arm. Separates fixed offsets from bending. |
+| **Marker in the gripper, measured joints (Stage 2)** | Rise works on the arm; grip not yet. Separates fixed offsets from bending. |
 
 ### Applying a correction
 

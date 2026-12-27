@@ -47,6 +47,7 @@ BOSS_Y = 0.040                           # gripped width
 BOSS_Z = (0.076, 0.100)
 MARKER_Z = 0.5 * (PLATE_Z[0] + PLATE_Z[1])
 GRIP_PRELOAD_M = 0.014                   # 0.5 N per mm of overshoot and finger: about 3 N
+CLOSE_SPEED = 0.004                      # m/s per finger: about 5 s to the peg, 2 s more to the full grip
 FINGER_HELD = (0.0185, 0.0245)           # finger joint with the block in the jaws (nothing there: 0.015)
 
 FIT_DELTA = (1, 2, 3, 4, 5, 6)
@@ -563,10 +564,14 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
         if not ex.open_gripper():
             return end("STOPPED: the gripper did not open.", FAILED)
         for _ in range(3):
-            if not go("Put the marker block in the gripper: plate on top of the two fingers, marker to the ceiling, "
-                      "peg between the fingertips. Keep your own fingers off the jaws. The gripper closes."):
+            # open, the jaws are 84 mm apart and the plate is 76 mm wide: it only rests on them once they have closed a bit
+            if not go("Hold the marker block between the fingertips: marker to the ceiling, peg down between them, plate "
+                      "just above the fingers. Hold it by the plate edge that sticks out past the fingertips, and keep "
+                      "holding until the gripper has it. The gripper closes slowly, in about 7 seconds."):
                 return end("Not GO. The gripper stays open.", DECLINED)
-            ex.close_gripper(close_position_for_width(BOSS_Y, GRIP_PRELOAD_M))
+            shut = ex.close_gripper(close_position_for_width(BOSS_Y, GRIP_PRELOAD_M), speed=CLOSE_SPEED)
+            if not shut:
+                return end(f"STOPPED: the gripper did not close. {getattr(shut, 'detail', '')}".strip(), FAILED)
             if still_held():
                 break
             log(f"  the fingers stopped at {ex.finger_position() * 1000:.0f} mm, so the block is not between them")

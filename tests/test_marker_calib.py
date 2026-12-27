@@ -166,9 +166,10 @@ class FakeArm:
         self.finger = 0.044
         return True
 
-    def close_gripper(self, cmd):
-        assert cmd < 0.0185
+    def close_gripper(self, cmd, speed):
+        assert cmd < 0.0185 and speed <= 0.005
         self.finger = 0.0205 if self.block else cmd
+        return True
 
     def abort(self):
         self.aborted = True
@@ -270,3 +271,34 @@ def test_the_guard_keeps_the_held_block_away_from_the_table(rig):
     with pytest.raises(GuardError, match="from the table"):
         g("b", traj)
     assert seen == ["a", "b"]
+
+
+def test_a_gripper_that_does_not_close_ends_the_run(rig, tmp_path):
+    arm = FakeArm(rig)
+    arm.close_gripper = lambda cmd, speed: False
+    r = run(rig, tmp_path, arm)
+    assert r.code == mc.FAILED and "did not close" in r.text and r.attached == []
+
+
+@pytest.mark.parametrize("refuse_at", [None, 10])
+def test_slow_close_goes_in_small_even_steps(refuse_at, monkeypatch):
+    rclpy = pytest.importorskip("rclpy")
+    from pipeline.moveit_client import MoveItPickClient
+    sent, now = [], [0.0]
+
+    def send(goal):
+        sent.append((now[0], goal.command.position[0]))
+        return NS(done=lambda: True, result=lambda: NS(accepted=len(sent) != refuse_at))
+
+    monkeypatch.setattr("time.monotonic", lambda: now[0])
+    monkeypatch.setattr(rclpy, "spin_until_future_complete", lambda *a, **k: None)
+    monkeypatch.setattr(rclpy, "spin_once", lambda _n, timeout_sec: now.__setitem__(0, now[0] + timeout_sec + 1e-6))
+    node = NS(_gripper_clients={"left": NS(wait_for_server=lambda timeout_sec: True, send_goal_async=send)},
+              get_logger=lambda: NS(error=lambda _m: None), set_gripper=lambda arm, q: sent.append((now[0], q)) or "final")
+    r = MoveItPickClient.ramp_gripper(node, "left", 0.0439, 0.015, mc.CLOSE_SPEED)
+    q = [0.0439] + [p for _t, p in sent]
+    assert max(abs(np.diff(q))) <= 0.0004 + 1e-9 and np.all(np.diff(q) < 0)
+    if refuse_at:
+        assert not r and len(sent) == refuse_at            # no jump to the end
+    else:
+        assert r == "final" and q[-1] == 0.015 and 7.0 < sent[-1][0] < 7.6

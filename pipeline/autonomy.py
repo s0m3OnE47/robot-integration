@@ -1580,8 +1580,13 @@ class MoveItExecutor(Executor):
     def open_gripper(self) -> Any:
         return self.client.set_gripper(self.arm, FINGER_MAX_M, None)
 
-    def close_gripper(self, position_m: float) -> Any:
-        return self.client.set_gripper(self.arm, position_m, None)
+    def close_gripper(self, position_m: float, speed: Optional[float] = None) -> Any:
+        """Close at once, or with ``speed`` (m/s per finger) slowly."""
+        if speed is None:
+            return self.client.set_gripper(self.arm, position_m, None)
+        if self.current_joints() is None:                  # an old finger reading would start with a jump
+            raise ExecutionError("no joint positions, so the gripper cannot close slowly")
+        return self.client.ramp_gripper(self.arm, self.finger_position(), position_m, speed)
 
     def finger_position(self) -> float:
         if self._finger_q is None:
