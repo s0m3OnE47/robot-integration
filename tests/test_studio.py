@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from studio import app, engine, real_pick  # noqa: E402
+from studio import app, engine, real_pick, robot  # noqa: E402
 
 P1 = np.array([[300.0, 0, 320, 0], [0, 300.0, 200, 0], [0, 0, 1, 0]])
 T = np.array([[0, 0, 1, 0.1], [-1, 0, 0, 0.2], [0, -1, 0, 0.3], [0, 0, 0, 1.0]])
@@ -121,13 +121,14 @@ def test_moveit_worker_refuses_the_robot_domain():
 def test_only_the_supervised_runner_can_reach_the_arm():
     """Everything except real_pick.py (existing scripts, typed GO) and its stop helper (cancel only) is plan-only."""
     src = "\n".join(p.read_text() for p in (ROOT / "studio").glob("*")
-                    if p.suffix in (".py", ".zsh") and p.name not in ("real_pick.py", "stop_helper.py"))
+                    if p.suffix in (".py", ".zsh") and p.name not in ("real_pick.py", "stop_helper.py", "robot.py"))
     for bad in (r"--execute", r"--live\b", r"ExecuteTrajectory", r"FollowJointTrajectory", r"execute_trajectory",
                 r"openarm_pick\.zsh", r"plan_only\s*=\s*False", r"use_fake_hardware:=false", r"\bcan[01]\b"):
         assert not re.search(bad, src), bad
     assert re.search(r"plan_only\s*=\s*True", src)
     runner = (ROOT / "studio" / "real_pick.py").read_text()
     assert "--yes" not in runner and "skip-preflight" not in runner and "--speed\", \"0.05" in runner
+    assert "rclpy" not in (ROOT / "studio" / "robot.py").read_text()      # it starts and stops, it sends no moves
     helper = (ROOT / "studio" / "stop_helper.py").read_text()
     assert "ActionClient" not in helper and "SendGoal" not in helper
 
@@ -197,7 +198,8 @@ def test_real_run_is_refused_unless_everything_is_ready(rig):
     assert rp.refusal("dance", YES, good_run()) == "unknown mode"
     for bad in ({"source": "recorded"}, {"prompt": "box."}, {"finished": time.time() - 700}, {"finished": None},
                 {"stages": {"moveit": {"status": "failed"}}}):
-        assert "Run live" in rp.refusal("full", YES, good_run(**bad)), bad
+        assert not real_pick.dry_run_ok(good_run(**bad))["ok"], bad
+        assert rp.refusal("full", YES, good_run(**bad)) is None               # the start does the dry run itself
     assert rp.refusal("lower", YES, good_run(source="recorded")) is None
     assert rig(hw=False)[0].refusal("full", YES, good_run()) == "connect the arm"
 
@@ -275,10 +277,6 @@ def test_failed_script_is_reported(rig):
     assert rp.state["phase"] == "failed" and rp.state["raised"]
 
 
-if __name__ == "__main__":
-    raise SystemExit(pytest.main([__file__, "-q"]))
-
-
 def test_right_arm_hangs_in_every_pose():
     from pipeline.droop import BIMANUAL_URDF, ChainModel
     from pipeline.zero_guide import hanging
@@ -307,10 +305,10 @@ def test_live_scene_is_never_an_old_frame(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("up,ctl,counts,ok,hint", [
     ([True, True], 1, [[5, 5], [9, 9]], [True, True, True], ""),
-    ([True, True], 13, [[5, 5], [9, 9]], [True, False, True], "teardown.sh"),    # 1 driver, 3 planners
+    ([True, True], 13, [[5, 5], [9, 9]], [True, False, True], "Press Stop robot"),    # 1 driver, 3 planners
     ([True, True], 1, [[5, 5], [9, 5]], [True, True, False], "frozen"),          # bus is up, one arm is silent
     ([False, False], 1, [], [False, True, False], "dropped off"),                # USB hub lost after the bring-up
-    ([False, False], 0, [], [False, False, False], "Switch on the arm power"),
+    ([False, False], 0, [], [False, False, False], "arm power must be on"),
 ])
 def test_hardware_needs_motor_replies(monkeypatch, up, ctl, counts, ok, hint):
     monkeypatch.setattr(real_pick, "can_up", lambda n: up[int(n[-1])])
@@ -321,3 +319,210 @@ def test_hardware_needs_motor_replies(monkeypatch, up, ctl, counts, ok, hint):
     r = real_pick.hardware()
     assert [x["ok"] for x in r] == ok
     assert hint in next((x["fix"] for x in r if not x["ok"]), "")
+    assert all(x["auto"] is (ctl == 0) for x in r)           # only a robot that is off is started for the user
+
+
+# --------------------------------------------------------------------------- the whole routine, with stand-ins
+def row(ok=True, auto=False):
+    return {"ok": ok, "auto": auto, "text": "arm", "fix": "Check the arm power."}
+
+
+def test_lowering_needs_a_robot_that_holds_the_arm(rig):
+    rp, _ = rig()
+    rp.checks = lambda: [row(False, True)]
+    assert rp.refusal("full", YES, good_run()) is None
+    assert rp.refusal("lower", YES, good_run()) == real_pick.NOT_HELD
+    rp.checks = lambda: [row(False)]
+    assert rp.refusal("full", YES, good_run()) == "Check the arm power."
+
+
+def test_elbow_has_its_own_go_and_does_not_count_as_raised(rig):
+    rp, moved = rig(end=True)
+    rp.accept("approach")
+    ok = []
+    t = threading.Thread(target=lambda: ok.append(rp.bend()))
+    t.start()
+    until(lambda: rp.state["phase"] == "waiting_go")
+    assert not moved.exists()
+    rp.state["lines"].append("The LEFT elbow will bend a little. Type GO and press Enter to start.")
+    assert rp.go() is None
+    t.join(8)
+    assert ok == [True] and moved.exists() and not rp.state["raised"]
+    assert rp.active() and rp.state["phase"] == "starting"    # the routine goes on
+    rp.stop()
+    assert "holds" in rp.state["message"]
+
+
+class FakeRobot:
+    def __init__(self, state="off", err=None):
+        self.state, self.err, self.calls = state, err, []
+
+    def status(self, fresh=False):
+        return {"state": self.state}
+
+    def start(self):
+        self.calls.append("start")
+        self.state = "starting"
+
+    def wait_ready(self, stopped):
+        self.calls.append("wait")
+        if self.err:
+            raise RuntimeError(self.err)
+        self.state = "on"
+
+
+@pytest.fixture
+def routine(rig, monkeypatch):
+    def make(robot_, dry=True, hw=True, bend=True):
+        eng = object.__new__(engine.Engine)
+        eng.real, _ = rig()
+        eng.robot, eng.did, eng.run, eng.log = robot_, [], good_run(finished=time.time() if dry else None), print
+        eng.stop_services = lambda: eng.did.append("free")
+        eng.real.bend = lambda: eng.did.append("bend") or bend
+        eng.real.run = lambda mode: eng.did.append(mode)
+        eng._live_dry_run = lambda: eng.did.append("dry")
+        monkeypatch.setattr(engine, "hardware", lambda: [row(hw)])
+        monkeypatch.setattr(engine.time, "sleep", lambda s: None)
+        eng.real.accept("approach")
+        return eng
+
+    return make
+
+
+def test_one_start_does_the_missing_steps_in_order(routine):
+    eng = routine(FakeRobot(), dry=False)
+    eng._real("approach")
+    assert eng.robot.calls == ["start", "wait"] and eng.did == ["bend", "dry", "free", "approach"]
+    eng = routine(FakeRobot("on"))                           # a terminal bring-up and a fresh dry run are used as they are
+    eng._real("approach")
+    assert eng.robot.calls == [] and eng.did == ["bend", "free", "approach"]
+    eng = routine(FakeRobot("on"))
+    eng._real("lower")
+    assert eng.did == ["free", "lower"]
+
+
+def test_routine_ends_at_the_first_problem(routine):
+    eng = routine(FakeRobot(err="The robot software did not start: Timed out"))
+    eng._real("approach")
+    assert eng.did == [] and eng.real.state["phase"] == "failed" and "Nothing moved" in eng.real.state["message"]
+    eng = routine(FakeRobot("on"), hw=False)
+    eng._real("approach")
+    assert eng.did == [] and eng.real.state["message"] == "Check the arm power. Nothing moved"
+    eng = routine(FakeRobot("on"), bend=False)
+    eng._real("approach")
+    assert eng.did == ["bend"]
+
+
+def test_stop_ends_the_routine_between_steps(routine):
+    eng = routine(FakeRobot("on"))
+    eng.real.bend = lambda: eng.real.stop() and True
+    eng._real("approach")
+    assert eng.did == [] and eng.real.state["phase"] == "stopped"
+
+
+# --------------------------------------------------------------------------- robot software on and off
+@pytest.fixture
+def box(monkeypatch, tmp_path):
+    b = SimpleNamespace(unit=False, stack=[], script=[], calib=[], jobs=[], joints={}, cmds=[], killed=[], can="off")
+    ar = robot.arm_release
+    kinds = {id(ar.STACK): "stack", id(robot.SCRIPT): "script", id(robot.CALIBRATION): "calib", id(ar.JOBS): "jobs"}
+
+    def sh(*cmd, timeout=10):
+        b.cmds.append(cmd)
+        if cmd[0] == "systemd-run":
+            b.unit = True
+        elif "stop" in cmd:
+            b.unit, b.stack = False, []
+        return SimpleNamespace(returncode=0, stdout="active" if b.unit else "inactive", stderr="")
+
+    def kill(pid, sig):
+        b.killed.append((pid, sig))
+        b.stack, b.script = [], []
+
+    monkeypatch.setattr(robot, "sh", sh)
+    monkeypatch.setattr(robot.os, "kill", kill)
+    monkeypatch.setattr(robot, "LOG", tmp_path / "robot.log")
+    monkeypatch.setattr(ar, "processes", lambda rx: getattr(b, kinds[id(rx)]))
+    monkeypatch.setattr(ar, "last_joints", lambda: b.joints)
+    monkeypatch.setattr(ar, "can_state", lambda i: b.can)
+    b.r = robot.Robot()
+    return b
+
+
+def test_robot_starts_as_its_own_unit_and_reports_ready(box):
+    r = box.r
+    assert r.status(True)["state"] == "off"
+    r.start()
+    cmd = next(c for c in box.cmds if c[0] == "systemd-run")
+    assert cmd[-2:] == ("scripts/openarm_pick.zsh", "--no-prompt") and "KillMode=mixed" in cmd
+    assert r.status(True)["state"] == "starting"
+    with pytest.raises(RuntimeError, match="already running"):
+        r.start()
+    robot.LOG.write_text("Configuring\n" + robot.READY + "\n")
+    r.wait_ready(lambda: False, 1)
+    assert r.status(True)["state"] == "on" and r.status()["where"] == "studio"
+    box.unit = False
+    robot.LOG.write_text("Part of the bring-up ended by itself. Stopping the rest.\n")
+    s = r.status(True)
+    assert s["state"] == "off" and "ended by itself" in s["note"]
+
+
+@pytest.mark.parametrize("change,why", [
+    ({"calib": [(1, "x")]}, "calibration window"), ({"can": "missing"}, "not found"),
+    ({"stack": [(1, "x")]}, "already running")])
+def test_robot_start_is_refused(box, change, why):
+    box.__dict__.update(change)
+    with pytest.raises(RuntimeError, match=why):
+        box.r.start()
+    assert not any(c[0] == "systemd-run" for c in box.cmds)
+
+
+def test_robot_stop_only_when_nothing_can_fall(box):
+    box.unit, box.stack = True, [(5, "x")]
+    box.joints = {"openarm_left_joint1": 0., "openarm_left_joint2": 0., "openarm_left_joint4": 1.5}
+    with pytest.raises(RuntimeError, match="raised"):
+        box.r.stop()
+    box.jobs, box.joints = [(1, "python3 scripts/fold_arm.py")], {}
+    with pytest.raises(RuntimeError, match="fold_arm"):
+        box.r.stop()
+    assert box.unit and not box.killed and box.r.status(True)["state"] != "stopping"
+    box.jobs = []
+    box.r.stop()
+    assert not box.unit and box.r.status(True)["state"] == "off"
+
+
+def test_robot_stop_ends_a_terminal_bring_up_like_ctrl_c(box):
+    box.stack, box.script = [(5, "x")], [(7, "zsh")]
+    assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": ""}
+    box.r.stop()
+    assert box.killed == [(7, robot.signal.SIGINT)]
+
+
+def test_process_patterns():
+    assert robot.SCRIPT.search("zsh scripts/openarm_pick.zsh")
+    assert not robot.SCRIPT.search("vim scripts/openarm_pick.zsh")
+    assert not robot.SCRIPT.search("zsh -c grep scripts/openarm_pick.zsh x")
+    for c in ("python3 scripts/calibrate_zero_soft.py --iface can0", "/usr/bin/python3 -m pipeline.zero_gui"):
+        assert robot.CALIBRATION.search(c), c
+
+
+def test_page_can_start_and_stop_the_robot(server):
+    eng, ask = server
+    real = SimpleNamespace(active=lambda: False)
+    eng.real, eng.robot, done = real, FakeRobot(), []
+    eng.stop_robot = lambda: done.append(1)
+    assert ask("POST", "/api/robot/start", {"confirm": {**YES, "power": False}})[0] == 409
+    assert ask("POST", "/api/robot/stop", {"confirm": ["held"]})[0] == 409
+    assert ask("POST", "/api/robot/start", {"confirm": YES}, Origin="http://evil.test")[0] == 403
+    assert eng.robot.calls == [] and not done
+    assert ask("POST", "/api/robot/start", {"confirm": YES})[0] == 200 and eng.robot.calls == ["start"]
+    assert ask("POST", "/api/robot/stop", {"confirm": {"held": True}})[0] == 200
+    until(lambda: done)
+    eng.robot.state = "stopping"
+    assert ask("POST", "/api/real/start", {"mode": "full", "confirm": YES})[0] == 409
+    real.active = lambda: True
+    assert ask("POST", "/api/robot/stop", {"confirm": {"held": True}})[0] == 409 and len(done) == 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

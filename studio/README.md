@@ -31,17 +31,19 @@ By hand, with the models loaded at once: `Grounded-SAM-2/.venv/bin/python -u -m 
 
 ## Pick up for real
 
-The button runs the existing `scripts/auto_session.py` for the remote control, at 5 % speed. No motion code lives in
-this folder. The start is refused until all of these hold:
+One press on **Start** runs the whole routine for the remote control, at 5 % speed. No terminal is needed. The motion
+code is in `scripts/`, not in this folder. The three safety boxes must be ticked first. Then, in this order:
 
-- the CAN buses are up and exactly one bring-up runs, one `ros2_control_node` and one `move_group` (`zsh scripts/openarm_pick.zsh`, in a terminal)
-- the motors of both arms answer (CAN receive counters rise). After a USB drop the bring-up keeps publishing old joint
-  positions and does not reconnect, so restart it
-- a live dry run of the remote passed, less than 10 minutes ago
-- the three safety boxes are ticked
-
-The app then unloads its own models, and the script checks the robot, measures the scene again and plans. The arm
-moves only after a second click on **GO**; without it the run ends after 2 minutes.
+1. **Robot software**: starts `scripts/openarm_pick.zsh --no-prompt`, which brings up the CAN buses, the controllers
+   and MoveIt. Skipped if it already runs, also when you started it in a terminal
+2. **Motors**: exactly one `ros2_control_node` and one `move_group`, and the motors of both arms answer (CAN receive
+   counters rise). After a USB drop the bring-up keeps publishing old joint positions and does not reconnect: press
+   Stop robot and start again
+3. **Elbow**: a relaxed arm hangs with joint 4 at about 1 deg, outside its usable range (from 2.3 deg), and no move can be
+   planned from there. `scripts/bend_elbow.py` bends only that joint to 4.6 deg, after its own **GO**. Skipped if it is in range
+4. **Live dry run** of the remote. Skipped if one passed less than 10 minutes ago
+5. **The run**: the app unloads its own models and `scripts/auto_session.py` checks the robot, measures the scene again
+   and plans. The arm moves only after a click on **GO**; without it the run ends after 2 minutes
 
 | Move | What it does |
 |---|---|
@@ -51,6 +53,10 @@ moves only after a second click on **GO**; without it the run ends after 2 minut
 
 **STOP ARM** (or Esc) ends the script and cancels every goal; the arm holds its position. It is a software stop and
 does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
+
+**Start robot** and **Stop robot** in the same window do only step 1. The robot software runs as its own background unit
+(`openarm-robot`), so the motors keep holding when the Studio restarts. Stopping makes both arms limp: it is refused while
+an arm is raised or a robot job runs. Its log is `outputs/studio/robot.log`.
 
 Tested on simulated controllers: motion ended about 0.04 s after the stop request. Not yet tested on the real arm.
 
@@ -85,6 +91,7 @@ lines on both images to check the rectification. They are off by default and are
 - `camera_worker.py`: the existing perception server plus a live preview
 - `moveit_worker.py`, `moveit.zsh`: isolated MoveIt 2
 - `real_pick.py`: conditions, start, GO and stop of a real run
+- `robot.py`: starts, watches and stops the robot software
 - `stop_helper.py`, `robot.zsh`: stay connected to the controllers and cancel all goals
 - `openarm-studio.service`: the user service
 - `static/`: the page. `static/vendor/` holds three.js (MIT licence, included)

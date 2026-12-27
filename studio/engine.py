@@ -20,7 +20,8 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from studio.real_pick import RealPick
+from studio.real_pick import OBJECT, RealPick, dry_run_ok, hardware
+from studio.robot import Robot
 
 ROOT = Path(__file__).resolve().parents[1]
 for p in (str(ROOT), str(ROOT / "scripts")):
@@ -192,6 +193,7 @@ class Engine:
         self.busy = False
         self.version = 0
         self.real = RealPick(self.log, self._bump)
+        self.robot = Robot(self.log, self._bump)
         self._reset("none", "")
         self._load_params(RUNS / RECORDED)                  # calibration only: no old scene is shown at start
 
@@ -224,6 +226,8 @@ class Engine:
         with self.lock:
             s = self.run["stages"][sid]
             s["status"] = status
+            if status == "running" and self.real.active():
+                self.real.say(f"Live dry run: {s['title'].lower()}. The arm is not moving")
             if ms is not None:
                 s["ms"] = round(float(ms), 1)
             s["data"].update(jsonable(data))
@@ -251,6 +255,7 @@ class Engine:
         real = self.real
         s["real"] = {**real.state, "lines": real.state["lines"][-40:], "active": real.active(),
                      "requirements": real.requirements(self.run)}
+        s["robot"] = self.robot.status()
         try:
             s["live"] = json.loads((LIVE / "info.json").read_text())
         except (OSError, ValueError):
@@ -358,8 +363,7 @@ class Engine:
                 elif kind == "run":
                     self._run(**arg)
                 elif kind == "real":                        # the robot scripts need the camera, GPU and MoveIt name
-                    self.stop_services()
-                    self.real.run(arg)
+                    self._real(arg)
                 elif kind == "release":
                     self.stop_services()
                 elif kind == "start":
@@ -370,18 +374,91 @@ class Engine:
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
                 self.log(f"stopped: {type(e).__name__}: {e}")
-                with self.lock:
-                    for s in self.run["stages"].values():
-                        if s["status"] == "running":
-                            s["status"] = "failed"
-                            s["data"]["error"] = str(e)
-                        elif s["status"] == "waiting":
-                            s["status"] = "skipped"
+                self._mark_failed(e)
             finally:
                 self.busy = False
                 if kind != "real":                          # GPU jobs do not make an old dry run fresh
                     self.run["finished"] = time.time() if kind == "run" else self.run["finished"]
                 self._bump()
+
+    def stop_robot(self) -> None:
+        try:
+            self.robot.stop()
+        except RuntimeError:                                # the page shows robot.note
+            pass
+
+    def _mark_failed(self, e: Exception) -> None:
+        with self.lock:
+            for s in self.run["stages"].values():
+                if s["status"] == "running":
+                    s["status"] = "failed"
+                    s["data"]["error"] = str(e)
+                elif s["status"] == "waiting":
+                    s["status"] = "skipped"
+
+    def _real(self, mode: str) -> None:
+        """The whole real pickup: robot software, elbow, live dry run, then the supervised script.
+
+        Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
+        real = self.real
+        try:
+            if mode != "lower":
+                if self.robot.status(True)["state"] == "off":
+                    real.say("Starting the robot software. The motors switch on and hold the arms where they are")
+                    self.robot.start()
+                if self.robot.status(True)["state"] == "starting":
+                    real.say("Starting the robot software, up to 90 seconds")
+                    self.robot.wait_ready(lambda: real.stopped)
+                bad: Optional[str] = None
+                for _ in range(20):                         # the motors start to answer a moment later
+                    if real.stopped:
+                        return
+                    bad = next((x["fix"] for x in hardware() if not x["ok"]), None)
+                    if bad is None:
+                        break
+                    time.sleep(0.5)
+                if bad:
+                    raise RuntimeError(bad.rstrip("."))
+                if not real.bend():
+                    return
+                if not dry_run_ok(self.run)["ok"]:
+                    self._live_dry_run()
+            if real.stopped:
+                return
+            real.say("Freeing the camera and GPU")
+            self.stop_services()
+            real.run(mode)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            self.log(f"[real] {type(e).__name__}: {e}")
+            real.fail(str(e))
+
+    def _live_dry_run(self) -> None:
+        real = self.real
+        real.say("Loading the vision models and planners for the dry run, about a minute")
+        self.start_services()
+        while not self.jobs.empty():                        # start_services queues this for the loop, which is busy here
+            self.jobs.get_nowait()
+        self._start_planner()
+        while any(v["state"] == "loading" for v in self.services.values()):
+            if real.stopped:
+                return
+            time.sleep(0.3)
+        bad = next((v["note"] for v in self.services.values() if v["state"] != "ready"), None)
+        if real.stopped:
+            return
+        if bad:
+            raise RuntimeError(f"The live dry run could not start: {bad}")
+        try:
+            self._run(prompt=f"{OBJECT}.", source="live")
+        except Exception as e:  # noqa: BLE001
+            self._mark_failed(e)
+            raise RuntimeError(f"The live dry run failed: {e}") from e
+        finally:
+            self.run["finished"] = time.time()
+        if not dry_run_ok(self.run)["ok"]:
+            s = next((s["title"] for s in self.run["stages"].values() if s["status"] != "done"), "a stage")
+            raise RuntimeError(f"The live dry run did not pass ({s})")
 
     # -- loading a capture ---------------------------------------------------------
     def load_run(self, run_dir: Path) -> None:

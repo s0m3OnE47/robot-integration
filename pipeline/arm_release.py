@@ -20,7 +20,7 @@ STUDIO_DOMAIN = b"ROS_DOMAIN_ID=43"          # Studio's plan-only MoveIt, never 
 CONTROL = re.compile(r"^\S*/ros2_control_node( |$)")
 STACK = re.compile(r"^\S*/(ros2_control_node|move_group)( |$)|^\S*python\S* \S*/ros2 launch openarm")
 JOBS = re.compile(r"^\S*python\S* (?:-\S+ )*(?:\S*/)?(auto_session|run_instruction|run_plan|fold_arm|goto_zero|approach_only"
-                  r"|pick_place_trials|table_touchoff|fiducial_calib|transfer_pipeline|joint_probe|openarm_smoke_move"
+                  r"|pick_place_trials|table_touchoff|fiducial_calib|transfer_pipeline|joint_probe|openarm_smoke_move|bend_elbow"
                   r"|droop_sweep|droop_sweep_fk|exercise_moveit_executor|eval_unfold)\.py( |$)")
 # Hanging, whatever the twist joints do: shoulder near its rest angle and elbow nearly straight.
 REST_J1 = {"left": .878, "right": -.878}
@@ -84,30 +84,42 @@ def last_joints() -> dict[str, float]:
         return {}
 
 
+def no_job() -> None:
+    jobs = processes(JOBS)
+    if jobs:
+        name = JOBS.search(jobs[0][1]).group(1)
+        raise RuntimeError(f"A robot job is running ({name}). Nothing was stopped. End it first.")
+
+
+def arms_hang(say=print) -> None:
+    say("Checking that both arms hang")
+    up = raised(last_joints())
+    if up:
+        raise RuntimeError(f"The {' and '.join(up)} arm reads as raised and could fall. Nothing was stopped. "
+                           "Lower it first (Studio: Lower the arm). If it really hangs, its reading is old or wrong: "
+                           "run zsh scripts/teardown.sh yourself.")
+
+
+def teardown(say=print) -> None:
+    say("Stopping the robot software. This takes about 15 seconds")
+    try:
+        done = subprocess.run(["zsh", str(ROOT / "scripts/teardown.sh")], capture_output=True, text=True,
+                              timeout=60, stdin=subprocess.DEVNULL, start_new_session=True)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Stopping the robot software took too long. Run zsh scripts/teardown.sh in a terminal.")
+    if done.returncode or processes(STACK):
+        raise RuntimeError("Some robot software did not stop. Run zsh scripts/teardown.sh in a terminal to see "
+                           "what is left.")
+
+
 def prepare(iface: str, allow_stop: bool, say=print) -> None:
     """Stop and clean up, then switch ``iface`` on. RuntimeError with a plain reason if that is not possible."""
     if processes(STACK):
-        jobs = processes(JOBS)
-        if jobs:
-            name = JOBS.search(jobs[0][1]).group(1)
-            raise RuntimeError(f"A robot job is running ({name}). Nothing was stopped. End it first.")
+        no_job()
         if not allow_stop:
             raise RuntimeError("The robot software started just now. Nothing was stopped. Check the arms and try again.")
-        say("Checking that both arms hang")
-        up = raised(last_joints())
-        if up:
-            raise RuntimeError(f"The {' and '.join(up)} arm reads as raised and could fall. Nothing was stopped. "
-                               "Lower it first (Studio: Lower the arm). If it really hangs, its reading is old or wrong: "
-                               "run zsh scripts/teardown.sh yourself.")
-        say("Stopping the robot software. This takes about 15 seconds")
-        try:
-            done = subprocess.run(["zsh", str(ROOT / "scripts/teardown.sh")], capture_output=True, text=True,
-                                  timeout=60, stdin=subprocess.DEVNULL, start_new_session=True)
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("Stopping the robot software took too long. Run zsh scripts/teardown.sh in a terminal.")
-        if done.returncode or processes(STACK):
-            raise RuntimeError("Some robot software did not stop. Run zsh scripts/teardown.sh in a terminal to see "
-                               "what is left.")
+        arms_hang(say)
+        teardown(say)
     state = can_state(iface)
     if state == "missing":
         raise RuntimeError(f"The USB-CAN adapter for {iface} is not found. Check its USB cable and the arm power.")

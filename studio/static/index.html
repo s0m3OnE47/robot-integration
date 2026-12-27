@@ -51,14 +51,17 @@
 </main>
 <dialog id="rp" aria-labelledby="rpT">
   <h2 id="rpT">Pick up the remote for real</h2>
-  <p>This moves the left arm at 5 % speed. The script measures the scene again, plans, then asks you for GO.</p>
-  <h3>Needed first</h3>
+  <p>One press on Start does it all: robot software, live dry run, a fresh measurement and the plan. The left arm moves at 5 % speed, and only after you press GO.</p>
+  <h3>Robot software</h3>
+  <div class="row" id="rob"><span id="robT" role="status"></span><button type="button" id="robB"></button></div>
+  <h3>Steps</h3>
   <ul id="req"></ul>
   <div id="rpForm">
     <h3>Move</h3>
     <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the remote. Do this on the first real run</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the remote, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
+    <p>If the left elbow rests on its stop, it first bends about 4° so a move can be planned. That has its own GO.</p>
     <h3>Safety</h3>
     <label class="opt"><input type="checkbox" data-c="clear"> <span>Hands, cables and people are out of the arm's reach</span></label>
     <label class="opt"><input type="checkbox" data-c="beside"> <span>I am beside the arm and watching it</span></label>
@@ -66,8 +69,8 @@
   </div>
   <p id="rpMsg" role="status"></p>
   <pre id="rpLog" hidden></pre>
-  <p class="warn">Without power or bring-up a raised arm goes limp and falls. Lower it before you switch anything off.</p>
-  <div class="row"><button type="button" id="rpClose">Close</button><button type="button" class="danger" id="rpStart">Start checks</button><button type="button" class="danger" id="rpGo" hidden>GO, move the arm</button><button type="button" id="rpStop" hidden>STOP ARM</button></div>
+  <p class="warn">Without power or robot software a raised arm goes limp and falls. Lower it before you switch anything off.</p>
+  <div class="row"><button type="button" id="rpClose" autofocus>Close</button><button type="button" class="danger" id="rpStart">Start</button><button type="button" class="danger" id="rpGo" hidden>GO, move the arm</button><button type="button" id="rpStop" hidden>STOP ARM</button></div>
 </dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>

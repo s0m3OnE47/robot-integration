@@ -181,17 +181,25 @@ $('rpClose').onclick = () => $('rp').close();
 $('stop').onclick = $('rpStop').onclick = stopArm;
 $('rp').oncancel = (e) => { if (S?.real.active) e.preventDefault(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && S?.real.active) { e.preventDefault(); stopArm(); } }, true);
-$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked])) });
+const yes = () => Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked]));
+$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: yes() });
+$('robB').onclick = async () => {
+  if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
+  else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
+};
 $('rpGo').onclick = () => { $('rpGo').disabled = true; post('/api/real/go'); };
 $('rp').onchange = () => real();
 function real() {
-  const r = S.real, req = r.requirements.filter((x, i) => mode() !== 'lower' || i < 2), ok = req.every((x) => x.ok), go = r.phase === 'waiting_go';
-  const h = req.map((x) => `<li class="${x.ok ? 'ok' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
+  const r = S.real, low = mode() === 'lower', req = r.requirements.slice(0, low ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
   $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
   $('rpGo').hidden = !go; if (!go) $('rpGo').disabled = false;
   $('rpMsg').textContent = r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
-  const t = r.lines.join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
+  const b = S.robot, on = b.state === 'on';
+  $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : 'Off, the arms are limp') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
+  $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
+  const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
   if (r.active && !$('rp').open) $('rp').showModal();
 }
 let ver = -1, failed = null;
@@ -199,7 +207,7 @@ async function poll() {
   try {
     const s = await get('/api/state'); S = s; real();
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
-    const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span>`;
+    const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span><span><span class="dot ${{ on: 'ready', off: '' }[s.robot.state] ?? 'loading'}"></span>Robot ${s.robot.state}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;
     const pl = on.planner.state === 'ready'; $('go').disabled = s.busy || !pl || on.camera.state !== 'ready'; $('rec').disabled = s.busy || !pl; $('go').textContent = s.busy ? 'Running' : 'Run live'; $('gpu').disabled = s.busy || Object.values(on).some((x) => x.state === 'loading'); $('gpu').textContent = Object.values(on).every((x) => x.state === 'ready') ? 'Release GPU' : 'Load models';
     if (s.version !== ver) {

@@ -5,11 +5,15 @@
 #   zsh scripts/openarm_pick.zsh
 #   zsh scripts/openarm_pick.zsh --run-dir outputs/grasp_runs/<ts>
 #   zsh scripts/openarm_pick.zsh --run-dir outputs/grasp_runs/<ts> --execute --arm auto
+#   zsh scripts/openarm_pick.zsh --no-prompt     # no terminal: runs until it gets INT or TERM (Studio uses this)
 
 set -euo pipefail
 
 OPENARM_ROS2="${OPENARM_ROS2:-$HOME/Projects/Work/openarm_ros2}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+no_prompt=0
+[[ "${1:-}" == "--no-prompt" ]] && { no_prompt=1; shift; }
 
 # A second copy means two planners and two motor drivers on one robot.
 # Studio's own plan-only MoveIt runs in ROS domain 43 and does not count.
@@ -104,6 +108,7 @@ for i in {1..90}; do
   fi
 done
 
+if (( ! no_prompt )); then
 echo
 echo "Measure camera mount, then sync hand-eye:"
 echo "  edit $OPENARM_ROS2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml"
@@ -117,6 +122,7 @@ echo
 echo "Execute on hardware:"
 echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --arm auto --execute"
 echo
+fi
 
 if [[ "$#" -gt 0 ]]; then
   echo "Running: python3 -m pipeline.execute_pick $*"
@@ -124,6 +130,11 @@ if [[ "$#" -gt 0 ]]; then
   python3 -m pipeline.execute_pick "$@"
   echo "Press Enter to tear down bringup..."
   read -r
+elif (( no_prompt )); then
+  echo "Bringup running (bringup=$bringup_pid move_group=$moveit_pid)."
+  while kill -0 "$bringup_pid" 2>/dev/null && kill -0 "$moveit_pid" 2>/dev/null; do sleep 1; done
+  echo "Part of the bring-up ended by itself. Stopping the rest." >&2
+  exit 1
 else
   echo "Bringup running (bringup=$bringup_pid move_group=$moveit_pid). Press Enter to stop..."
   read -r

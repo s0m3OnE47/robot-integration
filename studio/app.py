@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from studio.engine import LIVE, ROOT, STAGES, Engine, jsonable
+from studio.real_pick import CONFIRM
 
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
@@ -147,11 +148,29 @@ def make_handler(eng: Engine):
             if self.path == "/api/real/start":
                 if eng.busy or not eng.jobs.empty():
                     return self.js({"error": "still working on the previous job"}, 409)
+                if eng.robot.status(True)["state"] == "stopping":
+                    return self.js({"error": "the robot software is stopping. Wait until it is off"}, 409)
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
                 if why:
                     return self.js({"error": why}, 409)
                 eng.real.accept(r["mode"])
                 eng.jobs.put(("real", r["mode"]))
+                return self.js({"ok": True})
+            if self.path in ("/api/robot/start", "/api/robot/stop"):
+                if eng.real.active():
+                    return self.js({"error": "a real run is active. Stop it first"}, 409)
+                yes = r.get("confirm") if isinstance(r.get("confirm"), dict) else {}
+                if self.path.endswith("stop"):
+                    if yes.get("held") is not True:
+                        return self.js({"error": "confirm first that both arms hang or are held"}, 409)
+                    threading.Thread(target=eng.stop_robot, daemon=True).start()    # its result is in the state
+                    return self.js({"ok": True})
+                if not all(yes.get(k) is True for k in CONFIRM):
+                    return self.js({"error": "confirm all three safety points first"}, 409)
+                try:
+                    eng.robot.start()
+                except RuntimeError as e:
+                    return self.js({"error": str(e)}, 409)
                 return self.js({"ok": True})
             if self.path in ("/api/release", "/api/start"):
                 if eng.busy:

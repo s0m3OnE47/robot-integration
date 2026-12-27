@@ -2,7 +2,7 @@
 
 It adds no motion code. ``scripts/auto_session.py`` does the preflight, a new capture, the table check, the plan and
 the guarded motion at 5 % speed; ``scripts/fold_arm.py`` lowers the arm. Both wait for a typed GO before the first
-move. Only the operator's GO button sends that word, and only while the script is asking for it.
+move. ``scripts/bend_elbow.py`` first takes a relaxed elbow off its stop, also after its own GO. Only the operator's GO button sends that word, and only while the script is asking for it.
 """
 from __future__ import annotations
 
@@ -22,9 +22,11 @@ RUNNER = ROOT / "studio" / "robot.zsh"
 OBJECT = "remote control"
 FRESH_S = 600           # a passed live dry run is good for 10 minutes
 GO_S = 120              # an unanswered GO question ends the run without motion
+NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 CONFIRM = ("clear", "beside", "power")
 AUTO = ["scripts/auto_session.py", "--instruction", f"pick up the {OBJECT}", "--prompt", f"{OBJECT}.",
         "--llm", "none", "--speed", "0.05"]
+ELBOW = ["scripts/bend_elbow.py"]
 MODES = {
     "approach": ("Approach only", [*AUTO, "--stop-at", "pregrasp"]),
     "full": ("Full pickup", AUTO),
@@ -77,14 +79,15 @@ def can_fix(up: List[bool], bringup: bool = False) -> str:
         return "Plug in the USB-CAN adapter and switch on the arm power." if not any(here) \
             else "Only one of the two USB-CAN adapters is found. Check the other cable."
     if bringup:                                              # it switched the buses on, so they were lost later
-        return "The USB-CAN adapters dropped off after the bring-up started. Check their USB cable, then press Enter " \
-               "in the bring-up terminal and start it again."
-    return "One CAN bus is down." if any(up) else \
-        "Both adapters are found. Switch on the arm power, then start the bring-up below: it switches the buses on."
+        return "The USB-CAN adapters dropped off after the robot software started. Check their USB cable, then press " \
+               "Stop robot."
+    return "Switched on with the robot software. The arm power must be on."
 
 
 def hardware() -> List[Dict[str, Any]]:
-    """What must be true before a real run. Read-only: nothing is sent on CAN or ROS."""
+    """What must be true before a real run. Read-only: nothing is sent on CAN or ROS.
+
+    ``auto``: not true yet, but the start does it."""
     c = [can_up("can0"), can_up("can1")]
     ctl = process_count(r"^\S*ros2_control_node$")
     plan, talk = planners(), False
@@ -92,16 +95,17 @@ def hardware() -> List[Dict[str, Any]]:
         a = can_packets()
         time.sleep(0.15)
         talk = all(y > x >= 0 for x, y in zip(a, can_packets()))
+    here = all(Path(f"/sys/class/net/can{i}").exists() for i in (0, 1))
+    auto = here and not ctl and not plan
     return [
-        {"ok": all(c), "text": "Arm connected (CAN buses up)",
-         "fix": can_fix(c, ctl > 0)},
-        {"ok": ctl == 1 and plan == 1, "text": "Robot software running (one bring-up)",
-         "fix": "Run zsh scripts/openarm_pick.zsh in a terminal and leave it open." if not ctl
-         else "Parts of an earlier bring-up are still running. Support raised arms, run zsh scripts/teardown.sh, then "
-              "start one bring-up." if ctl > 1 or plan > 1 else "MoveIt is not running. Restart the bring-up."},
-        {"ok": talk, "text": "Motors of both arms are answering",
-         "fix": "No replies from the motors. Without them the joint positions are frozen, old values. Check the arm power, "
-                "then restart the bring-up."},
+        {"ok": all(c), "auto": auto, "text": "Arm connected (CAN buses up)", "fix": can_fix(c, ctl > 0)},
+        {"ok": ctl == 1 and plan == 1, "auto": auto, "text": "Robot software running (one bring-up)",
+         "fix": "Started for you. The motors switch on and hold the arms where they are." if not ctl and not plan
+         else "Parts of an earlier start are still running, or MoveIt is missing. Press Stop robot, then start again."},
+        {"ok": talk, "auto": auto, "text": "Motors of both arms are answering",
+         "fix": "Checked after the robot software has started." if auto else
+         "No replies from the motors. Without them the joint positions are frozen, old values. Check the arm power, "
+         "then press Stop robot and start again."},
     ]
 
 
@@ -111,8 +115,8 @@ def dry_run_ok(run: Dict[str, Any], now: Optional[float] = None) -> Dict[str, An
     age = now - (run.get("finished") or 0)
     ok = (run.get("source") == "live" and OBJECT in str(run.get("prompt", "")).lower() and 0 <= age <= FRESH_S
           and all(s["status"] == "done" for s in run["stages"].values()))
-    return {"ok": bool(ok), "text": "Live dry run of the remote passed, less than 10 minutes ago",
-            "fix": "Press Run live with 'remote control' and wait until every stage is green."}
+    return {"ok": bool(ok), "auto": True, "text": "Live dry run of the remote passed, less than 10 minutes ago",
+            "fix": "Done for you, about 2 minutes. Put the remote on the table, in view of the camera."}
 
 
 def never_left(lines: List[str]) -> bool:
@@ -127,7 +131,7 @@ def refusal(lines: List[str]) -> str:
         m = re.search(r"((?:left|right) joint \d) is at (\S+) deg, outside its safe range \(limit (\S+) deg\)", x)
         if m:
             return (f"{m[1].capitalize()} is at {float(m[2]):.0f}°, past its limit of {float(m[3]):.0f}°, and no move can be "
-                    "planned from there. If the arm hangs: stop the bring-up, turn that joint back by hand, start again")
+                    "planned from there. If the arm hangs: press Stop robot, turn that joint back by hand, start again")
     for x in reversed(lines):
         if "unfold not cleared:" in x:
             why = x.split("unfold not cleared:", 1)[1].split(" (no fallback")[0].strip()
@@ -162,7 +166,7 @@ class RealPick:
         self.helper: Optional[subprocess.Popen] = None
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
         self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False}
-        self.stopped = False
+        self.stopped = self.touched = False                  # touched: a move was started in this run
         self._hw: Any = (0.0, [])
 
     def active(self) -> bool:
@@ -185,7 +189,10 @@ class RealPick:
         if not isinstance(confirm, dict) or not all(confirm.get(k) is True for k in CONFIRM):
             return "confirm all three safety points first"
         self._hw = (0.0, [])                                 # look again, not at the cached answer
-        return next((r["fix"] for r in self.requirements(run, mode) if not r["ok"]), None)
+        rows = self.requirements(run, mode)
+        if mode == "lower" and any(r.get("auto") and not r["ok"] for r in rows):
+            return NOT_HELD
+        return next((r["fix"] for r in rows if not r["ok"] and not r.get("auto")), None)
 
     # -- the run (worker thread) ---------------------------------------------------
     def _start_helper(self) -> None:
@@ -212,23 +219,38 @@ class RealPick:
 
     def accept(self, mode: str) -> None:
         """Called when the request is accepted, so Stop works from the first moment."""
-        self.stopped = False
-        self.set(phase="starting", mode=mode, message="Freeing the camera and GPU", lines=[])
+        self.stopped = self.touched = False
+        self.set(phase="starting", mode=mode, message="Starting", lines=[])
 
-    def run(self, mode: str) -> None:
+    def say(self, message: str) -> None:
+        """What a step before the robot script does."""
+        if not self.stopped:
+            self.set(message=message)
+
+    def fail(self, why: str) -> None:
+        if not self.stopped:
+            self.set(phase="failed", message=f"{why}. " + (
+                "The arm holds where it is" if self.touched else "Nothing moved"))
+
+    def bend(self) -> bool:
+        """Take the elbow off its stop, if it rests there. True when the way is free for the real run."""
+        return self.run("elbow", ELBOW)
+
+    def run(self, mode: str, args: Optional[List[str]] = None) -> bool:
         if self.stopped:
-            return
+            return False
         self.set(message="Connecting the Stop button to the arm")
         code = None
         try:
             self._start_helper()
             with self.lock:
                 if self.stopped:
-                    return
-                self.proc = subprocess.Popen(self.command(MODES[mode][1]), cwd=ROOT, stdin=subprocess.PIPE,
+                    return False
+                self.proc = subprocess.Popen(self.command(args or MODES[mode][1]), cwd=ROOT, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
-            self.set(phase="checking", message="Checking, capturing and planning. The arm is not moving")
+            self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
+                     else "Checking, capturing and planning. The arm is not moving")
             for line in self.proc.stdout:
                 self._line(line.rstrip())
             code = self.proc.wait()
@@ -240,6 +262,8 @@ class RealPick:
                 self.stop("Studio was closed")
             if self.stopped:
                 pass                                          # stop() writes the result
+            elif code == 0 and mode == "elbow":
+                self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
                 self.set(phase="done", message={
                     "approach": "The arm is holding above the remote", "lower": "The arm is down",
@@ -256,15 +280,17 @@ class RealPick:
                 if never_left(self.state["lines"]):
                     self.set(raised=False, message=f"The arm did not move and still hangs. {refusal(self.state['lines'])}")
                 elif not moved and refusal(self.state["lines"]):
-                    self.set(message=f"Nothing moved. {refusal(self.state['lines'])}")
+                    self.set(message=f"The arm did not leave its place. {refusal(self.state['lines'])}")
             self._close()
+        return code == 0 and not self.stopped
 
     def _line(self, line: str) -> None:
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
         self.bump()
         if "Type GO and press Enter" in line and self.state["phase"] == "checking":
-            self.set(phase="waiting_go", message="Ready. The arm moves when you press GO")
+            self.set(phase="waiting_go", message="First the left elbow bends about 4°, off its stop. It moves when you "
+                     "press GO" if "elbow" in line else "Ready. The arm moves when you press GO")
             p = self.proc
             t = threading.Timer(GO_S, lambda: p is self.proc and self.state["phase"] == "waiting_go" and self.stop(
                 "No GO in 2 minutes. Nothing moved"))
@@ -283,7 +309,10 @@ class RealPick:
             self.state["phase"] = "moving"
             self.proc.stdin.write("GO\n")
             self.proc.stdin.flush()
-        self.set(message="The arm is moving", raised=True)
+            elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
+            self.touched = True
+        self.set(message="The left elbow is bending" if elbow else "The arm is moving",
+                 raised=self.state["raised"] or not elbow)
         return None
 
     # -- stop --------------------------------------------------------------------------
@@ -314,7 +343,8 @@ class RealPick:
         r = self._ask_stop()
         left = r is not None and any("left_joint_trajectory" in a for a in r["answered"])
         if was != "moving":
-            self.set(phase="stopped", message=why if why != "Stopped" else "Stopped. Nothing had moved")
+            self.set(phase="stopped", message=why if why != "Stopped" else
+                     "Stopped. The arm holds its position" if self.touched else "Stopped. Nothing had moved")
         elif left:
             self.set(phase="stopped", message="Stopped. The arm holds its position. Keep its power and bring-up on")
         else:
