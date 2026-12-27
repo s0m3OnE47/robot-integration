@@ -60,6 +60,8 @@ SHOULDER_Z = 0.697                       # shoulder motor centre, body frame
 TABLE_DROP_M = 0.450                     # shoulder motor centre down to the table top, by tape, 2026-12-27
 TABLE_SD_M = 0.003
 MIN_POSES = 12
+REPEATS, MIN_REPEATS = 5, 3             # poses visited again at the end, to see whether the block slipped
+MAX_SLIP_MM = 3.0
 # The hand was found 34 mm lower than the joints say (2026-12-27), so believed clearance must cover that
 SERIES_CLEARANCE_M = 0.080
 
@@ -366,8 +368,30 @@ class MarkerSolver:
         return out
 
 
+def slip_mm(s: MarkerSolver, fit: Fit, pairs: Sequence[Tuple[Shot, Shot]]) -> float:
+    """How far the marker moved in the hand between the first and the second visit of the same poses.
+
+    One shift for all pairs, from the *change* of the corners: what a single view gets wrong is much the same on
+    both visits and drops out, and several views together fix the depth that one view hardly sees. More pictures of
+    one view would not help, each is already the median of ten.
+    """
+    def px(shot: Shot, x: np.ndarray) -> np.ndarray:
+        M = fit.mount @ make_T(rotvec_to_R(x[3:]), x[:3])
+        return s.predict(shot.q, s.model.gravity_torques(shot.q), fit.delta, fit.bend, M, fit.cam).ravel()
+
+    zero, eps = np.zeros(6), 1e-5
+    A = np.concatenate([np.stack([(px(b, e) - px(b, -e)) / (2 * eps) for e in np.eye(6) * eps], 1) for _a, b in pairs])
+    y = np.concatenate([(b.px - a.px).ravel() - px(b, zero) + px(a, zero) for a, b in pairs])
+    x = zero
+    for _ in range(20):                                    # Huber: one badly found corner must not decide
+        e = np.abs(y - A @ x)
+        w = np.minimum(1.0, 1.5 * max(float(np.median(e)), 0.05) / np.maximum(e, 1e-9))
+        x = np.linalg.lstsq(A * np.sqrt(w)[:, None], y * np.sqrt(w), rcond=None)[0]
+    return float(np.linalg.norm(x[:3]) * 1000)
+
+
 def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequence[Shot], *,
-            repeat: Optional[Shot] = None, stops: Optional[Dict[int, float]] = None,
+            repeat: Sequence[Shot] = (), stops: Optional[Dict[int, float]] = None,
             pose: Optional[Sequence[float]] = None, table_seen: Optional[Sequence[float]] = None,
             table_z: float = SHOULDER_Z - TABLE_DROP_M) -> Dict[str, Any]:
     """Fit on ``shots``, test on the ``check`` poses the fit never saw, and say whether to trust it."""
@@ -382,21 +406,18 @@ def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequenc
     seen = (np.asarray(cam.T_body_cam) @ fit.cam.T_cam_body @ real)[:3] - model.tcp_pose(q)[:3, 3]
     miss = s.misses_mm(fit, check)
     err = float(np.sqrt(np.mean(np.square(miss)))) if miss else float("nan")
-    slip = None
-    if repeat is not None:
-        a = next((x for x in [*shots, *check] if x.name == repeat.name), None)
-        if a is not None:                                  # the arm rests a little differently: compare in the hand
-            Ta, Tb = (np.linalg.inv(model.fk(x.q)[s.hand]) @ marker_pose(fit.cam, x.px) for x in (a, repeat))
-            slip = float(np.linalg.norm(Ta[:3, 3] - Tb[:3, 3]) * 1000)
+    seen_before = {x.name: x for x in [*shots, *check]}
+    pairs = [(seen_before[x.name], x) for x in repeat if x.name in seen_before]
+    slip = slip_mm(s, fit, pairs) if len(pairs) >= MIN_REPEATS else None
     problems = []
     if len(shots) < MIN_POSES:
         problems.append(f"only {len(shots)} usable poses, {MIN_POSES} are needed")
     if not miss or not err <= 3.0:
         problems.append("no test poses" if not miss else f"the test poses miss by {err:.1f} mm, more than 3 mm")
-    if slip is not None and slip > 3.0:
+    if slip is not None and slip > MAX_SLIP_MM:
         problems.append(f"the marker moved {slip:.1f} mm in the gripper during the series")
     if slip is None:
-        problems.append("the first pose was not repeated, so a slipping marker would go unnoticed")
+        problems.append(f"poses measured twice: {len(pairs)}, {MIN_REPEATS} are needed to see whether the block slipped")
     move = np.asarray(fit.cam.T_body_cam)[:3, 3] - np.asarray(cam.T_body_cam)[:3, 3]
     R = np.asarray(fit.cam.T_body_cam)[:3, :3] @ np.asarray(cam.T_body_cam)[:3, :3].T
     turn = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(R)) - 1) / 2))))
@@ -410,7 +431,7 @@ def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequenc
     if min(fit.bend) < -0.0015:
         problems.append("the fit says a joint bends upward under load, which is not possible")
     return {"ok": not problems, "problems": problems, "fit": fit.to_dict(), "poses": len(shots),
-            "test_miss_mm": round(err, 2), "slip_mm": None if slip is None else round(slip, 2),
+            "test_miss_mm": round(err, 2), "slip_mm": None if slip is None else round(slip, 2), "repeated": len(pairs),
             "tip_shift_mm": [round(float(v), 1) for v in shift],
             "tip_shift_from_offsets_mm": [round(float(v), 1) for v in only],
             "tip_shift_from_bending_mm": [round(float(v), 1) for v in shift - only],
@@ -586,7 +607,7 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
     shots: Dict[str, Shot] = {}
     data: Dict[str, Any] = {"camera": cam.to_dict(), "table_seen": table_seen,
                              "arm": guard.guard.arm, "started": time.strftime("%F %T"),
-                            "shots": [], "skipped": [], "repeat": None}
+                            "shots": [], "skipped": [], "repeat": []}
 
     def save() -> None:
         data["shots"] = [s.to_dict() for s in shots.values()]
@@ -666,9 +687,9 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
             return end("STOPPED: the planner did not accept the block in the hand.", FAILED)
         guard.holding = True
         if not go(f"Step back. The arm now visits {len(poses)} poses, slowly, "
-                  f"about {max(1, round(len(poses) / 6))} minutes."):
+                  f"about {max(1, round((len(poses) + REPEATS) / 6))} minutes."):
             return end("Not GO. The arm keeps the block.", DECLINED)
-        first: Optional[Tuple[str, np.ndarray]] = None
+        again: List[Tuple[str, np.ndarray]] = []           # the earliest poses: a later slip shows at all of them
         for i, (name, q) in enumerate(poses, 1):
             log(f"pose {i} of {len(poses)}")
             try:
@@ -685,17 +706,26 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
             if s is None:
                 data["skipped"].append({"name": name, "why": "not measured"})
                 continue
-            first = first or (name, q)
+            if len(again) < REPEATS:
+                again.append((name, q))
             shots[name] = s
             save()
-        if first is not None:
-            log("back to the first pose, to see whether the block slipped")
+        if again:
+            log(f"back to the first {len(again)} poses, to see whether the block slipped")
+        for name, q in again:
             try:
-                visit(*first)
-                again = shoot(first[0])
-                data["repeat"] = None if again is None else again.to_dict()
+                visit(name, q)
             except NotSent as exc:
-                log(f"  no safe way back to it ({exc})")
+                log(f"  {name}: no safe way back to it ({exc})")
+                continue
+            if not still_held():
+                save()
+                attach(False)
+                return end("STOPPED: the block is no longer in the gripper.", FAILED)
+            s = shoot(name)
+            if s is not None:
+                data["repeat"].append(s.to_dict())
+                save()
         save()
         ex.move_joints("loading pose", list(q_load))
         log(f"{len(shots)} poses measured. Saved: {out}")
@@ -712,12 +742,13 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
     return OK
 
 
-def split(data: Dict[str, Any]) -> Tuple[List[Shot], List[Shot], Optional[Shot]]:
-    """Saved series -> poses to fit, poses to test (named check*), repeated first pose."""
+def split(data: Dict[str, Any]) -> Tuple[List[Shot], List[Shot], List[Shot]]:
+    """Saved series -> poses to fit, poses to test (named check*), poses measured a second time."""
     s = [Shot.from_dict(d) for d in data["shots"]]
-    rep = data.get("repeat")
+    rep = data.get("repeat") or []
+    rep = [rep] if isinstance(rep, dict) else rep           # until 2026-12-28 only the first pose was repeated
     return ([x for x in s if not x.name.startswith("check")], [x for x in s if x.name.startswith("check")],
-            Shot.from_dict(rep) if rep else None)
+            [Shot.from_dict(d) for d in rep])
 
 
 # --- synthetic data, for the tests and the simulator -----------------------------------------------------

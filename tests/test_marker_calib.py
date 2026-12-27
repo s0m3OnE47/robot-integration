@@ -60,7 +60,7 @@ def test_the_solver_finds_offsets_bending_and_the_camera(rig):
     data = {"shots": [s.to_dict() for s in series(rig)]}
     fit, check, _ = mc.split(json.loads(json.dumps(data)))
     assert len(fit) == 20 and len(check) == 4
-    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[0], stops={6: DELTA[5], 7: DELTA[6]},
+    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[:5], stops={6: DELTA[5], 7: DELTA[6]},
                    table_seen=rig.table)
     assert r["ok"], r["problems"]
     got = [r["fit"]["delta_deg"][f"J{j}"] for j in range(1, 8)]
@@ -74,20 +74,47 @@ def test_the_solver_finds_offsets_bending_and_the_camera(rig):
 
 def test_without_the_table_the_camera_tilt_is_not_trusted(rig):
     fit, check, _ = mc.split({"shots": [s.to_dict() for s in series(rig)]})
-    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[0])
+    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[:5])
     assert r["test_miss_mm"] < 2.0 and r["problems"] == [
         "the table height is missing, so the camera's tilt and J1 cannot be told apart"]
+
+
+def again(rig, move=0.0, noise=0.7, seed=1, n=mc.REPEATS):
+    """Second visit of the first poses, with the block shifted by ``move`` m in a random direction."""
+    rng = np.random.default_rng(seed)
+    d = rng.normal(size=3)
+    fit = mc.Fit(DELTA, BEND, rig.true.mount @ mc.make_T(np.eye(3), move * d / np.linalg.norm(d)), 0, 0, 0)
+    return [mc.Shot(s, corners(rig, s, rng, fit, noise), n_) for n_, q in rig.poses[:n] for s in [mc.settled(rig.gm, q)]]
+
+
+def test_a_slip_is_told_from_picture_noise(rig):
+    s = mc.MarkerSolver(rig.m, rig.cam, table_seen=rig.table)
+    first = series(rig)
+    fit = s.solve(first)
+    first = again(rig, seed=99)                            # as noisy as the worst pictures of 2026-12-28
+    still = [mc.slip_mm(s, fit, list(zip(first, again(rig, 0, seed=k)))) for k in range(20)]
+    moved = [mc.slip_mm(s, fit, list(zip(first, again(rig, 0.006, seed=k)))) for k in range(20)]
+    assert max(still) < mc.MAX_SLIP_MM < min(moved) and abs(np.median(moved) - 6) < 1
 
 
 def test_a_slipped_block_or_too_few_poses_is_not_a_good_result(rig):
     shots = series(rig)
     fit, check = [s for s in shots if s.name.startswith("pose")], [s for s in shots if s.name.startswith("check")]
-    moved = mc.Fit(DELTA, BEND, rig.true.mount @ mc.make_T(np.eye(3), [0.006, 0, 0]), 0, 0, 0)
-    again = mc.Shot(fit[0].q, corners(rig, fit[0].q, np.random.default_rng(1), moved), fit[0].name)
-    slipped = mc.analyse(rig.m, rig.cam, fit, check, repeat=again, table_seen=rig.table)
+    ok = again(rig, noise=0.3)
+
+    def result(fit, repeat):
+        return mc.analyse(rig.m, rig.cam, fit, check, repeat=repeat, table_seen=rig.table)
+    assert result(fit, ok)["ok"]
+    slipped = result(fit, again(rig, 0.006, noise=0.3))
     assert not slipped["ok"] and slipped["slip_mm"] > 3 and "moved" in slipped["problems"][0]
-    assert not mc.analyse(rig.m, rig.cam, fit, check, table_seen=rig.table)["ok"]
-    assert not mc.analyse(rig.m, rig.cam, fit[:8], check, repeat=fit[0], table_seen=rig.table)["ok"]
+    few = result(fit, ok[:2])
+    assert not few["ok"] and few["slip_mm"] is None and few["problems"][0].startswith("poses measured twice: 2,")
+    assert not result(fit[:8], ok)["ok"]
+
+
+def test_an_older_series_with_one_repeated_pose_still_loads(rig):
+    d = {"shots": [s.to_dict() for s in series(rig)]}
+    assert [len(mc.split({**d, "repeat": r})[2]) for r in (None, d["shots"][0], d["shots"][:5])] == [0, 1, 5]
 
 
 # --- pictures --------------------------------------------------------------------------------------------
@@ -198,7 +225,9 @@ def run(rig, tmp_path, arm, answers=("GO",) * 9, slip_at=None, scene_ok=True, se
         name = arm.moves[-1]
         if not (arm.block and seen(name)):
             return None, 0.0
-        return corners(rig, mc.settled(rig.gm, arm.q), rng), 0.1
+        gone = slip_at in arm.moves                        # from this pose on the block sits 6 mm further along
+        fit = mc.Fit(DELTA, BEND, rig.true.mount @ mc.make_T(np.eye(3), [0.006, 0, 0]), 0, 0, 0) if gone else None
+        return corners(rig, mc.settled(rig.gm, arm.q), rng, fit), 0.1
 
     code = mc.run_collect(arm, guard, look, rig.cam, rig.poses, rig.q0, tmp_path / "series.json",
                           scene_ok=lambda: scene_ok, attach=lambda on: attached.append(on) or True,
@@ -213,13 +242,23 @@ def test_a_whole_series_measures_solves_and_gives_the_block_back(rig, tmp_path):
     assert arm.moves[0] == "unfold" and arm.moves[1] == arm.moves[-1] == "loading pose"
     assert r.attached == [True, False] and not r.guard.holding and arm.finger == 0.044
     d = json.loads((tmp_path / "series.json").read_text())
-    assert len(d["shots"]) == 23 and d["skipped"] == [{"name": "pose 3", "why": "not measured"}] and d["repeat"]
+    assert len(d["shots"]) == 23 and d["skipped"] == [{"name": "pose 3", "why": "not measured"}]
+    order = [m for m in arm.moves if m not in ("unfold", "loading pose")]
+    assert order[-5:] == [m for m in order if m != "pose 3"][:5] == [s["name"] for s in d["repeat"]]
     out = []
     assert script.solve_file(tmp_path / "series.json", log=out.append) == 0
     text = "\n".join(out)
     assert "RESULT: good. Nothing has been applied" in text
     res = json.loads((tmp_path / "result.json").read_text())
     assert np.allclose([res["fit"]["delta_deg"][f"J{j}"] for j in range(1, 6)], np.degrees(DELTA[:5]), atol=0.4)
+
+
+def test_a_block_that_slips_on_the_way_spoils_the_result(rig, tmp_path):
+    r = run(rig, tmp_path, FakeArm(rig), slip_at=rig.poses[14][0])
+    assert r.code == mc.OK
+    out = []
+    assert script.solve_file(tmp_path / "series.json", log=out.append) == 1
+    assert "mm in the gripper during the series" in out[-1]
 
 
 @pytest.mark.parametrize("n,moves,holding", [(0, 0, False), (1, 2, False), (2, 2, True)])

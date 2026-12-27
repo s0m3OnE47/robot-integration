@@ -226,6 +226,8 @@ def show(rep: Dict[str, Any], log: Any = print) -> None:
         log(f"Table top: camera as stored {rep['table']['seen'][2] * 1000:.0f} mm, tape {rep['table']['tape_z'] * 1000:.0f} mm, "
             f"camera as fitted {rep['table']['fitted_z'] * 1000:.0f} mm.")
     log(f"Test poses that the fit never saw: {rep['test_miss_mm']:.1f} mm off after the correction.")
+    if rep["slip_mm"] is not None:
+        log(f"Block in the gripper: moved {rep['slip_mm']:.1f} mm, from {rep['repeated']} poses measured twice.")
     log("RESULT: good. Nothing has been applied to the robot." if rep["ok"]
         else "RESULT: not good enough to use: " + "; ".join(rep["problems"]) + ".")
 

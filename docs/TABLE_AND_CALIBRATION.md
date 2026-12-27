@@ -119,7 +119,7 @@ plate on top of the two fingers and a 40 x 24 mm peg between the fingertips. The
 56 mm) is glued to the plate. `python3 scripts/fiducial_calib.py block` writes the STL and the marker page to
 `outputs/fiducial_calib/print`. Print the STL marker face down, no supports.
 
-**Series.** 20 poses to fit, 4 the fit never sees, and the first pose again to notice a slipping block. Each is planned by
+**Series.** 20 poses to fit, 4 the fit never sees, and the first 5 again to notice a slipping block. Each is planned by
 MoveIt, checked by the trajectory guard and sent at speed 0.05. While the block is held the hand and the block also
 keep 80 mm from the table. The arm comes up 12 cm over the usual home, which is too close to the table for an
 arm that is 34 mm low. Four parts, each with its own GO: rise, close on the block, measure, open.
@@ -156,8 +156,12 @@ on a lower setting. 35 N is about 3 Nm, what the motor can hold for long. The pi
 
 Leaving out one pose at a time, the miss is 2.5 mm rms, 5.5 mm at worst. **The result is still rejected**: the slip check reads
 3.03 mm and the limit is 3.0. That check compares two single pictures. With the corner noise of those two (0.6 to 0.8 px)
-a block that did not move reads over 3 mm in about 6 of 10 simulated tries, so it shows neither a slip nor its absence. It
-needs more pictures at the repeated pose, not a higher limit. Nothing has been applied to the robot.
+a block that did not move reads over 3 mm in about 6 of 10 simulated tries, so it shows neither a slip nor its absence. Nothing has been applied to the robot.
+
+**Slip check since then:** the limit is still 3 mm, but the shift is now one fit over the first 5 poses, measured twice (at least 3).
+More pictures of one pose would not help: each is already the median of 10, and the error is in the view. Simulated with 0.7 px
+noise, a still block reads 0.5 mm and never failed in 150 tries, a 4 mm slip was always caught. This run repeated only one pose,
+so it stays rejected and the series has to be run again. Not yet run on the arm.
 
 If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 
