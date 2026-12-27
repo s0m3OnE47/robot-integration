@@ -323,3 +323,34 @@ def test_one_click_cleans_up_and_connects(app, tmp_path, monkeypatch, problem):
         assert w.timer.isActive()
     w.close()
     assert not w.isVisible()
+
+
+def test_larger_text_fits_and_can_be_changed(window, app):
+    assert window.text_size == gui.TEXT_SIZE > 1
+    window.resize(1600, 1120)
+    for step in (0, *[1]*5):
+        window.change_text_size(step) if step else None
+        for index in range(len(window.rows)):
+            window.index = index
+            window.show_step()
+            app.processEvents()
+            page = window.pages.currentWidget()
+            assert page.horizontalScrollBar().maximum() == 0, (window.text_size, window.rows[index].key)
+            assert page.verticalScrollBar().maximum() == 0, (window.text_size, window.rows[index].key)
+    assert window.text_size == gui.TEXT_SIZES[-1]       # stops at the largest size
+    window.change_text_size(-1)
+    assert window.text_size == gui.TEXT_SIZES[-2]
+
+
+def test_the_swing_is_shown_while_the_arm_still_moves(app, tmp_path, monkeypatch):
+    w = gui.Window("left", True, tmp_path)
+    row = next(i for i, r in enumerate(w.rows) if r.key == "move0")
+    q = np.r_[w.model.guide_rest, 0.]
+    q[0] -= 7*guide.D
+    w.reader = SimpleNamespace(read_all=lambda: q, close=lambda: None)
+    w.index = row
+    w.show_step()
+    w.poll()
+    assert w.hint.text() == "J1: 7° now, aim for about 10°. Then hold still."
+    assert not w.next.isEnabled()
+    w.close()

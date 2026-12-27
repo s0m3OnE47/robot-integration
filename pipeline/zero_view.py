@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from .droop import BIMANUAL_URDF
@@ -349,6 +349,7 @@ class ArmView(QWidget):
         self.projection = None
         self._hd = None
         self._hd_error = None
+        self.text_size = 1.
         with np.load(BIMANUAL_URDF.with_name("zero_guide.npz"), allow_pickle=False) as data:
             self.digest = str(data["digest"])
             names = sorted({k[:-len("__points")] for k in data.files if k.endswith("__points")})
@@ -380,6 +381,21 @@ class ArmView(QWidget):
             except Exception as exc:
                 self._hd_error = exc
         self.show_pose(hanging(model))
+
+    def set_text_size(self, size):
+        self.text_size = size
+        self.update()
+
+    def label(self, p, x, y, text, colour=INK, size=12, bold=False, right=False):
+        """Text at the chosen size. ``right`` ends it at x and returns where it starts."""
+        size = round(size*self.text_size)
+        if right:
+            font = QFont("DejaVu Sans")
+            font.setPixelSize(size)
+            font.setBold(bold)
+            x -= QFontMetricsF(font).horizontalAdvance(text)
+        label(p, x, y, text, colour, size, bold)
+        return x
 
     def set_focus(self, enabled):
         self.focus = bool(enabled)
@@ -501,16 +517,17 @@ class ArmView(QWidget):
             p.drawEllipse(point(centre), 6, 6)
             p.setBrush(QColor(MOTOR))
             p.drawEllipse(point(centre), 2, 2)
-            p.drawRoundedRect(QRectF(x-21, y-13, 42, 26), 8, 8)
-            label(p, x-9, y+5, f"J{j}", "#ffffff", 14, True)
+            k = self.text_size
+            p.drawRoundedRect(QRectF(x-21*k, y-13*k, 42*k, 26*k), 8, 8)
+            self.label(p, x-9*k, y+5*k, f"J{j}", "#ffffff", 14, True)
         else:
             self._target(p, uv, tcp[:3, 3], region)
         p.restore()
-        label(p, 18, 25, self.model.arm.upper()+" ARM", INK, 13, True)
-        label(p, 18, 46, self.status, MUTED, 12)
+        self.label(p, 18, 25, self.model.arm.upper()+" ARM", INK, 13, True)
+        self.label(p, 18, 49, self.status, MUTED, 12)
         if j:
-            label(p, w-175, 25, "●  Motor", MOTOR, 13, True)
-            label(p, w-92, 25, "●  Range" if self.fixture else "➜  Move", MOTION, 13, True)
+            x = self.label(p, w-18, 25, "●  Range" if self.fixture else "➜  Move", MOTION, 13, True, True)
+            self.label(p, x-16, 25, "●  Motor", MOTOR, 13, True, True)
         if self.fixture:
             note = "Isolated reference only   •   No mounted path"
         elif self.goal is not None:
@@ -522,7 +539,7 @@ class ArmView(QWidget):
             note = "Dashed line = starting pose"
         else:
             note = "Body coordinates"
-        label(p, 17, h-17, note, MUTED, 12)
+        self.label(p, 17, h-17, note, MUTED, 12)
         if not self.fixture:
             origin = np.array([w-52., h-86.])
             for i, title in enumerate("XYZ"):
@@ -530,7 +547,7 @@ class ArmView(QWidget):
                 if np.linalg.norm(d) > .1:
                     stroke(p, "#647e95", 2)
                     p.drawLine(point(origin), point(origin+d*22))
-                    label(p, *(origin+d*33+[-4, 4]), title, MUTED, 11, True)
+                    self.label(p, *(origin+d*33+[-4, 4]), title, MUTED, 11, True)
 
     def _paint_surfaces(self, p, w, h, frames, basis, scale, shift, active):
         if self._hd is None:
@@ -650,9 +667,9 @@ class ArmView(QWidget):
         stroke(p, MOTION, 2)
         p.setBrush(QColor(MOTION))
         p.drawEllipse(QPointF(x, y), 6, 6)
-        label(p, 25, y+28, f"{np.degrees(low):+.1f}°", MUTED)
-        label(p, w-78, y+28, f"{np.degrees(high):+.1f}°", MUTED)
-        label(p, w/2-60, y+28, "Reference range", MOTION, 12, True)
+        self.label(p, 25, y+28, f"{np.degrees(low):+.1f}°", MUTED)
+        self.label(p, w-25, y+28, f"{np.degrees(high):+.1f}°", MUTED, right=True)
+        self.label(p, w/2-60*self.text_size, y+28, "Reference range", MOTION, 12, True)
 
     def _target(self, p, uv, tcp, region):
         now = uv(tcp)
@@ -675,11 +692,12 @@ class ArmView(QWidget):
 
     def _pin_label(self, p, pin, text, colour, offset):
         direction = 1 if pin[0] < self.width()*.60 else -1
-        x = pin[0] + direction*77
+        k = self.text_size
+        x = pin[0] + direction*77*k
         y = np.clip(pin[1] + offset, 75, self.height()-56)
         stroke(p, colour, 1.5)
         p.drawLine(point(pin + [direction*12, 0]), point([x, y]))
         p.setBrush(QColor("#ffffff"))
-        width = 86 if text == "Off screen" else 70
-        p.drawRoundedRect(QRectF(x-width/2, y-12, width, 24), 7, 7)
-        label(p, x-width/2+9, y+4, text, colour, 12, True)
+        width = (86 if text == "Off screen" else 70)*k
+        p.drawRoundedRect(QRectF(x-width/2, y-12*k, width, 24*k), 7, 7)
+        self.label(p, x-width/2+9*k, y+4*k, text, colour, 12, True)

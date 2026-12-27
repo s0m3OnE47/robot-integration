@@ -27,6 +27,14 @@ GRIPPER_RANGE_TOL_RAD = .15
 SETTLES = ("base", "rest0", "rest1", "rest3")
 GRIPPER_KEYS = ("close8", "open8", "reclose8", "reopen8")
 
+# Gravity pulls the hanging shoulder back with about 0.2 Nm per degree, and the
+# limp motor resists with about 1 Nm. A 5° swing just stays where it is put.
+# The straight arm meets the desk about 14° forward (12° with the elbow 2° bent),
+# so 10° is the useful swing. Both sides use the same one: friction cancels.
+SWING_DEG = 10
+SWING_RANGE_DEG = {"move0": (8, 12), "move1": (8, 16)}  # forward, back
+OTHER_JOINT_DEG = 8
+
 # Recorded physical stops from config/static_scene.yaml:56–64. A missing
 # endpoint uses the URDF design reference, never a measured operating cap.
 _LEFT_PHYSICAL_STOPS = {
@@ -112,9 +120,10 @@ def steps(model):
         (1, "forward", 1), (1, "back", -1), (2, "outward", 1), (2, "inward", -1),
     ]):
         target = rest.copy()
-        target[j-1] += jc.expected_sign(model, j, rest) * sign * 5*D
-        cue = (f"Support the forearm. Move {direction} a few degrees only while clear. "
-               "Stop before the desk, body or stand. Skip if there is insufficient space.")
+        target[j-1] += jc.expected_sign(model, j, rest) * sign * SWING_DEG*D
+        cue = (f"Support the forearm and swing the straight arm {direction} by about {SWING_DEG}°. "
+               + ("Stop before the hand reaches the desk. " if n == 0 else "Stop before the stand. ")
+               + "Hold it there. Skip if there is no space.")
         if j == 2:
             # A 4° inward excursion past hanging contacts the V1 stand with
             # either hand. Use a single outward swing and measure its return.
@@ -127,8 +136,11 @@ def steps(model):
         if n == 2:
             continue
         rows.append(Step(f"rest{n}", j, "Let it settle",
-                         "Guide the arm back toward vertical and let gravity settle it. "
-                         "Keep a hand ready to support it. Record once still.", rest.copy(), "rest"))
+                         "Lower the arm slowly and let go when it stops by itself. Do not push it to "
+                         "vertical. If it sticks, tap the upper arm lightly so it drops. It may stop a few "
+                         "degrees short: the forward and back stops are averaged." if j == 1 else
+                         "Ease the arm back toward the body and let go where it stays by itself. "
+                         "Do not let it swing into the stand.", rest.copy(), "rest"))
 
     bent = rest.copy()
     bent[3] = 9*D
@@ -233,6 +245,24 @@ def steps(model):
     return rows
 
 
+def _wrong_joint(delta, i):
+    """Catch a mixed-up joint. Each motor has its own encoder, so a small drift elsewhere is harmless."""
+    other = np.abs(delta[:7])
+    other[i] = 0
+    k = int(np.argmax(other))
+    if other[k] > max(OTHER_JOINT_DEG*D, min(20*D, .5*abs(delta[i]))):
+        return f"J{k+1} moved {other[k]/D:.0f}°. Hold it, move only J{i+1}, and try again."
+    return ""
+
+
+def _hanging_shoulder(captured):
+    """J1 from both sides of vertical, so its friction cancels. J2 only settles from outside."""
+    ref = sample(captured["rest3"])[:2].copy()
+    if "rest0" in captured and "rest1" in captured:
+        ref[0] = (sample(captured["rest0"])[0] + sample(captured["rest1"])[0])/2
+    return ref
+
+
 def _endpoint_problem(row, q, captured, model, neutral_key):
     j = row.joint
     i = j-1
@@ -245,17 +275,17 @@ def _endpoint_problem(row, q, captured, model, neutral_key):
         return "Record the preceding neutral reference first."
     initial = sample(initial)
     delta = q - initial
-    if np.max(abs(np.delete(delta[:7], i))) > 3*D or abs(delta[7]) > GRIPPER_REPEAT_RAD:
-        return "Another joint moved. Secure the other links and repeat the reference."
     if row.kind == "centre":
         if f"low{j}" not in captured or f"high{j}" not in captured:
             return "Record both physical endpoints before rechecking the reference."
-        if abs(delta[i]) > 2*D:
-            return "The neutral reference was not repeatable within 2°."
+        if abs(delta[i]) > 4*D:
+            return (f"J{j} is {abs(delta[i])/D:.1f}° from where it was centred before. "
+                    "Line up the same marks within 4°.")
         if j in TWOSIDED:
             midpoint = (captured[f"low{j}"][i] + captured[f"high{j}"][i])/2
-            if abs(q[i] - midpoint) > 3*D:
-                return "The marked centre differs from the endpoint midpoint by over 3°."
+            if abs(q[i] - midpoint) > 5*D:
+                return (f"J{j} is {abs(q[i]-midpoint)/D:.1f}° from the middle of its two stops. "
+                        "Check the marks and both stops.")
         return ""
 
     is_high = row.kind == "high"
@@ -269,7 +299,11 @@ def _endpoint_problem(row, q, captured, model, neutral_key):
     endpoint = upper[i] if is_high else lower[i]
     from_reference = abs(endpoint - initial[i])
     if sign*delta[i] < max(2*D, .6*from_reference) or abs(q[i] - endpoint) > tolerance:
-        return "This endpoint is inconsistent with the reference range. Stop and review the physical reference."
+        return (f"J{j} reads {q[i]/D:+.1f}°, but this stop is expected near {endpoint/D:+.1f}°. "
+                "Turn it to the stop without forcing it, or skip and review the reference.")
+    other = _wrong_joint(delta, i)
+    if other:
+        return other
     if is_high and q[i] <= sample(captured[f"low{j}"])[i]:
         return "The recorded endpoints are reversed."
     if j == 4 and row.kind == "low" and "straight" in captured:
@@ -284,32 +318,46 @@ def _wrist_clearance_problem(row, arm, captured, model):
         return "Record the earlier clearance checks first. Skip if unsure."
     if "rest3" not in captured:
         return "Record the relaxed shoulder reference first."
-    ref = sample(captured["rest3"])[:2]
-    deviation = (arm[:2] - ref) - (row.target[:2] - model.guide_rest[:2])
-    if np.max(abs(deviation)) > 3*D or abs(arm[3]) > 5*D:
-        return "Support the arm out to the side, clear of the desk. Skip if unsure."
-    if row.kind == "clear" and np.max(abs(arm[2:])) > 6*D:
-        return "Keep the elbow straight and wrist centred. Skip if unsure."
+    # Checked against the desk, stand and other arm for J2 12-40° out and J1 11-18°
+    # back, with full wrist sweeps, 10° of elbow bend and 8° of twist.
+    moved = (arm[:2] - _hanging_shoulder(captured)) / D
+    out = moved[1] * jc.expected_sign(model, 2, model.guide_rest)
+    back = -moved[0] * jc.expected_sign(model, 1, model.guide_rest)
+    if not 14 <= out <= 34:
+        return f"The arm is {out:.0f}° out to the side. Hold it at about 22° (14° to 34°)."
+    if row.key in ("out", "unback"):
+        if abs(back) > OTHER_JOINT_DEG:
+            return f"The arm is {abs(back):.0f}° {'back' if back > 0 else 'forward'}. Let J1 hang straight down."
+    elif not 11 <= back <= 17:
+        return f"The arm is {back:.0f}° back. Hold it at about 14° (11° to 17°), clear of the desk."
+    if abs(arm[3]) > 8*D:
+        return f"The elbow is bent {abs(arm[3])/D:.0f}°. Straighten it to under 8°."
+    centred = (2, 4) if row.kind != "clear" else (2, 4, 5, 6)
+    k = max(centred, key=lambda n: abs(arm[n]))
+    if abs(arm[k]) > 8*D:
+        return f"J{k+1} is {abs(arm[k])/D:.0f}° from centre. Centre it to within 8°."
     return ""
 
 
 def _gripper_problem(row, q, captured):
+    """Only J8 matters here. The jaws read the same wherever the arm drifts."""
     n = GRIPPER_KEYS.index(row.key)
-    parked = captured.get("straight")
-    before = captured.get(GRIPPER_KEYS[n-1]) if n else parked
     # Practice can jump directly to a repeat. A partial replay must also
     # keep the missing observations visible instead of looking them up.
-    if parked is None or any(key not in captured for key in GRIPPER_KEYS[:n]):
-        return "Record the preceding reference before checking the gripper."
-    before = sample(before)
-    if np.max(abs(q[:7] - sample(parked)[:7])) > 2*D:
-        return "The arm moved during the gripper check. Support it and repeat."
+    if any(key not in captured for key in GRIPPER_KEYS[:n]):
+        return "Record the earlier gripper readings first."
+    millimetres = 44/abs(GRIPPER_OPEN_RAD)
     if n:
-        travel = (before[7] - q[7]) * (1 if n % 2 else -1)
+        travel = (sample(captured[GRIPPER_KEYS[n-1]])[7] - q[7]) * (1 if n % 2 else -1)
         if abs(travel - abs(GRIPPER_OPEN_RAD)) > GRIPPER_RANGE_TOL_RAD:
-            return "Wrong direction or incomplete gripper travel. Stop if it binds."
-    if n >= 2 and abs(q[7] - sample(captured[GRIPPER_KEYS[n-2]])[7]) > GRIPPER_REPEAT_RAD:
-        return "This gripper endpoint did not repeat within 0.02 motor radians."
+            way = "opened" if n % 2 else "closed"
+            return (f"Each finger {way} {travel*millimetres:.0f} mm. Expected about 44 mm. "
+                    "Move the jaws all the way. Stop if they bind.")
+    if n >= 2:
+        error = abs(q[7] - sample(captured[GRIPPER_KEYS[n-2]])[7])
+        if error > GRIPPER_REPEAT_RAD:
+            return (f"The fingers are {error*millimetres:.1f} mm from the first reading. "
+                    f"Repeat it within {GRIPPER_REPEAT_RAD*millimetres:.1f} mm.")
     return ""
 
 
@@ -334,16 +382,28 @@ def sample_problem(row, q, captured, model, *, confirmed=False):
         return _endpoint_problem(row, q, captured, model, neutral_key)
     if row.kind in ("base", "rest", "move"):
         if abs(arm[3]) > 5*D:
-            return "Elbow too bent for gravity. Check the straight reference or skip."
-        if max(abs(arm[[2, 4, 5, 6]])) > 8*D:
-            return "Start with the twists and wrist centred. Check their references."
-        if max(abs(arm[:2] - row.target[:2])) > 8*D:
-            return "Large shoulder mismatch. Verify the arm, mounting and encoder zeros."
+            return f"The elbow is bent {abs(arm[3])/D:.0f}°. Straighten it to under 5°."
+        k = max((2, 4, 5, 6), key=lambda n: abs(arm[n]))
+        if abs(arm[k]) > 8*D:
+            return f"J{k+1} is {abs(arm[k])/D:.0f}° from centre. Centre the twists and wrist."
+        gap = (arm[:2] - row.target[:2])/D
+        if row.kind == "move":  # The swing itself has its own range below.
+            gap[i] = 0
+        k = int(np.argmax(abs(gap)))
+        if abs(gap[k]) > 8:
+            if key in ("rest0", "rest1") and k == 0:
+                return f"J1 is still {abs(gap[0]):.0f}° from hanging. Tap the upper arm lightly so it drops."
+            return (f"J{k+1} is {abs(gap[k]):.0f}° from its expected angle. Let the arm hang clear. "
+                    "If it does, stop: the motor zero or the mounting needs a check.")
     if row.kind == "base":
         return ""
     if row.kind == "finish":
-        if "base" not in captured or np.max(abs(arm - sample(captured["base"])[:7])) > 4*D:
-            return "Return differs from the start. Check that all joints are relaxed and centred."
+        if "base" not in captured:
+            return "The first relaxed reading is missing."
+        change = abs(arm - sample(captured["base"])[:7])/D
+        k = int(np.argmax(change))
+        if change[k] > OTHER_JOINT_DEG:
+            return f"J{k+1} is {change[k]:.0f}° from where it started. Relax and centre the arm."
         return ""
     if key in ("move3", "rest3"):
         before = "move2" if key == "move3" else "move3"
@@ -363,18 +423,43 @@ def sample_problem(row, q, captured, model, *, confirmed=False):
         return "Missing the preceding reference. Go back to record it, or skip."
 
     delta = q - sample(captured[before])
-    other = np.abs(np.delete(delta[:7], i))
-    if other.max() > max(2*D, min(6*D, .6*abs(delta[i]))) or abs(delta[7]) > GRIPPER_REPEAT_RAD:
-        return "Another joint moved too far. Support the adjacent link and try again."
-    if sign*delta[i] < (2 if row.kind in ("move", "rest") else 5)*D:
-        return "Too little motion or wrong direction. Check the highlighted joint. Do not force it."
-    if row.kind in ("move", "rest") and abs(delta[i]) > 7*D:
-        return "Use a smaller swing with clear space on both sides."
+    if key in SWING_RANGE_DEG:
+        low, high = SWING_RANGE_DEG[key]
+        swing = sign*(arm[0] - model.guide_rest[0])/D
+        way = "forward" if key == "move0" else "back"
+        if swing < low:
+            return (f"J1 is {max(swing, 0):.0f}° {way} of hanging. "
+                    f"Go to about {SWING_DEG}° so gravity can pull it back.")
+        if swing > high:
+            return f"J1 is {swing:.0f}° {way} of hanging. Come back to about {SWING_DEG}°."
+    needed = {"move": 2, "rest": 1 if row.joint == 2 else 2}.get(row.kind, 5)
+    if sign*delta[i] < needed*D:
+        if key in ("rest0", "rest1"):
+            return "J1 has not dropped back yet. Let go, then tap the upper arm lightly."
+        return ((f"J{row.joint} moved in the wrong direction. " if sign*delta[i] < -.5*D else
+                 f"J{row.joint} moved only {abs(delta[i])/D:.1f}°. It needs at least {needed}°. ")
+                + "Check the highlighted joint. Do not force it.")
+    if row.kind != "rest":  # Settling starts from a supported pose, so only its end counts.
+        other = _wrong_joint(delta, i)
+        if other:
+            return other
+    if key in ("move2", "move3") and abs(delta[i]) > 14*D:
+        return f"J2 moved {abs(delta[i])/D:.0f}°. Use a smaller swing."
     if row.kind == "bend" and abs(delta[i]) > 12*D:
         return "Use a smaller elbow bend."
     if row.kind == "straight" and abs(arm[i]) > 5*D:
         return "Straight elbow differs by over 5°. Check the reference. Never press harder."
     return ""
+
+
+def live_hint(row, q, model):
+    """How far the highlighted joint has moved, for steps that ask for an amount."""
+    if row.kind not in ("move", "clear", "bend") or row.key == "unback":
+        return ""
+    i = row.joint-1
+    aim = (row.target[i] - model.guide_rest[i])/D
+    now = (sample(q)[i] - model.guide_rest[i])/D * np.sign(aim)
+    return f"J{row.joint}: {now:.0f}° now, aim for about {abs(aim):.0f}°. Then hold still."
 
 
 def example(model):
@@ -466,8 +551,13 @@ def report(model, captured, *, practice, source_hash, confirmed_endpoints=()):
     for finding in findings:
         if finding.delta_rad is not None:
             settles[:, finding.joint-1] -= finding.delta_rad
-    findings += jc.analyse_gravity(model, settles)
-    if np.any(np.ptp(settles[:, :2], axis=0) < .04*D):
+    # Pair opposite approaches: J1 from the forward and the back swing, J2 from the first
+    # and the last settle. Counting every settle would weigh one side of the friction more.
+    pairs = np.repeat(settles.mean(axis=0)[None], 2, axis=0)
+    pairs[:, 0] = settles[[1, 2], 0]
+    pairs[:, 1] = settles[[0, 3], 1]
+    findings += jc.analyse_gravity(model, pairs)
+    if np.any(np.ptp(pairs[:, :2], axis=0) < .04*D):
         result["issues"].append("One shoulder never changed between settles. Repeat the gravity checks.")
     result["findings"] = {}
     for finding in sorted(findings, key=lambda item: item.joint):

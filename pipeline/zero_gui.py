@@ -4,12 +4,13 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime
 import json
+import re
 from pathlib import Path
 import time
 
 import numpy as np
 from PySide6.QtCore import Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPalette, QPen
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPalette, QPen, QShortcut
 from PySide6.QtWidgets import (QListView, QScrollArea, QSizePolicy, QApplication, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFrame, QGridLayout, QHBoxLayout, QLabel,
                                QMainWindow, QProgressBar, QPushButton, QSlider,
@@ -32,7 +33,7 @@ LOCATIONS = (
 )
 
 STYLE = """
-QWidget {font: 14px 'DejaVu Sans'; color: #18344b; selection-color: white; selection-background-color: #096c69;}
+QWidget {font: @14px 'DejaVu Sans'; color: #18344b; selection-color: white; selection-background-color: #096c69;}
 QToolTip {background: #ffffff; color: #16364d; padding: 4px; border: 1px solid #96aebf;}
 QScrollArea, QScrollArea > QWidget > QWidget {border: none; background: white;}
 QComboBox, QDoubleSpinBox {color: #142f44; background: white;}
@@ -47,7 +48,7 @@ QPushButton[jump="true"] {padding: 6px 3px; font-weight: bold; color: #28465e;}
 QPushButton[jump="true"]:checked {color: #963b06; background: #fff1e3; border: 1px solid #d78246;}
 QComboBox:disabled {color: #355268; background: #e4edf5;}
 QCheckBox:disabled {color: #586f81;}
-QCheckBox::indicator {width: 19px; height: 19px;}
+QCheckBox::indicator {width: @19px; height: @19px;}
 QPushButton:focus, QComboBox:focus, QDoubleSpinBox:focus {border-color: #07837b;}
 QPushButton[primary="true"]:disabled {background: #e6eef4; color: #516575; border-color: #d6e1e9;}
 QMainWindow, QWidget#root {background: #eff3f7;}
@@ -58,13 +59,14 @@ QPushButton:hover {background: #e5f4f4;}
 QPushButton[primary="true"] {background: #086c65; color: white; border-color: #086c65; font-weight: bold;}
 QPushButton[primary="true"]:hover {background: #005954;}
 QPushButton:disabled {background: #ebf0f5; border-color: #ebf0f5; color: #8595a5;}
-QLabel[role="brand"] {font-size: 22px; font-weight: bold; color: #102c46;}
-QLabel[role="title"] {font-size: 23px; font-weight: bold; color: #112d43;}
-QLabel[role="body"] {font-size: 16px; color: #2c4257;}
-QLabel[role="sub"] {font-size: 13px; color: #51677a;}
-QLabel[role="tag"] {font-size: 12px; font-weight: bold; color: #07675e;}
-QLabel[role="warn"] {font-size: 13px; background: #fff2dc; color: #754009; padding: 9px; border-radius: 7px;}
-QLabel[role="info"] {font-size: 14px; background: #e8f6f3; color: #0e5f58; padding: 9px; border-radius: 7px;}
+QLabel[role="brand"] {font-size: @22px; font-weight: bold; color: #102c46;}
+QLabel[role="title"] {font-size: @23px; font-weight: bold; color: #112d43;}
+QLabel[role="body"] {font-size: @16px; color: #2c4257;}
+QLabel[role="sub"] {font-size: @13px; color: #51677a;}
+QLabel[role="tag"] {font-size: @12px; font-weight: bold; color: #07675e;}
+QLabel[role="warn"] {font-size: @13px; background: #fff2dc; color: #754009; padding: 9px; border-radius: 7px;}
+QLabel[role="info"] {font-size: @14px; background: #e8f6f3; color: #0e5f58; padding: 9px; border-radius: 7px;}
+QLabel[role="hint"] {font-size: @17px; font-weight: bold; color: #112d43;}
 QProgressBar {background: #dfe9ef; border: none; border-radius: 4px; height: 8px; max-height: 8px;}
 QProgressBar::chunk {background: #10988a; border-radius: 4px;}
 QSlider::groove:horizontal {height: 5px; background: #d8e4ed; border-radius: 2px;}
@@ -72,6 +74,14 @@ QSlider::sub-page:horizontal {background: #159787;}
 QSlider::handle:horizontal {width: 15px; margin: -5px 0; background: #087669; border-radius: 7px;}
 QCheckBox {spacing: 8px; padding: 3px;}
 """
+
+
+TEXT_SIZES = (1., 1.15, 1.3, 1.45, 1.6)          # Ctrl + and Ctrl - step through these
+TEXT_SIZE = 1.3                                  # readable from beside the arm, away from the screen
+
+
+def style(size):
+    return re.sub(r"@(\d+)px", lambda m: f"{round(int(m[1])*size)}px", STYLE)
 
 
 def set_light_palette():
@@ -188,8 +198,7 @@ class Window(QMainWindow):
         set_light_palette()
         self.setWindowTitle("OpenArm V1  /  Zero checks and kinematics")
         screen = self.screen().availableGeometry()
-        self.resize(min(1220, screen.width()-30), min(858, screen.height()-70))
-        self.setStyleSheet(STYLE)
+        self.resize(min(1600, screen.width()-30), min(1120, screen.height()-70))
         self.measure, self.out = measure, out
         self.reader = None
         self.cleaner = None
@@ -236,7 +245,7 @@ class Window(QMainWindow):
         middle.addLayout(left, 6)
         card = QFrame()
         card.setObjectName("card")
-        card.setMinimumWidth(482)
+        self.card = card
         panel = QVBoxLayout(card)
         panel.setContentsMargins(17, 15, 17, 15)
         panel.setSpacing(11)
@@ -251,10 +260,24 @@ class Window(QMainWindow):
         self.notice.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         row(main, self.notice)
         self.side.currentIndexChanged.connect(self.reset)
+        self.set_text_size(TEXT_SIZE)
+        for keys, step in (("Ctrl++", 1), ("Ctrl+=", 1), ("Ctrl+-", -1)):
+            QShortcut(QKeySequence(keys), self, lambda step=step: self.change_text_size(step))
         self.reset()
         if measure:
             self.look()
             self.watch.start()
+
+    def set_text_size(self, size):
+        self.text_size = size
+        self.setStyleSheet(style(size))
+        self.view.set_text_size(size)
+        self.card.setMinimumWidth(round(482*size))
+
+    def change_text_size(self, step):
+        n = TEXT_SIZES.index(self.text_size) + step
+        if 0 <= n < len(TEXT_SIZES):
+            self.set_text_size(TEXT_SIZES[n])
 
     def setup_page(self):
         lay = page(self.pages)
@@ -296,7 +319,7 @@ class Window(QMainWindow):
         self.ref = label("", "info")
         self.safe = label("", "warn")
         self.readout = label("", "sub")
-        self.hint = label("", "sub")
+        self.hint = label("", "hint")
         for w in (self.counter, self.progress, self.header, self.cue, self.ref,
                   self.readout, self.safe, self.hint):
             lay.addWidget(w)
@@ -550,7 +573,10 @@ class Window(QMainWindow):
             self.readout.setText(self.readings(q, "Encoders"))
             value = stable(self.buffer, t)
             issue = "Hold still for a second." if value is None else self.problem(value)
-            self.hint.setText(issue or "Steady. Record this reading when ready.")
+            if value is None:
+                self.hint.setText(guide.live_hint(self.rows[self.index], q, self.model) or issue)
+            else:
+                self.hint.setText(issue or "Steady. Record this reading when ready.")
             self.next.setEnabled(not issue and not self.animation.isActive())
             if self.rows[self.index].kind == "finish":
                 self.partial.setEnabled(self.next.isEnabled())

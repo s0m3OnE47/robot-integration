@@ -10,6 +10,8 @@ Run from the root of `robot-integration` in the Python environment with NumPy, P
 python3 scripts/calibrate_zero_soft.py
 ```
 
+Press **Ctrl +** or **Ctrl -** to change the text size.
+
 The window starts in **Offline practice**. Select the robot's left or right arm at the top. Facing the robot, its left is on your right. The **FK / IK lab** works without completing a calibration and without a camera.
 
 ## Find a motor and follow the movement
@@ -29,15 +31,19 @@ Both sides have 30 in-place examples followed by 12 separate fixture checks. In 
 
 | Steps | Joint | What to look for |
 | --- | --- | --- |
-| 1–5 | J1 | Find the inner shoulder motor beside the stand. Check the relaxed arm, a small forward swing, a backward swing and the returns to rest. |
+| 1–5 | J1 | Find the inner shoulder motor beside the stand. Check the relaxed arm, a 10° forward swing, a 10° backward swing and how it settles after each. |
 | 6–8 | J2 | Check the outer shoulder motor. Swing outward once, move inward halfway, then settle. Keep the hand on the clear side of vertical. |
 | 9–10 | J4 | Compare a small elbow bend with the straight forearm reference. |
-| 11–14 | J8 | Empty jaws closed, open, closed again, open again. Both fingers move. Check travel, direction and repeatability with the arm steady. |
+| 11–14 | J8 | Empty jaws closed, open, closed again, open again. Both fingers move. Check travel, direction and repeatability. Only J8 counts, so the arm may drift. |
 | 15–20 | J3, J5 | For each twist, use a tape mark across adjacent parts. Observe both stops and recheck the centre. |
 | 21–22 | J2, J1 | These are clearance steps for the wrist. Skipping either removes the wrist sweep from the sequence. |
 | 23–28 | J6, J7 | Check both stops and the centre for each wrist axis. The J6 motor sits above the wrist. Its linkage moves the hand at a separate pivot. J7 sits at the wrist hinge. |
 | 29–30 | J1, J2 | Undo the clearance pose with support, then compare with the initial reference. |
 | 31–42 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. |
+
+**Let gravity do the settling.** Gravity pulls the hanging shoulder with about 0.2 Nm per degree and the limp motor resists with about 1 Nm, so the arm can stop a few degrees short of vertical. Lower it slowly, let go, and tap the upper arm lightly if it sticks. Do not push it to vertical. J1 uses the average of the forward and the back stop, which cancels the friction. J2 can only settle from the outside, so its result is less certain. The straight hand meets the desk at about 14° forward in the model, which is why the forward swing is limited to 12°.
+
+**Only the joint being checked can block a step.** Every motor has its own encoder, so drift elsewhere does not change the reading. A step stops only when another joint moved over 8°, or over half as far as the checked joint up to 20°, because that suggests a mixed-up joint. The gripper steps ignore the arm completely. The gravity steps still need a straight elbow (5°) and centred twists and wrist (8°). The wrist steps need the arm 14 to 34° out and 11 to 17° back: the model check found that range clear of the desk, stand and other arm. The message under the readings names the joint and the angle.
 
 The J2 return stays outside the stand. A separate model check found hand-to-stand contact on either arm at 4° inward past the hanging reference. The shoulder and elbow extremes therefore have **no installed-arm animation**. Those last 12 checks are **fixture checks**: a fixture is a separate, approved support jig or test stand that carries the arm off the robot, locks the other links and exposes the joint's full travel without hitting the desk, body or stand. Their screens show only the selected housing and reference range. Choose **Skip fixtures and finish** at step 30 when no such jig is available. The report keeps the in-place results and marks the session incomplete.
 
@@ -60,9 +66,9 @@ python3 scripts/calibrate_zero_soft.py --measure --arm right
 ```
 
 - **Connect** only after confirming the checklist. The button says what it will do first: stop the robot software (`scripts/teardown.sh`), switch the CAN bus on, or only connect. It stops nothing while a robot job runs, or while the last joint readings show a raised arm, because the arms go limp. Nothing is restarted afterwards: start the bring-up yourself when you finish. The reader requests fresh status from all eight motor IDs. Missing, duplicate, enabled, faulted or inconsistent replies stop the session. A process check can detect ROS control but cannot rule out every other bus client.
-- **Record** only when the arm is steady. The guide checks the direction, adjacent joints and an additional fresh reading. Confirm each actual endpoint and reference individually. Going back clears affected readings and confirmations.
+- **Record** only when the arm is steady. The guide checks the direction, looks for a mixed-up joint and takes an additional fresh reading. Confirm each actual endpoint and reference individually. Going back clears affected readings and confirmations.
 - **Pause** before a setup change. The full-range fixture must support the loads, preserve the joint references and expose the stops independently of the desk or stand. Do not attempt those sweeps on the installed robot.
-- **Read the report** for low, high and estimated offset per joint. Shoulder offsets use four relaxed observations with endpoint checks for plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Arm corrections are withheld for missing, inconsistent or unconfirmed readings. The lab's **Readings** button compares estimates on screen only.
+- **Read the report** for low, high and estimated offset per joint. J1 uses the stops after the forward and the back swing. J2 uses the first and the last relaxed reading. Endpoint checks test plausibility. The elbow and twist/wrist estimates use both endpoints. The J8 result reports the average closed and open angles, travel and repeat error. Arm corrections are withheld for missing, inconsistent or unconfirmed readings. The lab's **Readings** button compares estimates on screen only.
 
 Measurement sessions save after each step in `outputs/zero_guide/`. Practice uses simulated readings and saves only on request. Replay a saved file by passing its path in place of the example below.
 
