@@ -322,6 +322,7 @@ def check_trajectory(
     *,
     gravity: Any = None,
     name: str = "trajectory",
+    limit_arm: Optional[str] = None,
     relax_at_start: bool = True,
     finger_spread_y: Optional[float] = None,
 ) -> GuardReport:
@@ -348,6 +349,11 @@ def check_trajectory(
         settled = dense - dq
     else:
         settled = dense
+    if limit_arm is not None and gravity is not None:
+        # Use the very same dense states as clearance, including both endpoints.
+        bad = check_joint_limits(scene, limit_arm, settled)
+        if bad:
+            raise GuardError(f"{name}: predicted settled path: {bad}")
     tcp_end = model.tcp_pose(settled[-1])[:3, 3]
     tcp_start = model.tcp_pose(settled[0])[:3, 3]
     worst = (np.inf, 0.0, "", "", -1)
@@ -407,6 +413,8 @@ def joint_trajectory_positions(traj: Any, arm: str) -> np.ndarray:
 def check_joint_limits(scene: StaticScene, arm: str, qs: np.ndarray, margin: float = 0.0) -> Optional[str]:
     """First violation of the measured joint limits along ``qs`` (N,7), or None."""
     qs = np.asarray(qs, dtype=np.float64).reshape(-1, 7)
+    if not qs.size or not np.isfinite(qs).all():
+        return "empty or non-finite joint path"
     for j in range(1, 8):
         lim = scene.joint_limits.get(f"openarm_{arm}_joint{j}")
         if lim is None:
@@ -448,7 +456,12 @@ class TrajectoryGuard:
             self.reports.append({"name": name, "ok": False, "reason": bad})
             self.log(f"  joint-limit guard {name}: REFUSED: {bad}")
             raise GuardError(f"{name}: {bad}")
-        rep = check_trajectory(scene, self.model, qs, gravity=self.gravity, name=name)
+        try:
+            rep = check_trajectory(scene, self.model, qs, gravity=self.gravity, name=name, limit_arm=self.arm)
+        except GuardError as exc:
+            self.reports.append({"name": name, "ok": False, "reason": str(exc)})
+            self.log(f"  joint-limit guard REFUSED: {exc}")
+            raise
         self.reports.append({"name": name, **rep.to_dict()})
         self.log(f"  table guard {name}: min clearance {rep.min_clearance_m * 1000:+.1f} mm "
                  f"(need {rep.required_m * 1000:.0f}) at {rep.worst_point} -> {'ok' if rep.ok else 'REFUSED'}")

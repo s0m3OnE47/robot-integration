@@ -12,6 +12,13 @@ set -euo pipefail
 OPENARM_ROS2="${OPENARM_ROS2:-$HOME/Projects/Work/openarm_ros2}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
+# Reject even argparse abbreviations before touching CAN or starting drivers.
+for arg in "$@"; do
+  if [[ "$arg" == --?* && "--execute" == "$arg"* ]]; then
+    python3 "$REPO_ROOT/pipeline/pickup_guard.py" || exit 2
+  fi
+done
+
 no_prompt=0
 [[ "${1:-}" == "--no-prompt" ]] && { no_prompt=1; shift; }
 
@@ -113,14 +120,13 @@ echo
 echo "Measure camera mount, then sync hand-eye:"
 echo "  edit $OPENARM_ROS2/openarm_description/assets/robot/openarm_v1.0/config/camera/camera_mount.yaml"
 echo "  cd $REPO_ROOT && python3 -m pipeline.sync_camera_mount"
-echo "  (set placeholder: false before --execute)"
+echo "  Calibration flags alone cannot release the pickup lock."
 echo
 echo "Dry-run pick plan (no motion):"
 echo "  cd $REPO_ROOT"
 echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --arm auto"
 echo
-echo "Execute on hardware:"
-echo "  python3 -m pipeline.execute_pick --run-dir <grasp_run_dir> --arm auto --execute"
+echo "Hardware pickup locked. See docs/PICKUP_LOCK.md."
 echo
 fi
 

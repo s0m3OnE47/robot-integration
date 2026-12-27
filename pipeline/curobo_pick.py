@@ -193,6 +193,8 @@ class CuroboPickExecutor:
         self.acceleration_scale = float(acceleration_scale)
         from .droop import BIMANUAL_URDF, ChainModel, GravityModel
 
+        from .pickup_guard import check_executor
+        check_executor(inner)
         self.inner = inner
         self.scene = scene
         self.arm = arm

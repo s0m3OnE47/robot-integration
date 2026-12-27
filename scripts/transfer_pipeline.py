@@ -121,6 +121,9 @@ def main(argv=None) -> int:
     ap.add_argument("--reuse-run", type=Path, default=None,
                     help="skip capture and use this run dir (must be fresh)")
     args = ap.parse_args(argv)
+    from pipeline.pickup_guard import blocked
+    if args.execute and blocked(args.arm):
+        return 2
     if args.execute == args.plan_only:
         print("pass exactly one of --plan-only or --execute", file=sys.stderr)
         return 2

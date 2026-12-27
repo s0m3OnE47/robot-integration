@@ -1039,6 +1039,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="LIVE: one trial on the robot after the dry-run gate (--dry-gate), plan-before-move, zone refusals")
     ap.add_argument("--dry-gate", default=None, help="live: the dry-run batch dir that proves this layout (10/10, >= 5 mm)")
     args = ap.parse_args(argv)
+    from pipeline.pickup_guard import blocked
+    if args.live and blocked():
+        return 2
     if args.live:
         why = live_static_refusal(args)
         if why:

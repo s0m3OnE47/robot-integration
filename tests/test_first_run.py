@@ -712,6 +712,8 @@ class TestSession:
             return 0
 
         monkeypatch.setattr(a.Session, "run", fake_run)
+        # Only the fake session reaches the downstream staging logic.
+        monkeypatch.setattr("pipeline.pickup_guard.refusal", lambda arm="left": None)
         rc = a.main(argv)
         execute = [c for c in cmds if "--execute" in c]
         summary = next((tmp_path / "out").glob("*/summary.md")).read_text()

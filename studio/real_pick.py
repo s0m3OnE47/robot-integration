@@ -18,6 +18,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from pipeline import pickup_guard
+
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "studio" / "robot.zsh"
 OBJECT = "remote control"
@@ -184,11 +186,18 @@ class RealPick:
     def requirements(self, run: Dict[str, Any], mode: str = "full") -> List[Dict[str, Any]]:
         if time.time() - self._hw[0] > 1.5:
             self._hw = (time.time(), self.checks())
-        return self._hw[1] + ([] if mode in ("lower", "marker") else [dry_run_ok(run)])
+        if mode in ("lower", "marker"):
+            return self._hw[1]
+        rows = self._hw[1] + [dry_run_ok(run)]
+        if why := pickup_guard.refusal():
+            rows.append({"ok": False, "text": "Left fingertip height verified", "fix": why})
+        return rows
 
     def refusal(self, mode: Any, confirm: Any, run: Dict[str, Any]) -> Optional[str]:
         if mode not in MODES:
             return "unknown mode"
+        if mode in ("approach", "full") and (why := pickup_guard.refusal()):
+            return why
         if self.active():
             return "a real run is already active"
         if not isinstance(confirm, dict) or not all(confirm.get(k) is True for k in CONFIRM):
@@ -244,6 +253,11 @@ class RealPick:
     def run(self, mode: str, args: Optional[List[str]] = None) -> bool:
         if self.stopped:
             return False
+        if (mode in ("approach", "full") or
+                (mode == "elbow" and self.state["mode"] != "marker")):
+            if why := pickup_guard.refusal():
+                self.fail(why)
+                return False
         self.set(message="Connecting the Stop button to the arm")
         code = None
         try:

@@ -1081,6 +1081,8 @@ class RealBackend(SkillBackend):
         placed_check: Optional[Any] = None,
         box_geometry: Optional[Any] = None,
     ) -> None:
+        from .pickup_guard import check_executor
+        check_executor(executor)
         self.executor = executor
         # () -> {"held": bool, ...}: gripper width/effort read (motion stack)
         self.hold_check = hold_check

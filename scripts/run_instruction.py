@@ -107,6 +107,8 @@ def run_scene(args):
 
 def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
     """Compose the hardware stack. Imports ROS lazily."""
+    from pipeline.pickup_guard import require_pickup
+    require_pickup(args.arm)
     from pipeline.autonomy import MoveItExecutor, WorkspaceBox
     from pipeline.hand_eye import load_hand_eye
     from pipeline.obstacles import load_T_body_cam
@@ -286,6 +288,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.stop_at and args.allow_side_swing:
         ap.error("--stop-at is the first run: back route only, it cannot be combined with --allow-side-swing")
+    from pipeline.pickup_guard import blocked
+    if args.execute and blocked(args.arm):
+        return 2
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     out = OUT_ROOT / ts

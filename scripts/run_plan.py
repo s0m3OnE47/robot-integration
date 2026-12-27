@@ -63,6 +63,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--start-at", default=None,
                     help="begin at this leg (earlier legs are assumed already done)")
     args = ap.parse_args(argv)
+    from pipeline.pickup_guard import blocked
+    if args.yes and blocked(args.arm):
+        return 2
 
     if not args.yes:
         print("REFUSING: pass --yes only when a human is present and watching.\n"
@@ -92,6 +95,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         name, v = bad[0]
         print(f"REFUSING: leg {name!r} is not marked ok "
               f"(clearance {v.get('min_clearance_m')}). Re-plan.", file=sys.stderr)
+        return 2
+
+    from pipeline.pickup_guard import require_trajectories
+    try:
+        require_trajectories(args.arm, (legs_all[name] for name in order))
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
         return 2
 
     import rclpy

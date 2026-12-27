@@ -20,6 +20,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline.pickup_guard import require_trajectories
+
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
@@ -44,7 +47,8 @@ class Approacher(Node):
         for _ in range(n):
             rclpy.spin_once(self, timeout_sec=0.02)
 
-    def send(self, traj_data: dict) -> bool:
+    def send(self, traj_data: dict, arm: str) -> bool:
+        require_trajectories(arm, [traj_data])
         traj = JointTrajectory()
         traj.joint_names = list(traj_data["joint_names"])
         for pt in traj_data["points"]:
@@ -109,6 +113,11 @@ def main(argv=None) -> int:
         print("\n--dry-run: nothing sent.")
         return 0
 
+    try:
+        require_trajectories(best.get("arm"), [traj])
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     rclpy.init()
     node = Approacher()
     try:
@@ -125,7 +134,7 @@ def main(argv=None) -> int:
             return 3
         print("\nsending pregrasp ...")
         t0 = time.time()
-        if not node.send(traj):
+        if not node.send(traj, best.get("arm")):
             return 1
         print(f"approach complete in {time.time() - t0:.1f} s")
         node.refresh(30)

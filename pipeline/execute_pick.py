@@ -207,6 +207,8 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
             print("  No successful MoveIt plan for either arm.")
         return
 
+    from pipeline.pickup_guard import require_trajectories
+    require_trajectories(selected, (best.get("trajectories") or {}).values())
     assert_executable(plan["hand_eye"])
     if plan.get("camera_mount", {}).get("placeholder"):
         raise RuntimeError(
@@ -375,6 +377,9 @@ def _maybe_compute_grasp(args: argparse.Namespace) -> Path:
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
+    from pipeline.pickup_guard import blocked
+    if args.execute and blocked(args.arm):
+        return 2
     if not (0.0 < args.speed <= 1.0):
         print(f"--speed must be in (0, 1], got {args.speed}", file=sys.stderr)
         return 2

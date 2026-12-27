@@ -158,7 +158,9 @@ def good_run(**kw):
 
 
 @pytest.fixture()
-def rig(tmp_path):
+def rig(tmp_path, monkeypatch):
+    # Exercise downstream GO/Stop behaviour on fake subprocesses only.
+    monkeypatch.setattr(real_pick.pickup_guard, "refusal", lambda arm="left": None)
     def make(ready=("/left_joint_trajectory_controller/x",), end=False, code=0, hw=True):
         def command(args):
             body = (HELPER.replace("READY", repr(list(ready))) if "stop_helper" in args[0]

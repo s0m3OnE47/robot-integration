@@ -423,6 +423,9 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     if args.stop_at and args.allow_side_swing:
         ap.error("--stop-at is the first run: back route only, it cannot be combined with --allow-side-swing")
+    from pipeline.pickup_guard import blocked
+    if not args.dry_run and blocked():
+        return 2
     if args.capture is not None and not args.dry_run:
         ap.error("--capture is for --dry-run only: a recorded capture cannot drive motion")
 

@@ -956,6 +956,8 @@ class AutonomyLoop:
 
     def run(self, prompt: str) -> AutonomyResult:
         """Run the loop. Never raises for an ordinary pick failure."""
+        from .pickup_guard import check_executor
+        check_executor(self.execute)
         check_hand_eye(self.hand_eye)
         check_scales(self.velocity_scale, self.acceleration_scale)
 
@@ -1124,6 +1126,8 @@ class AutonomyLoop:
         and no abort on the way out, so the arm holds where it arrived. Raises
         :class:`ExecutionError` if nothing can be approached.
         """
+        from .pickup_guard import check_executor
+        check_executor(self.execute)
         check_hand_eye(self.hand_eye)
         check_scales(self.velocity_scale, self.acceleration_scale)
         perception = self.perceive(prompt, attempt=1, purpose="pick")

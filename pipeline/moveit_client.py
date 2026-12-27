@@ -239,6 +239,9 @@ class MoveItPickClient(Node):
         how the lift/transit/place legs fail with 99999 while direct IK says the
         same targets are reachable.
         """
+        if not plan_only:
+            from pipeline.pickup_guard import require_pickup
+            require_pickup(arm)
         import rclpy
 
         if arm not in ARM_GROUPS:
@@ -366,6 +369,9 @@ class MoveItPickClient(Node):
         orientation, which drags the TCP sideways at grasp depth. A joint goal
         has no such freedom - the endpoint is the configuration you asked for.
         """
+        if not plan_only:
+            from pipeline.pickup_guard import require_pickup
+            require_pickup(arm)
         import rclpy
 
         if arm not in ARM_GROUPS:
