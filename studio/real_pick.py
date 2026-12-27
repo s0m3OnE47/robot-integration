@@ -2,7 +2,8 @@
 
 It adds no motion code. ``scripts/auto_session.py`` does the preflight, a new capture, the table check, the plan and
 the guarded motion at 5 % speed; ``scripts/fold_arm.py`` lowers the arm. Both wait for a typed GO before the first
-move. ``scripts/bend_elbow.py`` first takes a relaxed elbow off its stop, also after its own GO. Only the operator's GO button sends that word, and only while the script is asking for it.
+move. ``scripts/fiducial_calib.py`` measures the arm with a marker block and asks for GO before each of its four parts.
+``scripts/bend_elbow.py`` first takes a relaxed elbow off its stop, also after its own GO. Only the operator's GO button sends that word, and only while the script is asking for it.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ RUNNER = ROOT / "studio" / "robot.zsh"
 OBJECT = "remote control"
 FRESH_S = 600           # a passed live dry run is good for 10 minutes
 GO_S = 120              # an unanswered GO question ends the run without motion
+BLOCK_S = 900           # the same while measuring: the block has to be fetched and put in by hand
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 CONFIRM = ("clear", "beside", "power")
 AUTO = ["scripts/auto_session.py", "--instruction", f"pick up the {OBJECT}", "--prompt", f"{OBJECT}.",
@@ -31,6 +33,7 @@ MODES = {
     "approach": ("Approach only", [*AUTO, "--stop-at", "pregrasp"]),
     "full": ("Full pickup", AUTO),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
+    "marker": ("Measure the arm", ["scripts/fiducial_calib.py", "collect"]),
 }
 
 
@@ -167,6 +170,7 @@ class RealPick:
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
         self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False}
         self.stopped = self.touched = False                  # touched: a move was started in this run
+        self.asks = 0
         self._hw: Any = (0.0, [])
 
     def active(self) -> bool:
@@ -179,7 +183,7 @@ class RealPick:
     def requirements(self, run: Dict[str, Any], mode: str = "full") -> List[Dict[str, Any]]:
         if time.time() - self._hw[0] > 1.5:
             self._hw = (time.time(), self.checks())
-        return self._hw[1] + ([] if mode == "lower" else [dry_run_ok(run)])
+        return self._hw[1] + ([] if mode in ("lower", "marker") else [dry_run_ok(run)])
 
     def refusal(self, mode: Any, confirm: Any, run: Dict[str, Any]) -> Optional[str]:
         if mode not in MODES:
@@ -250,6 +254,7 @@ class RealPick:
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
+                     else "Checking the camera and planning the poses. The arm is not moving" if mode == "marker"
                      else "Checking, capturing and planning. The arm is not moving")
             for line in self.proc.stdout:
                 self._line(line.rstrip())
@@ -266,6 +271,8 @@ class RealPick:
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
                 self.set(phase="done", message={
+                    "marker": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result")
+                    + " Take the block away, then lower the arm.",
                     "approach": "The arm is holding above the remote", "lower": "The arm is down",
                     "full": "The script reports the remote is picked up. Check it by eye"}[mode] if moved or mode == "lower"
                     else "Finished without motion")
@@ -288,12 +295,16 @@ class RealPick:
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
         self.bump()
-        if "Type GO and press Enter" in line and self.state["phase"] == "checking":
+        marker = self.state["mode"] == "marker" and "elbow" not in line
+        if "Type GO and press Enter" in line and (self.state["phase"] == "checking" or marker):
+            self.asks += 1
+            ask, p, wait = self.asks, self.proc, BLOCK_S if marker else GO_S
             self.set(phase="waiting_go", message="First the left elbow bends about 4°, off its stop. It moves when you "
-                     "press GO" if "elbow" in line else "Ready. The arm moves when you press GO")
-            p = self.proc
-            t = threading.Timer(GO_S, lambda: p is self.proc and self.state["phase"] == "waiting_go" and self.stop(
-                "No GO in 2 minutes. Nothing moved"))
+                     "press GO" if "elbow" in line else line.replace(" Type GO and press Enter.", " Press GO when ready.")
+                     if marker else "Ready. The arm moves when you press GO")
+            t = threading.Timer(wait, lambda: p is self.proc and ask == self.asks and self.state["phase"] == "waiting_go"
+                                and self.stop(f"No GO in {wait // 60} minutes. " + (
+                                    "The arm holds its position" if self.state["raised"] else "Nothing moved")))
             t.daemon = True
             t.start()
 

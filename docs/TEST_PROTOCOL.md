@@ -208,13 +208,17 @@ python3 scripts/run_instruction.py "orient the package on the belt so the label 
 
 Expected plan: `scan, grasp, lift, orient(label_up), place(belt_out), home`.
 
-## T10 (optional). Stage-2 calibration (moves the arm, ~20 min)
+## T10. Stage-2 calibration (moves the arm, ~10 min)
+
+Needs the printed marker block. Black square 56 mm wide by ruler. E-stop in hand. In the Studio: **Measure the arm**. Or:
 
 ```bash
-python3 scripts/fiducial_calib.py plan --arm left --n 30
-python3 scripts/fiducial_calib.py collect --arm left --poses outputs/fiducial_calib/<ts>/poses.json --tag-size 0.04 --execute
-python3 scripts/fiducial_calib.py solve outputs/fiducial_calib/<ts>/observations.json --audit outputs/joint_audit/<ts>/report_left.json
+python3 scripts/fiducial_calib.py plan        # the poses, no robot
+python3 scripts/fiducial_calib.py collect     # asks for GO before each of its four parts, then calculates
+python3 scripts/fiducial_calib.py solve outputs/fiducial_calib/<ts>/series.json
 ```
+
+Pass: `RESULT: good`. Then lower the arm. Nothing is applied by this.
 
 ## Stop the session immediately if
 

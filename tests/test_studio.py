@@ -353,6 +353,39 @@ def test_elbow_has_its_own_go_and_does_not_count_as_raised(rig):
     assert "holds" in rp.state["message"]
 
 
+ASKS = """
+import sys
+for q in ("The LEFT arm rises.", "Put the block in.", "Step back."):
+    print(q + " Type GO and press Enter.", flush=True)
+    if sys.stdin.readline().strip() != "GO": sys.exit(4)
+print("RESULT: good. Nothing has been applied to the robot.", flush=True)
+"""
+
+
+def test_measuring_asks_before_every_part_and_shows_the_result(rig, monkeypatch):
+    rp, _ = rig()
+    stand_in = rp.command
+    rp.command = lambda a: stand_in(a) if "stop_helper" in a[0] else [sys.executable, "-c", ASKS]
+    assert rp.refusal("marker", YES, good_run(finished=None)) is None and len(rp.requirements({}, "marker")) == 1
+    t = begin(rp, "marker")
+    for text in ("rises. Press GO", "block in. Press GO", "Step back. Press GO"):
+        until(lambda: rp.state["phase"] == "waiting_go" and text in rp.state["message"])
+        assert rp.go() is None
+    t.join(8)
+    assert rp.state["phase"] == "done" and rp.state["raised"] and rp.state["message"].startswith("RESULT: good.")
+    # nobody answers the second question: only that question's own clock ends it, and the arm is up
+    monkeypatch.setattr(real_pick, "BLOCK_S", 1)
+    t = begin(rp, "marker")
+    until(lambda: rp.state["phase"] == "waiting_go")
+    time.sleep(0.6)
+    rp.go()
+    until(lambda: "block in" in rp.state["message"])
+    time.sleep(0.6)                                          # the first clock has run out by now
+    assert rp.state["phase"] == "waiting_go"
+    t.join(8)
+    assert rp.state["phase"] == "stopped" and "The arm holds its position" in rp.state["message"]
+
+
 class FakeRobot:
     def __init__(self, state="off", err=None):
         self.state, self.err, self.calls = state, err, []
@@ -399,6 +432,9 @@ def test_one_start_does_the_missing_steps_in_order(routine):
     eng = routine(FakeRobot("on"))
     eng._real("lower")
     assert eng.did == ["free", "lower"]
+    eng = routine(FakeRobot("on"), dry=False)
+    eng._real("marker")
+    assert eng.did == ["bend", "free", "marker"]
 
 
 def test_routine_ends_at_the_first_problem(routine):

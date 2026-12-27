@@ -104,21 +104,35 @@ from a supported outward swing. It keeps the hand clear of the stand, makes
 space before the wrist checks and records J8 separately. Full J1, J2 and J4 stop
 checks require a separate fixture.
 
-### Historical camera workflow
+### Stage 2: marker in the gripper
 
-These camera results predate the new housing measurements. Hold this stage until
-the optical fit has been reverified. It is outside the zero guide.
+`scripts/fiducial_calib.py`, or **Measure the arm** in the Studio. This one moves the arm.
 
-**Stage 2: fiducial** (`scripts/fiducial_calib.py`). This one moves the arm. Use it
-after Stage 1 if sub-degree accuracy is needed. Tape an ArUco tag to the back of the
-hand. Plan 30 table-safe poses that vary every joint by about 50-70 deg. At each
-pose, read the **measured** encoders and the tag pose from the head camera. Then
-least squares for the J1-J5 offsets and the tag mount. Using measured angles
-takes droop out of the residual entirely. In synthetic trials with 3 mm / 1 deg
-tag noise: J1-J4 within 0.55 deg, J5 within 0.8 deg. J6 is only weakly
-observable (the tag is 0.1 m from its axis; 2-5 deg errors), so J6 and J7 come
-from Stage 1. The camera extrinsic is held fixed: refining it would make J1
-unobservable.
+**Why.** On 2026-12-27 the gripper was 22 mm above the table while the joints said 54 mm. Shoulder height
+minus table height, by tape, is 450 mm and agrees with the camera within 3 mm, so the arm is low, not the table.
+The corrections from Stage 1 explain about 12 mm. Near hanging, gravity turns J1 and J2 with only about
+0.4 Nm per degree, so a little friction lets a released arm rest 2 to 3 degrees off (about 20 mm at the gripper),
+and releasing it again gives the same uncertainty. Stage 2 does not use the released arm at all.
+
+**Block.** The hand has no flat face for a marker, so the gripper holds a printed block: a 76 x 76 x 4 mm
+plate on top of the two fingers and a 40 x 24 mm peg between the fingertips. The marker (DICT_4X4_50 id 0,
+56 mm) is glued to the plate. `python3 scripts/fiducial_calib.py block` writes the STL and the marker page to
+`outputs/fiducial_calib/print`. Print the STL marker face down, no supports.
+
+**Series.** 20 poses to fit, 4 the fit never sees, and the first pose again to notice a slipping block. Each is planned by
+MoveIt, checked by the trajectory guard and sent at speed 0.05. While the block is held the hand and the block also
+keep 80 mm from the table. The arm comes up 12 cm over the usual home, which is too close to the table for an
+arm that is 34 mm low. Four parts, each with its own GO: rise, close on the block, measure, open.
+
+**Fit.** Marker corners in both pictures against the measured encoder angles: offsets of J1 to J6, bending of J1 to J3 per
+Nm, and the place of the marker in the hand. J7 cannot be seen this way and stays from Stage 1. True angle =
+reading - offset - bending. The camera pose is held fixed, so the result is relative to the camera, which is
+what picking needs. The result counts only if the test poses miss by 3 mm or less and the block did not slip.
+
+**Checked so far, in simulation only:** with 0.3 px noise all offsets came back within 0.3 degrees, and the whole series ran
+against a simulated robot with known errors. Not yet run on the real arm. Applying a result is a separate step.
+
+If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 
 | candidate | verdict |
 |---|---|
@@ -128,7 +142,7 @@ unobservable.
 | Touch-probing the table plane with the fingertip | Droop (65+ mm) and the soft wrist gains corrupt it. It needs force sensing. |
 | Laser tracker / CMM | Not available. |
 | **Limp gravity + stops (Stage 1)** | **Chosen first**: no motion, no torque, catches gross errors, mapping and sign errors. |
-| **Camera fiducial, measured joints (Stage 2)** | On hold until the current camera pose is measured. |
+| **Marker in the gripper, measured joints (Stage 2)** | Ready, not yet run on the arm. Separates fixed offsets from bending. |
 
 ### Applying a correction
 

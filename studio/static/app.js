@@ -190,7 +190,7 @@ $('robB').onclick = async () => {
 $('rpGo').onclick = () => { $('rpGo').disabled = true; post('/api/real/go'); };
 $('rp').onchange = () => real();
 function real() {
-  const r = S.real, low = mode() === 'lower', req = r.requirements.slice(0, low ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const r = S.real, low = mode() === 'lower', req = r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
   $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);

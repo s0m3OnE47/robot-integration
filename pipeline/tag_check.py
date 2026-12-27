@@ -10,7 +10,7 @@ with the current T_body_cam, and compared with where the tag was taped:
   tape positions disagree with each other, not the camera.
 
 Tape accuracy (~2 mm, ~0.5 deg) bounds what this can prove. The arm-observed method
-(scripts/fiducial_calib.py, tag on the hand) checks the camera against the arm itself and needs motion.
+(scripts/fiducial_calib.py, tag held by the gripper) checks the camera against the arm itself and needs motion.
 
     python3 scripts/table_tag_check.py --capture outputs/grasp_runs/<run> --size 0.080 \
         --tag 1:0.300,0.150,0 --tag 2:0.300,-0.050,0

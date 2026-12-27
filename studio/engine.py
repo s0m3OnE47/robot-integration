@@ -398,6 +398,7 @@ class Engine:
 
     def _real(self, mode: str) -> None:
         """The whole real pickup: robot software, elbow, live dry run, then the supervised script.
+        Measuring the arm is the same without the dry run.
 
         Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
         real = self.real
@@ -421,7 +422,7 @@ class Engine:
                     raise RuntimeError(bad.rstrip("."))
                 if not real.bend():
                     return
-                if not dry_run_ok(self.run)["ok"]:
+                if mode != "marker" and not dry_run_ok(self.run)["ok"]:
                     self._live_dry_run()
             if real.stopped:
                 return

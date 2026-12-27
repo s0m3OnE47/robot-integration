@@ -175,7 +175,7 @@ python3 scripts/run_instruction.py "pick up the package and put it in the reject
 ```
 
 New modules: `pipeline/dm_can.py` (passive Damiao decoding), `pipeline/joint_calib.py`
-(limp audit analysis), `pipeline/kinematic_calib.py` (fiducial LS), `pipeline/table_guard.py`
+(limp audit analysis), `pipeline/marker_calib.py` (marker LS: offsets and bending), `pipeline/table_guard.py`
 (static scene, target + droop-aware trajectory checks), `pipeline/safe_executor.py`,
 `pipeline/perceive.py` (real Perceiver). `pipeline/model/openarm_v10_bimanual.urdf` is the rendered bimanual model (the right arm
 needs it); `scripts/gen_kinematics_chain.py` now rewrites it together with the test fixture

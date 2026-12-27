@@ -83,6 +83,10 @@ class ExecutionError(RuntimeError):
     """A motion, gripper command, or planner step failed."""
 
 
+class NotSent(ExecutionError):
+    """Refused before anything was sent to the controller: the arm did not move for this step."""
+
+
 class DescentRefused(ExecutionError):
     """Measured sag says the pads would reach the table. Another candidate at the
     same height would meet the same arm, so this ends the pick instead of retrying."""
@@ -1482,21 +1486,21 @@ class MoveItExecutor(Executor):
         from pipeline.hold_start import StartError, check_start, join_from_held
 
         if not ok or traj is None:
-            raise ExecutionError(f"plan failed for {name}: {msg}")
+            raise NotSent(f"plan failed for {name}: {msg}")
         joints = self._arm_joints()
         held, now = self.held_joints(), self.current_joints()
         if held is None or now is None:
-            raise ExecutionError(f"{name}: cannot read what the arm is holding, so its start is unknown. Nothing was sent")
+            raise NotSent(f"{name}: cannot read what the arm is holding, so its start is unknown. Nothing was sent")
         try:
             check_start(traj, joints, held, now)
             traj = join_from_held(traj, joints, held)
         except StartError as exc:
-            raise ExecutionError(f"{name} refused before execution: {exc}") from exc
+            raise NotSent(f"{name} refused before execution: {exc}") from exc
         if self.validator is not None:
             try:
                 self.validator(name, traj)
             except Exception as exc:  # noqa: BLE001 - any refusal stops the move
-                raise ExecutionError(f"{name} refused before execution: {exc}") from exc
+                raise NotSent(f"{name} refused before execution: {exc}") from exc
         self._check_joined(name, traj, joints)
         if before_send is not None:
             before_send()
@@ -1543,7 +1547,7 @@ class MoveItExecutor(Executor):
         n = len(traj.points)
         for i in sorted({int(round(v)) for v in np.linspace(0, n - 1, min(n, samples))}):
             if not self.client.state_valid(self.arm, [float(traj.points[i].positions[k]) for k in idx]):
-                raise ExecutionError(f"{name} refused before execution: MoveIt finds a collision at point {i + 1} of {n}")
+                raise NotSent(f"{name} refused before execution: MoveIt finds a collision at point {i + 1} of {n}")
 
     # -- moves -------------------------------------------------------------
 

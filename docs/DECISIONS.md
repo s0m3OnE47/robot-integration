@@ -223,9 +223,9 @@ switches unchanged -- they are the contract, not the planner.
 **Chosen:** two stages. (1) A **limp-arm audit**: gravity equilibrium for J1/J2,
 two-stop midpoints for J3/J5/J6/J7, the straight-elbow stop for J4, plus mapping
 and sign checks, motors never enabled (`pipeline/joint_calib.py`,
-`scripts/joint_audit.py`). (2) Optionally, a **camera-fiducial least-squares fit**
-of J1-J5 using *measured* encoder angles (`pipeline/kinematic_calib.py`,
-`scripts/fiducial_calib.py`).
+`scripts/joint_audit.py`). (2) A **marker least-squares fit** of J1-J6 and
+of the bending of J1-J3 under load, using *measured* encoder angles
+(`pipeline/marker_calib.py`, `scripts/fiducial_calib.py`). The gripper holds the marker.
 
 **Why:** the current J1 error (~50 deg, patched as a URDF origin yaw of +/-0.878)
 is what single-stop-plus-nominal-travel produces when this robot's back-stop is

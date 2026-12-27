@@ -1303,8 +1303,8 @@ T_body_cam is still CAD; only the pitch agrees (above, 0.1°). No fiducial is on
    It reports per-tag x/y/yaw error, z vs the table, and the rigid correction (dx, dy, dyaw) with its residual. Pass
    is ≤ 5 mm, ≤ 1°.
 
-The tape bounds this at ~2 mm / ~0.5°. The arm-observed calibration (`scripts/fiducial_calib.py`, 40 mm id-0 tag on
-the back of the left hand) is better and needs arm motion (Arjun, after the user confirms).
+The tape bounds this at ~2 mm / ~0.5°. The arm-observed calibration (`scripts/fiducial_calib.py`, 56 mm id-0 tag on
+a block in the left gripper) is better and needs arm motion (Arjun, after the user confirms).
 
 ### 13.5 API for the harness and the planner (`pipeline/pickplace_perception.py`)
 

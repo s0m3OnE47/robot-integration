@@ -1,4 +1,4 @@
-"""Perceiver adapter, fiducial calibration solver, and the instruction runner."""
+"""Perceiver adapter and the instruction runner."""
 
 import json
 import math
@@ -8,11 +8,6 @@ import numpy as np
 import pytest
 
 from pipeline import skills as S
-from pipeline.droop import BIMANUAL_URDF, ChainModel
-from pipeline.kinematic_calib import (
-    FiducialCalibrator, make_T, rotvec_to_R, R_to_rotvec, sample_calibration_poses,
-    synthetic_observations,
-)
 from pipeline.perceive import detector_prompt, perception_from_run, segment_geometry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,57 +50,6 @@ def test_segment_geometry_label_direction():
     assert "label_yaw_rad" in out["1"]
     assert abs(out["1"]["label_yaw_rad"]) < math.radians(10)       # label points +x
     assert abs(out["1"]["yaw_rad"]) < math.radians(5)              # long axis along x
-
-
-# --- fiducial calibration -------------------------------------------------------
-
-
-def test_rotvec_roundtrip():
-    rng = np.random.default_rng(0)
-    for _ in range(50):
-        axis = rng.normal(size=3)
-        r = axis / np.linalg.norm(axis) * rng.uniform(0.0, 3.0)
-        assert np.allclose(R_to_rotvec(rotvec_to_R(r)), r, atol=1e-6)
-
-
-@pytest.fixture(scope="module")
-def cal_setup():
-    from pipeline.obstacles import load_T_body_cam
-
-    m = ChainModel(BIMANUAL_URDF, arm="left")
-    return m, load_T_body_cam(None)
-
-
-def test_fiducial_recovers_offsets_noise_free(cal_setup):
-    m, Tc = cal_setup
-    dt = np.radians([1.5, -2.0, 3.0, -1.0, 2.5, 0.0, 0.0])
-    Tht = make_T(rotvec_to_R([0.1, -0.2, 0.3]), [0.01, 0.04, 0.03])
-    obs = synthetic_observations(m, Tc, sample_calibration_poses(m, 15, spread_deg=30), dt, Tht)
-    r = FiducialCalibrator(m, Tc).solve(obs)
-    assert np.allclose(r.delta[:5], dt[:5], atol=math.radians(0.01))
-    assert r.rms_pos_after_mm < 0.05
-
-
-def test_fiducial_with_realistic_noise(cal_setup):
-    m, Tc = cal_setup
-    dt = np.radians([1.5, -2.0, 3.0, -1.0, 2.5, -1.5, 0.4])
-    Tht = make_T(rotvec_to_R([0.1, -0.2, 0.3]), [0.01, 0.04, 0.03])
-    obs = synthetic_observations(m, Tc, sample_calibration_poses(m, 30, spread_deg=35, seed=3), dt, Tht,
-                                 pos_noise_m=0.003, rot_noise_rad=math.radians(1.0), seed=3)
-    fixed = np.zeros(7)
-    fixed[5:] = dt[5:]
-    r = FiducialCalibrator(m, Tc, fixed_delta=fixed).solve(obs)
-    err = np.degrees(np.abs(r.delta[:5] - dt[:5]))
-    assert np.all(err < 1.0), err
-    assert r.rms_pos_after_mm < r.rms_pos_before_mm
-
-
-def test_j7_offset_is_reported_unidentifiable(cal_setup):
-    m, Tc = cal_setup
-    Tht = make_T(np.eye(3), [0.0, 0.04, 0.03])
-    obs = synthetic_observations(m, Tc, sample_calibration_poses(m, 15), np.zeros(7), Tht)
-    r = FiducialCalibrator(m, Tc, fit_joints=(1, 2, 3, 4, 5, 6, 7)).solve(obs)
-    assert any("delta_J7" in w for w in r.weak_directions)
 
 
 # --- skills / runner --------------------------------------------------------------

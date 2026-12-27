@@ -83,7 +83,7 @@ M5 Conveyor use case — moving target, orientation
 - [ ] Limp audit run on both arms; corrections applied in openarm_description (TEST_PROTOCOL T3)
 - [x] Raw-motor vs /joint_states comparison by passive CAN listen (`joint_audit.py passive --ros`)
 - [x] `goto_zero.py` targets the computed REST pose (q = 0 is now ~50 deg forward because of the J1 origin offset) and guard-checks the path
-- [x] Stage-2 fiducial calibration: solver + pose planner + collector (`scripts/fiducial_calib.py`) -- D9
+- [x] Stage-2 marker calibration: solver + pose planner + collector (`scripts/fiducial_calib.py`) -- D9. Tested in simulation, not yet on the arm
 
 ### M1 Perception
 - [x] Rectified intrinsics (P1) used for back-projection, not K1 (4.9 % lateral error removed)
