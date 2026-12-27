@@ -36,15 +36,17 @@ Both sides have 27 in-place examples followed by 12 separate fixture checks. In 
 | 9–10 | J4 | Compare a small elbow bend with the straight forearm reference. |
 | 11–14 | J8 | Empty jaws closed, open, closed again, open again. Both fingers move. Check travel, direction and repeatability. Only J8 counts, so the arm may drift. |
 | 15–20 | J3, J5 | For each twist, use a tape mark across adjacent parts. Observe both stops and recheck the centre. |
-| 21–26 | J6, J7 | Check both stops and the centre for each wrist axis. Hold the arm anywhere the hand clears the desk and stand. The J6 motor sits above the wrist. Its linkage moves the hand at a separate pivot. J7 sits at the wrist hinge. |
+| 21–26 | J6, J7 | Check both stops and the centre for each wrist axis. Hold the arm anywhere the hand clears the desk and stand. The J6 motor sits above the wrist. Its linkage moves the hand at a separate pivot. J7 sits at the wrist hinge. On both arms its low stop is with the hand bent back and its high stop with the hand bent forward. |
 | 27 | none | A last reading of the final pose, for the record. |
-| 28–39 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. |
+| 28–39 | J1, J2, J4 | On a suitable separate fixture only, check a reference, low stop, high stop and repeat of the reference for each joint. The reference is your own tape mark at any angle, even with the elbow straight. The guide only asks you to find it again within 4°. |
 
 **Let gravity do the settling.** Gravity pulls the hanging shoulder with about 0.2 Nm per degree and the limp motor resists with about 1 Nm, so the arm can stop a few degrees short of vertical. Lower it slowly, let go, and tap the upper arm lightly if it sticks. Do not push it to vertical. J1 uses the average of the forward and the back stop, which cancels the friction. J2 can only settle from the outside, so its result is less certain. The straight hand meets the desk at about 14° forward in the model, which is why the forward swing is limited to 12°.
 
 **Each motor is checked alone.** Every motor has its own encoder, so where the others stand does not change its reading. A step looks only at the motor it names: its angle, its direction and whether it is steady. The other motors may be anywhere, may still move a little in your hands and may be unchecked. Turning the wrong motor is still caught, because the named motor then does not reach its stop.
 
 There is one physical exception. Where the shoulder hangs depends on where the arm's weight sits, so the relaxed J1 and J2 readings need a straight elbow (within 5°).
+
+**Words and picture come from the same model.** The direction in each title is calculated from the robot model, so a corrected joint axis changes both. Until 2026-12-27 the left J7 titles still named the old, reversed directions. Readings taken then stay valid, because each stop was accepted by its measured angle and not by its name.
 
 **Watch the hand yourself during J6 and J7.** The guide does not check the distance to the desk or stand. In the model, about 22° out to the side and 14° back is clear for the full wrist movement.
 

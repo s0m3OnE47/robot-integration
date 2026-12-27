@@ -570,3 +570,48 @@ def test_opposite_friction_stops_cancel(model):
     assert r["estimates_deg"]["J1"] == pytest.approx(baseline, abs=.1)
     assert r["findings"]["J1"]["uncertainty_deg"] == pytest.approx(4, abs=.05)
     assert r["status"] == "REVIEW" and r["software_offset_rad"] is None
+
+
+def test_words_match_where_the_model_takes_the_hand(model):
+    """The left J7 was corrected in the model on 2026-12-25, but its words were typed in by hand."""
+    seen = {}
+    for row in g.steps(model):
+        if row.kind not in ("low", "high", "move") or row.joint in (3, 4, 5):
+            continue
+        i = row.joint-1
+        start = row.target.copy()
+        start[i] = model.guide_rest[i]
+        nudged = start.copy()
+        nudged[i] += np.sign(row.target[i]-start[i])*.05
+        x, y, _ = model.tcp_pose(nudged)[:3, 3] - model.tcp_pose(start)[:3, 3]
+        word = row.title.removeprefix(f"Check J{row.joint} toward ").split(" · ")[-1].split()[-1]
+        seen[row.key] = word
+        outward = y if model.arm == "left" else -y
+        assert {"forward": x, "back": -x, "outward": outward, "inward": -outward,
+                "left": y, "right": -y}[word] > .005 or row.key == "move3", row.key
+    assert (seen["low7"], seen["high7"]) == ("back", "forward")   # both arms, since both turn about +Y
+    assert [row.title.split()[-1] for row in g.steps(model) if row.key in ("low3", "high3", "low5", "high5")] == [
+        "counterclockwise", "clockwise"]*2
+
+
+@pytest.mark.parametrize("joint, angles", [(1, (-60, 0, 30)), (2, (-40, 0)), (4, (.6, 20, 45, 90))])
+def test_any_marked_angle_is_a_fixture_reference(model, joint, angles):
+    rows = {row.key: row for row in g.steps(model)}
+    side = 1 if model.arm == "left" or joint == 4 else -1
+    for angle in angles:
+        data = g.example(model)
+        mark = data[f"fixture{joint}"]
+        mark[joint-1] = side*angle*g.D
+        data[f"centre{joint}"][joint-1] = mark[joint-1] + 2*g.D
+        result = analyse(model, data)
+        assert result["motors"][f"J{joint}"]["status"] == "MEASURED", (angle, result["issues"])
+        # The mark must still be found again, and each stop needs a real turn from it.
+        data[f"centre{joint}"][joint-1] = mark[joint-1] + 6*g.D
+        assert "Line up the same marks" in g.sample_problem(
+            rows[f"centre{joint}"], data[f"centre{joint}"], data, model, confirmed=True)
+        far = "high" if joint == 4 or model.arm == "right" else "low"
+        assert "stop is expected near" in g.sample_problem(
+            rows[f"{far}{joint}"], mark, data, model, confirmed=True)
+    mark[joint-1] = side*300*g.D
+    assert "outside its travel" in g.sample_problem(
+        rows[f"fixture{joint}"], mark, data, model, confirmed=True)

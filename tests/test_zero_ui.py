@@ -470,3 +470,22 @@ def test_the_picture_only_asks_the_checked_motor_to_move(measuring):
     w.poll()
     different = np.flatnonzero(~np.isclose(w.view.target, measuring.arm.q[:7]))
     assert list(different) == [5]
+
+
+@pytest.mark.parametrize("elbow", [.6, 35.])
+def test_the_elbow_reference_is_recorded_wherever_it_is(measuring, elbow):
+    """2026-12-27: the reference was refused unless the elbow stood within 5° of the example."""
+    w = measuring.open()
+    measuring.begin(w)
+    w.jump_to(next(i for i, r in enumerate(w.rows) if r.key == "fixture4"))
+    assert "Any angle works" in w.ref.text()
+    for degrees in (elbow, .5, 140.3, elbow+1):
+        measuring.arm.q[3] = degrees*guide.D
+        assert not w.next.isEnabled()
+        assert measuring.hold(w), w.hint.text()
+        if w.rows[w.index].kind in ("fixture", "centre"):
+            assert w.view.target[3] == pytest.approx(degrees*guide.D)    # the picture follows the joint
+        if w.rows[w.index].kind == "centre":
+            assert f"{elbow:+.1f}°" in w.ref.text()
+        w.next.click()
+    assert gui.json.loads(w.path.read_text())["motors"]["J4"]["status"] == "MEASURED"

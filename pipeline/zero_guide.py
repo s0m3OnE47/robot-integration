@@ -118,6 +118,19 @@ def known_stop(model, joint, high):
     return model.arm == "left" and _LEFT_PHYSICAL_STOPS.get(joint, (None, None))[int(high)] is not None
 
 
+def hand_direction(model, joint, pose, change):
+    """Where this joint takes the hand, in words. Read from the model, so text and picture agree."""
+    if joint in (3, 5):  # The hand hangs, so its twist is seen from above.
+        up = model.joint_axes_world(pose)[0][joint-1][2]
+        return "counterclockwise" if up*change > 0 else "clockwise"
+    x, y = model.tcp_jacobian(pose)[:2, joint-1]*change
+    if joint == 2:
+        return "outward" if (y > 0) == (model.arm == "left") else "inward"
+    if joint == 6:
+        return "robot left" if y > 0 else "robot right"
+    return "forward" if x > 0 else "back"
+
+
 def steps(model):
     """Small supported checks first, then separate fixture-only endpoint checks."""
     rest = model.guide_rest
@@ -178,21 +191,19 @@ def steps(model):
         if j == 6:  # Only an example that the model check found clear. Any clear pose will do.
             pose[1] += outward * 22*D
             pose[0] -= jc.expected_sign(model, 1, rest) * 14*D
-        directions = {
-            3: ("counterclockwise", "clockwise", "Turn the upper arm. Keep the forearm aligned."),
-            5: ("counterclockwise", "clockwise", "Hold the elbow steady. Turn only the forearm."),
-            6: ("robot right", "robot left", "Support the wrist and tilt the hand sideways."),
-            7: (("forward" if model.arm == "left" else "back"),
-                ("back" if model.arm == "left" else "forward"), "Bend only the wrist."),
-        }
-        low_label, high_label, action = directions[j]
+        action = {
+            3: "Turn the upper arm. Keep the forearm aligned.",
+            5: "Hold the elbow steady. Turn only the forearm.",
+            6: "Support the wrist and tilt the hand sideways.",
+            7: "Bend only the wrist.",
+        }[j]
         if j in (3, 5):
             action += " Look down from the shoulder."
         else:
             action += (" Hold the arm anywhere the hand clears the desk and the stand, such as "
                        "a little out and back.")
-        for kind, label, value in (("low", low_label, mount_lo[j-1]),
-                                   ("high", high_label, mount_hi[j-1])):
+        for kind, value in (("low", mount_lo[j-1]), ("high", mount_hi[j-1])):
+            label = hand_direction(model, j, pose, value)
             target = pose.copy()
             target[j-1] = value
             rows.append(Step(f"{kind}{j}", j, f"Check J{j} toward {label}",
@@ -220,14 +231,12 @@ def steps(model):
                        "carries the arm's weight and lets this joint move through its full range. "
                        "Use only an approved setup that keeps the joint reference and exposes both stops. "
                        "Keep clear of gaps. ")
-        low_direction, high_direction = {
-            1: ("forward", "back") if model.arm == "left" else ("back", "forward"),
-            2: ("outward", "inward") if model.arm == "left" else ("inward", "outward"),
-            4: ("straight", "bent"),
-        }[j]
+        low_direction, high_direction = ("straight", "bent") if j == 4 else (
+            hand_direction(model, j, neutral, change) for change in (-1, 1))
         rows.append(Step(f"fixture{j}", j, f"Fixture J{j} · Set the reference",
-                         fixture_cue + f"Secure the other links and put {name.lower()} at its "
-                         "independent reference mark. Skip if the fixture or mark is unavailable.",
+                         fixture_cue + f"Secure the other links. Hold the {name.lower()} joint at any "
+                         "angle and put tape across it as your reference mark. You return to the same "
+                         "mark at the end. Skip if no fixture is available.",
                          neutral.copy(), "fixture", fixture=True,
                          confirmation="This joint is supported in an approved off-rig fixture."))
         for kind, direction, value in (("low", low_direction, lo[j-1]), ("high", high_direction, hi[j-1])):
@@ -241,7 +250,7 @@ def steps(model):
                              target, kind, fixture=True,
                              confirmation=f"I independently identified the {direction} stop."))
         rows.append(Step(f"centre{j}", j, f"Fixture J{j} · Recheck the reference",
-                         fixture_cue + "With support, return to the same independent reference mark.",
+                         fixture_cue + "With support, return to the same tape mark.",
                          neutral.copy(), "centre", fixture=True,
                          confirmation="I rechecked the same reference mark on the fixture."))
     return rows
@@ -255,9 +264,14 @@ def channels(row):
 def _stop_problem(row, q, captured, model):
     """A stop, centre or reference mark, judged by its own motor alone."""
     j, i = row.joint, row.joint-1
+    ends = endpoint_references(model)
+    # The unmeasured shoulder stops can differ from nominal more than the other joints.
+    tolerances = [(15 if j in (1, 2) and not known_stop(model, j, high) else 4)*D for high in (False, True)]
     if row.kind == "fixture":
-        if abs(q[i] - row.target[i]) > 5*D:
-            return "Fixture reference differs by over 5°. Check the model and independent mark."
+        # The mark is the user's own. It only has to be repeatable, so any angle will do.
+        if not ends[0][i] - tolerances[0] <= q[i] <= ends[1][i] + tolerances[1]:
+            return (f"J{j} reads {q[i]/D:+.1f}°, outside its travel of {ends[0][i]/D:+.0f}° to "
+                    f"{ends[1][i]/D:+.0f}°. The motor zero needs a check first.")
         return ""
     mark = captured.get(f"fixture{j}")
     if j in FIXTURE_JOINTS and mark is None:
@@ -277,13 +291,14 @@ def _stop_problem(row, q, captured, model):
         return ""
 
     is_high = row.kind == "high"
-    # The unmeasured shoulder stops can differ from nominal more than the other joints.
-    known = known_stop(model, j, is_high)
-    tolerance = (15 if j in (1, 2) and not known else 4)*D
-    endpoint = endpoint_references(model)[int(is_high)][i]
-    travel = 0. if mark is None else (q[i] - mark[i]) * (1 if is_high else -1)
-    short = mark is not None and travel < max(2*D, .6*abs(endpoint - mark[i]))
-    if short or abs(q[i] - endpoint) > tolerance:
+    endpoint = ends[int(is_high)][i]
+    short = False
+    if mark is not None:
+        # A mark on the stop itself, such as a straight elbow, leaves nothing to travel.
+        way = 1 if is_high else -1
+        gap, travel = (endpoint - mark[i])*way, (q[i] - mark[i])*way
+        short = gap > 5*D and travel < .6*gap
+    if short or abs(q[i] - endpoint) > tolerances[int(is_high)]:
         return (f"J{j} reads {q[i]/D:+.1f}°, but this stop is expected near {endpoint/D:+.1f}°. "
                 "Turn it to the stop without forcing it, or skip and review the reference.")
     if is_high and low is not None and q[i] <= low[i]:

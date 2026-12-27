@@ -619,7 +619,12 @@ class Window(QMainWindow):
             return (f"{source}  {np.degrees(endpoint):+.1f}°    ·    Operating limit  {np.degrees(cap):+.1f}°"
                     "\nUse the actual stop. An example angle cannot confirm it.")
         if r.fixture:
-            return f"J{r.joint} reference mark   {np.degrees(r.target[i]):+.1f}°    ·    Off the robot only"
+            mark = self.data.get(f"fixture{r.joint}") if self.measure and r.kind == "centre" else None
+            if mark is not None:
+                return (f"Your J{r.joint} mark    {np.degrees(mark[i]):+.1f}°    ·    Off the robot only"
+                        "\nLine up the same tape mark, within 4°.")
+            return (f"J{r.joint} reference mark    Example {np.degrees(r.target[i]):+.1f}°    ·    Off the robot only"
+                    "\nAny angle works. Mark it, so you can return to it.")
         if r.kind == "base":
             return "Gravity reference   ·   Relaxed shoulder and straight elbow. Hanging differs from encoder zero."
         if r.kind == "finish":
@@ -725,6 +730,9 @@ class Window(QMainWindow):
             q = np.array(actual[:7])
             if step.joint != 8:
                 q[step.joint-1], gripper = step.target[step.joint-1], actual[7]
+        elif actual is not None and step.kind in ("fixture", "centre"):
+            q = np.array(q)  # The mark is wherever the joint is now.
+            q[step.joint-1] = actual[step.joint-1]
         status = "Fixture only" if step.fixture else "Model example"
         if step.joint == 8:
             status = f"Finger travel   {44*gripper/guide.GRIPPER_OPEN_RAD:.1f} mm each"
