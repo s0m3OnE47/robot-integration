@@ -62,6 +62,7 @@ TABLE_SD_M = 0.003
 MIN_POSES = 12
 REPEATS, MIN_REPEATS = 5, 3             # poses visited again at the end, to see whether the block slipped
 MAX_SLIP_MM = 3.0
+LEAN_GOOD_DEG, LEAN_MAX_DEG = 12, 25    # block against the hand: above the first advise, above the second demand a new grip
 # The hand was found 34 mm lower than the joints say (2026-12-27), so believed clearance must cover that
 SERIES_CLEARANCE_M = 0.080
 
@@ -201,6 +202,34 @@ def marker_pose(cam: StereoCamera, px: np.ndarray) -> np.ndarray:
     U, _, Vt = np.linalg.svd(CORNERS.T @ (P - c))
     D = np.diag([1, 1, np.sign(np.linalg.det(Vt.T @ U.T))])
     return make_T(Vt.T @ D @ U.T, c)
+
+
+def detect_side(frames: Sequence[Tuple[np.ndarray, np.ndarray]], min_seen: int = 3
+                ) -> Optional[Tuple[int, np.ndarray]]:
+    """The camera that sees the marker best (0 left, 1 right) and its median corners, when both together do not."""
+    seen = [[c for c in (_corners(f[k]) for f in frames) if c is not None] for k in (0, 1)]
+    k = int(len(seen[1]) > len(seen[0]))
+    return (k, np.median(seen[k], axis=0)) if len(seen[k]) >= min_seen else None
+
+
+def side_normal(cam: StereoCamera, px: np.ndarray) -> Optional[np.ndarray]:
+    """Marker normal in the body frame from one picture. Good for telling how the block leans, not for measuring."""
+    import cv2
+
+    _n, R, _t, _e = cv2.solvePnPGeneric(CORNERS, np.array(px, dtype=np.float64, order="C"), cam.K, None,
+                                        flags=cv2.SOLVEPNP_IPPE_SQUARE)
+    normals = [np.asarray(cam.T_body_cam)[:3, :3] @ cv2.Rodrigues(r)[0][:, 2] for r in R]
+    return next((n for n in normals if n[2] > 0), None)    # best fit first; the marker faces up, so drop a mirrored one
+
+
+def lean(normal: np.ndarray, hand: np.ndarray) -> Tuple[float, str]:
+    """Angle in degrees between the marker and the hand it sits in, and which edge is too low. Body frame."""
+    up = hand[:3, 0]                                       # an upright block has its marker along the hand's x
+    d = np.asarray(normal) - up
+    x, y = float(d[0]), float(d[1])                        # the marker leans towards its low edge
+    edge = ("far edge, away from the robot," if x > 0 else "near edge, next to the robot,") if abs(x) >= abs(y) \
+        else f"edge on the robot's {'left' if y > 0 else 'right'}"
+    return math.degrees(math.acos(float(np.clip(up @ normal, -1, 1)))), edge
 
 
 # --- fit -------------------------------------------------------------------------------------------------
@@ -565,16 +594,19 @@ RISE_XYZ = (0.30, 0.30, 0.42)    # where the arm comes up: 12 cm over the usual 
 OK, NO_STATE, REFUSED, DECLINED, FAILED = 0, 2, 3, 4, 5
 HOLDING = "The arm holds where it is. Do not stop the robot software while it is raised: it goes limp and falls."
 GO = "Type GO and press Enter"
+AGAIN = "To hold the block again first, type AGAIN."        # the Studio shows a second button for this one
 
 
 def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[np.ndarray], float]],
                 cam: StereoCamera, poses: Sequence[Tuple[str, np.ndarray]], q_load: np.ndarray, out: Path, *,
                 scene_ok: Callable[[], bool], attach: Callable[[bool], bool],
                 table_seen: Optional[Sequence[float]] = None,
+                look_side: Callable[[], Optional[Tuple[int, np.ndarray]]] = lambda: None,
                 ask: Callable[[str], str] = input, log: Callable[[str], None] = print) -> int:
     """Raise the arm, take the block, visit the poses, give the block back. Every part waits for its own GO.
 
-    ``look`` returns the marker corners (or None) of the arm at rest. ``attach`` puts the block in MoveIt's hand
+    ``look`` returns the marker corners (or None) of the arm at rest; ``look_side`` what one camera saw in those same
+    pictures, to say how the block leans when the two together do not see it. ``attach`` puts the block in MoveIt's hand
     or takes it out. Poses that MoveIt or the guard refuses, or where the marker is not seen, are skipped;
     a move that fails or is stopped after it was sent ends everything, and the arm holds.
     """
@@ -582,15 +614,18 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
 
     grip = [float(GRIP_N[1]), 0.0]                         # force, and the finger position with the block
 
-    def go(text: str) -> bool:                             # "GO 25" also sets the grip force
+    def answer(text: str) -> str:                          # "GO 25" also sets the grip force
         log(f"{text} {GO}.")
         try:
             word, _, force = ask("> ").strip().upper().partition(" ")
             if force:
                 grip[0] = min(max(float(force), GRIP_N[0]), GRIP_N[2])
-            return word == "GO"
+            return word
         except (EOFError, KeyboardInterrupt, ValueError):
-            return False
+            return ""
+
+    def go(text: str) -> bool:
+        return answer(text) == "GO"
 
     def end(why: str, code: int) -> int:
         log(why)
@@ -641,14 +676,8 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
         ex.current_joints()
         return ex.finger_position() > grip[1] - 0.5 * grip[0] / FINGER_N_PER_M    # without the block they close further
 
-    try:
-        ex.unfold_if_needed(RISE_XYZ)
-        ex.move_joints("loading pose", list(q_load))
-        ex.current_joints()
-        if FINGER_NOTHING < ex.finger_position() < 0.040 and not go("Hold what is in the gripper. The gripper opens."):
-            return end("Not GO. The gripper stays as it is.", DECLINED)
-        if not ex.open_gripper():
-            return end("STOPPED: the gripper did not open.", FAILED)
+    def take_block() -> Optional[int]:
+        """Close on the block, up to three tries. None when it is held, else the code to end with."""
         for _ in range(3):
             # open, the jaws are 84 mm apart and the plate is 76 mm wide: it only rests on them once they have closed a bit
             if not go("Hold the marker block between the fingertips: marker to the ceiling, peg down between them, plate "
@@ -672,23 +701,65 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
             ex.open_gripper()
         else:
             return end("STOPPED: the gripper did not get hold of the block.", FAILED)
+        return None
+
+    def seat() -> Tuple[bool, str]:
+        """Must the block be held again, and how it sits, in words."""
+        hand = guard.guard.model.fk(ex.current_joints())[f"openarm_{guard.guard.arm}_hand"]
         px, _s = look()
+        one = None if px is not None else look_side()
+        normal = marker_pose(cam, px)[:3, 2] if px is not None else None if one is None else side_normal(cam, one[1])
+        if normal is None:
+            log("  marker not seen by either camera")
+            return True, "The cameras do not see the marker. Check the light and that the marker faces up."
+        tilt, edge = lean(normal, hand)
+        how = f"The block leans {tilt:.0f} degrees, {edge} too low."
         if px is None:
-            return end("STOPPED: the cameras do not see the marker. Check the light and that the marker faces up.",
-                       FAILED)
-        T = np.linalg.inv(guard.guard.model.fk(ex.current_joints())[f"openarm_{guard.guard.arm}_hand"]) \
-            @ marker_pose(cam, px)
-        tilt = math.degrees(math.acos(float(np.clip(T[0, 2], -1, 1))))
-        off = float(np.linalg.norm(T[:3, 3] - NOMINAL_MOUNT[:3, 3])) * 1000
-        log(f"  marker seen, {off:.0f} mm from where the joints put it, tilted {tilt:.0f} degrees")
-        if tilt > 25 or off > 90:
-            return end("STOPPED: the block does not sit in the gripper as planned.", FAILED)
-        if not attach(True):
-            return end("STOPPED: the planner did not accept the block in the hand.", FAILED)
-        guard.holding = True
-        if not go(f"Step back. The arm now visits {len(poses)} poses, slowly, "
-                  f"about {max(1, round((len(poses) + REPEATS) / 6))} minutes."):
-            return end("Not GO. The arm keeps the block.", DECLINED)
+            eye = ("left", "right")[one[0]]
+            how = how.replace("leans", "leans about")      # one picture tells it to about 5 degrees
+            log(f"  marker seen well by the {eye} camera only. {how}")
+            return True, f"Only the {eye} camera sees the marker well. {how} " + (
+                "Hold it level this time." if tilt > LEAN_GOOD_DEG else "Keep your hand and shadows off the marker.")
+        off = float(np.linalg.norm(marker_pose(cam, px)[:3, 3] - (hand @ NOMINAL_MOUNT)[:3, 3])) * 1000
+        log(f"  marker seen, {off:.0f} mm from where the joints put it, leaning {tilt:.0f} degrees, {edge} low")
+        if tilt > LEAN_MAX_DEG:
+            return True, f"{how} That is too much, the limit is {LEAN_MAX_DEG}. Hold it level this time."
+        if off > 90:
+            return True, f"The marker is {off:.0f} mm from where it should be. Put the peg fully between the fingertips."
+        return False, how + " Better hold it again." if tilt > LEAN_GOOD_DEG else \
+            f"The block sits well, it leans only {tilt:.0f} degrees."
+
+    try:
+        ex.unfold_if_needed(RISE_XYZ)
+        ex.move_joints("loading pose", list(q_load))
+        ex.current_joints()
+        if FINGER_NOTHING < ex.finger_position() < 0.040 and not go("Hold what is in the gripper. The gripper opens."):
+            return end("Not GO. The gripper stays as it is.", DECLINED)
+        if not ex.open_gripper():
+            return end("STOPPED: the gripper did not open.", FAILED)
+        while True:                                        # until the block sits well; every round waits for a GO
+            code = take_block()
+            if code is not None:
+                return code
+            bad, note = seat()
+            if not bad:
+                if not attach(True):
+                    return end("STOPPED: the planner did not accept the block in the hand.", FAILED)
+                guard.holding = True
+                word = answer(f"{note} {AGAIN} Step back. The arm now visits {len(poses)} poses, slowly, "
+                              f"about {max(1, round((len(poses) + REPEATS) / 6))} minutes.")
+                if word == "GO":
+                    break
+                if word != "AGAIN":
+                    return end("Not GO. The arm keeps the block.", DECLINED)
+                note = ""
+            if not go(f"{note} Hold the block. The gripper opens.".strip()):
+                return end("Not GO. The arm keeps the block.", DECLINED)
+            if not ex.open_gripper():
+                return end("STOPPED: the gripper did not open.", FAILED)
+            if guard.holding:
+                guard.holding = False
+                attach(False)
         again: List[Tuple[str, np.ndarray]] = []           # the earliest poses: a later slip shows at all of them
         for i, (name, q) in enumerate(poses, 1):
             log(f"pose {i} of {len(poses)}")

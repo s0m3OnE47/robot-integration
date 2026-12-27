@@ -161,7 +161,31 @@ a block that did not move reads over 3 mm in about 6 of 10 simulated tries, so i
 **Slip check since then:** the limit is still 3 mm, but the shift is now one fit over the first 5 poses, measured twice (at least 3).
 More pictures of one pose would not help: each is already the median of 10, and the error is in the view. Simulated with 0.7 px
 noise, a still block reads 0.5 mm and never failed in 150 tries, a 4 mm slip was always caught. This run repeated only one pose,
-so it stays rejected and the series has to be run again. Not yet run on the arm.
+so it stays rejected.
+
+**Second series, 2026-12-28 (`20261228_024412`): accepted.** New grip, 20 N, 18 poses to fit, 1 test pose (three of the four were not
+seen by both cameras), block shift 0.4 mm from 4 poses measured twice.
+
+| | first series | second series | both in one fit |
+|---|---|---|---|
+| J1 / J2 / J4 offset | -4.5 / -2.1 / +0.5 deg | -3.5 / -1.2 / +1.2 deg | -4.4 / -1.9 / +0.6 deg |
+| bending J1 / J2 / J3, deg per Nm | 0.10 / 0.33 / 0.00 | 0.14 / 0.14 / 0.20 | 0.10 / 0.24 / 0.04 |
+| gripper at the work pose, real minus joints | -20, -8, -37 mm | -17, -4, -37 mm | -20, -7, -37 mm |
+| camera | 58.5 deg down, 26 mm off | 58.2 deg down, 21 mm off | 58.5 deg down, 24 mm off |
+
+One test pose is thin proof, so the two series were tested on each other: joints and camera from one, only the grip of the block fitted
+again. The miss is 3.1 and 3.0 mm rms (8 mm at worst), against 21 and 20 mm with nothing corrected. One fit over both series, tested on
+poses left out of it, misses by 2.9 mm rms, median 1.9. Single joints trade off against each other and against the bending (J2 and J4
+differ by 0.7 to 0.9 deg between the series), the gripper position does not: around the work pose the two corrections differ by 5 mm (median),
+seen from the camera by 4 mm. **Use the fit over both series**, with camera, joints and table height together. Without the bending it
+misses by 3.5 mm. Nothing has been applied to the robot.
+
+**Lean check.** At 02:30 and 02:33 the block leaned about 31 degrees, far edge low. The left camera then found the marker in only
+22 of 40 pictures and the run ended with "the cameras do not see the marker". Now the run says after gripping how far the block leans and which edge is too low.
+Over 25 degrees (unchanged), or when not both cameras see it, the block has to be held again; from 12 degrees
+that is advised. A good grip can be taken again too: **Hold the block again** in the Studio, `AGAIN` in a terminal. The gripper opens only after its own GO.
+If one camera sees the marker, the lean comes from that picture: on the saved poses it is within 3 degrees of
+both cameras together (median), 12 at worst. Tested with drawn pictures and a stand-in arm, not yet on the arm.
 
 If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 
@@ -173,7 +197,7 @@ If a run is stopped with the block in the gripper, MoveIt keeps the block in its
 | Touch-probing the table plane with the fingertip | Droop (65+ mm) and the soft wrist gains corrupt it. It needs force sensing. |
 | Laser tracker / CMM | Not available. |
 | **Limp gravity + stops (Stage 1)** | **Chosen first**: no motion, no torque, catches gross errors, mapping and sign errors. |
-| **Marker in the gripper, measured joints (Stage 2)** | Runs on the arm; first result not accepted yet (slip check). Separates fixed offsets from bending. |
+| **Marker in the gripper, measured joints (Stage 2)** | Runs on the arm; second series accepted, both agree. Not applied yet. Separates fixed offsets from bending. |
 
 ### Applying a correction
 

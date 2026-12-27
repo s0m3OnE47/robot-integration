@@ -216,22 +216,35 @@ class FakeArm:
         self.aborted = True
 
 
-def run(rig, tmp_path, arm, answers=("GO",) * 9, slip_at=None, scene_ok=True, seen=lambda n: True):
+def leaning(turn):
+    """The block turned in the jaws, degrees about the hand's y (far or near edge down) and z (left or right)."""
+    return mc.Fit(DELTA, BEND, mc.make_T(mc.rotvec_to_R(np.radians([0, *turn])), np.zeros(3)) @ mc.NOMINAL_MOUNT, 0, 0, 0)
+
+
+def run(rig, tmp_path, arm, answers=("GO",) * 9, slip_at=None, scene_ok=True, seen=lambda n: True, grips=()):
+    """``grips``: per closing of the gripper, how the block is turned in it and which cameras see it."""
     lines, attached, it = [], [], iter(answers)
     guard = mc.SeriesGuard(NS(arm="left", model=rig.m, gravity=rig.gm, scene=rig.scene))
-    rng = np.random.default_rng(3)
+    rng, view = np.random.default_rng(3), [None, None]
 
     def look():
         name = arm.moves[-1]
         if not (arm.block and seen(name)):
             return None, 0.0
+        if grips and arm.moves[-1] == "loading pose" and len(arm.moves) == 2:
+            turn, eyes = grips[len(arm.forces) - 1]
+            view[:] = mc.render(rig.real, marker_at(rig, mc.settled(rig.gm, arm.q), leaning(turn)))
+            view[0] = view[0] if "left" in eyes else np.full_like(view[0], 90)
+            view[1] = view[1] if "right" in eyes else np.full_like(view[1], 90)
+            return mc.detect_many([view] * 10)
         gone = slip_at in arm.moves                        # from this pose on the block sits 6 mm further along
         fit = mc.Fit(DELTA, BEND, rig.true.mount @ mc.make_T(np.eye(3), [0.006, 0, 0]), 0, 0, 0) if gone else None
         return corners(rig, mc.settled(rig.gm, arm.q), rng, fit), 0.1
 
     code = mc.run_collect(arm, guard, look, rig.cam, rig.poses, rig.q0, tmp_path / "series.json",
                           scene_ok=lambda: scene_ok, attach=lambda on: attached.append(on) or True,
-                          ask=lambda _p: next(it), log=lines.append, table_seen=rig.table)
+                          ask=lambda _p: next(it), log=lines.append, table_seen=rig.table,
+                          look_side=lambda: mc.detect_side([view] * 10) if grips else None)
     return NS(code=code, text="\n".join(lines), attached=attached, guard=guard)
 
 
@@ -273,6 +286,48 @@ def test_a_missed_block_is_noticed_and_the_gripper_opens_again(rig, tmp_path):
     arm = FakeArm(rig, block=False)
     r = run(rig, tmp_path, arm)
     assert r.code == mc.FAILED and "did not get hold" in r.text and arm.finger == 0.044 and r.attached == []
+
+
+@pytest.mark.parametrize("bad,words", [
+    (((30, 0), "left right"), ("too low", "limit is 25", "Hold it level this time")),
+    (((0, 0), "right"), ("Only the right camera", "shadows")),
+    (((0, 0), "left"), ("Only the left camera",)),
+    (((0, 0), ""), ("The cameras do not see the marker",)),
+])
+def test_a_block_that_sits_badly_is_held_again_in_the_same_run(rig, tmp_path, bad, words):
+    arm = FakeArm(rig)
+    r = run(rig, tmp_path, arm, ["GO", "GO", "GO", "GO 30", "GO", "GO"], grips=[bad, ((0, 0), "left right")])
+    assert r.code == mc.OK, r.text
+    asked = next(x for x in r.text.splitlines() if "Hold the block. The gripper opens." in x)
+    assert all(w in asked for w in words), asked
+    assert arm.forces == [20, 30] and arm.moves.count("unfold") == 1 and r.attached == [True, False]
+    # and it does not open while nobody has said that the block is held
+    arm = FakeArm(rig)
+    r = run(rig, tmp_path, arm, ["GO", "GO", "no"], grips=[bad])
+    assert r.code == mc.DECLINED and arm.finger == 0.022 and r.attached == [] and not r.guard.holding
+
+
+def test_a_good_grip_can_be_taken_again_too(rig, tmp_path):
+    arm, good = FakeArm(rig), ((0, 0), "left right")
+    r = run(rig, tmp_path, arm, ["GO", "GO", "again", "GO", "GO", "no"], grips=[((15, 0), "left right"), good])
+    asked = [x for x in r.text.splitlines() if mc.AGAIN in x]
+    assert "Better hold it again" in asked[0] and "sits well" in asked[1] and len(asked) == 2
+    assert r.code == mc.DECLINED and len(arm.forces) == 2 and r.attached == [True, False, True] and r.guard.holding
+
+
+@pytest.mark.parametrize("turn,edge", [((25, 0), "near"), ((-25, 0), "far"), ((0, 25), "right"), ((0, -25), "left")])
+def test_the_lean_and_its_low_edge_are_told_from_both_or_one_camera(rig, turn, edge):
+    hand = rig.m.fk(rig.true.link_joints(rig.m, rig.q0))["openarm_left_hand"]
+    T = hand @ leaning(turn).mount
+    edges = [T[:3, :3] @ c + T[:3, 3] for c in 0.5 * (mc.CORNERS + np.roll(mc.CORNERS, 1, 0))]
+    e = min(edges, key=lambda p: p[2]) - T[:3, 3]          # where the lowest edge really is
+    assert {"far": e[0], "near": -e[0], "left": e[1], "right": -e[1]}[edge] > 0.02
+    left, right = mc.render(rig.real, T)
+    both = mc.marker_pose(rig.real, mc.detect(left, right))[:3, 2]
+    blank = np.full_like(left, 90)
+    for n in (both, *(mc.side_normal(rig.real, mc.detect_side([f] * 5)[1]) for f in ((left, blank), (blank, right)))):
+        tilt, name = mc.lean(n, hand)
+        assert abs(tilt - 25) < 6 and edge in name, (tilt, name)
 
 
 def test_a_lost_block_ends_the_series_and_keeps_what_was_measured(rig, tmp_path):

@@ -386,6 +386,44 @@ def test_measuring_asks_before_every_part_and_shows_the_result(rig, monkeypatch)
     assert rp.state["phase"] == "stopped" and "The arm holds its position" in rp.state["message"]
 
 
+HOLD = f"""
+import sys
+def ask(q):
+    print(q + " Type GO and press Enter.", flush=True)
+    return sys.stdin.readline().strip()
+ask("Put the block in. The gripper closes slowly.")
+while ask("The block leans 14 degrees. {real_pick.AGAIN} Step back.") == "AGAIN":
+    print("asked again", flush=True)
+    if ask("Hold the block. The gripper opens.") != "GO": sys.exit(4)
+print("RESULT: good.", flush=True)
+"""
+
+
+def test_the_block_can_be_held_again_only_where_the_run_offers_it(rig):
+    from pipeline import marker_calib
+
+    assert real_pick.AGAIN == marker_calib.AGAIN
+    rp, _ = rig()
+    stand_in = rp.command
+    rp.command = lambda a: stand_in(a) if "stop_helper" in a[0] else [sys.executable, "-c", HOLD]
+    t = begin(rp, "marker")
+    until(lambda: rp.state["phase"] == "waiting_go")
+    assert not rp.state["again"] and rp.go(again=True) and rp.state["phase"] == "waiting_go"
+    rp.go(20)
+    for _ in range(5):                                       # the next question comes at once and must not be written over
+        until(lambda: rp.state["phase"] == "waiting_go" and rp.state["again"])
+        assert rp.state["message"] == "The block leans 14 degrees. Step back. Press GO when ready."
+        assert rp.go(again=True) is None
+        until(lambda: rp.state["phase"] == "waiting_go" and not rp.state["again"])
+        time.sleep(0.05)
+        assert rp.state["message"] == "Hold the block. The gripper opens. Press GO when ready."
+        assert rp.go() is None
+    until(lambda: rp.state["phase"] == "waiting_go" and rp.state["again"])
+    rp.go()
+    t.join(8)
+    assert rp.state["phase"] == "done" and sum("asked again" in x for x in rp.state["lines"]) == 5
+
+
 class FakeRobot:
     def __init__(self, state="off", err=None):
         self.state, self.err, self.calls = state, err, []

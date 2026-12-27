@@ -188,6 +188,7 @@ $('robB').onclick = async () => {
   else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
 };
 $('rpGo').onclick = () => { $('rpGo').disabled = true; post('/api/real/go', { grip: +$('gripN').value }); };
+$('rpAgain').onclick = () => { $('rpAgain').disabled = true; post('/api/real/go', { again: true }); };
 const gripText = () => { const n = +$('gripN').value; $('gripT').textContent = `About ${n} N per finger, like the weight of ${num(n / 10, 1)} kg. Calculated, not measured. Used the next time the gripper closes.`; };
 $('gripN').value = localStorage.getItem('grip') || 20; $('gripN').oninput = () => { localStorage.setItem('grip', $('gripN').value); gripText(); }; gripText();
 $('rp').onchange = () => real();
@@ -197,7 +198,7 @@ function real() {
   $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
   $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
-  $('rpGo').hidden = !go; if (!go) $('rpGo').disabled = false;
+  $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   $('rpMsg').textContent = r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
   const b = S.robot, on = b.state === 'on';
   $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : 'Off, the arms are limp') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');

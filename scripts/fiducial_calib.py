@@ -296,9 +296,12 @@ def attacher(client: Any, model: Any) -> Any:
 
 
 def looker(source: Any, n: int = 10) -> Any:
-    """Callable: marker corners over ``n`` pictures taken from now on."""
+    """Two callables: marker corners over ``n`` pictures taken from now on, and what one camera saw in those."""
+    frames: List[Tuple[np.ndarray, np.ndarray]] = []
+
     def look() -> Tuple[Optional[np.ndarray], float]:
-        frames, t = [], time.time() + 0.3                  # the stream runs a little behind
+        frames.clear()
+        t = time.time() + 0.3                              # the stream runs a little behind
         for _ in range(n):
             f = source.wait_for_fresh(t, timeout=3.0)
             if f.timestamp <= t:
@@ -307,7 +310,7 @@ def looker(source: Any, n: int = 10) -> Any:
             frames.append((f.left_bgr, f.right_bgr))
         return mc.detect_many(frames)
 
-    return look
+    return look, lambda: mc.detect_side(frames)
 
 
 def cmd_collect(a: argparse.Namespace) -> int:
@@ -340,9 +343,10 @@ def cmd_collect(a: argparse.Namespace) -> int:
         poses = named_poses(model, cam, scene.get(), gravity, q_load,
                             accept=lambda q: inner.client.state_valid(ARM, q))
         s.log(f"{len(poses)} poses chosen")
-        code = mc.run_collect(ex, guard, looker(source), cam, poses, q_load, out / "series.json",
+        look, look_side = looker(source)
+        code = mc.run_collect(ex, guard, look, cam, poses, q_load, out / "series.json",
                               scene_ok=live_scene_checker(inner.client), attach=attacher(inner.client, model), log=s.log,
-                              table_seen=table_seen(datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+                              look_side=look_side, table_seen=table_seen(datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     if (out / "series.json").is_file():
         solve_file(out / "series.json", log=s.log)
     return code

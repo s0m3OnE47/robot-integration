@@ -24,6 +24,7 @@ OBJECT = "remote control"
 FRESH_S = 600           # a passed live dry run is good for 10 minutes
 GO_S = 120              # an unanswered GO question ends the run without motion
 BLOCK_S = 900           # the same while measuring: the block has to be fetched and put in by hand
+AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 CONFIRM = ("clear", "beside", "power")
 AUTO = ["scripts/auto_session.py", "--instruction", f"pick up the {OBJECT}", "--prompt", f"{OBJECT}.",
@@ -168,7 +169,7 @@ class RealPick:
         self.proc: Optional[subprocess.Popen] = None
         self.helper: Optional[subprocess.Popen] = None
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
-        self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False}
+        self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False, "again": False}
         self.stopped = self.touched = False                  # touched: a move was started in this run
         self.asks = 0
         self._hw: Any = (0.0, [])
@@ -299,7 +300,9 @@ class RealPick:
         if "Type GO and press Enter" in line and (self.state["phase"] == "checking" or marker):
             self.asks += 1
             ask, p, wait = self.asks, self.proc, BLOCK_S if marker else GO_S
-            self.set(phase="waiting_go", message="First the left elbow bends about 4°, off its stop. It moves when you "
+            again = AGAIN in line
+            line = line.replace(f" {AGAIN}", "")
+            self.set(phase="waiting_go", again=again, message="First the left elbow bends about 4°, off its stop. It moves when you "
                      "press GO" if "elbow" in line else line.replace(" Type GO and press Enter.", " Press GO when ready.")
                      if marker else "Ready. The arm moves when you press GO")
             t = threading.Timer(wait, lambda: p is self.proc and ask == self.asks and self.state["phase"] == "waiting_go"
@@ -308,24 +311,27 @@ class RealPick:
             t.daemon = True
             t.start()
 
-    def go(self, grip: Any = None) -> Optional[str]:
-        """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper."""
+    def go(self, grip: Any = None, again: bool = False) -> Optional[str]:
+        """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper.
+        ``again``: hold the block once more instead of going on, only where the script offers it."""
         with self.lock:
             if self.state["phase"] != "waiting_go" or self.proc is None:
                 return "the arm script is not waiting for GO"
+            if again and not self.state["again"]:
+                return "the block cannot be held again at this step"
             bad = next((r["fix"] for r in self.checks() if not r["ok"]), None)
             if bad:
                 return bad
             if self.helper is None or self.helper.poll() is not None:
                 return "the Stop button lost its connection to the arm. Start again"
-            self.state["phase"] = "moving"
             close = "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
-            self.proc.stdin.write(f"GO {grip:.0f}\n" if close else "GO\n")
-            self.proc.stdin.flush()
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
-            self.touched = True
-        self.set(message="The left elbow is bending" if elbow else "The arm is moving",
-                 raised=self.state["raised"] or not elbow)
+            self.touched = True                              # all of this before the answer: the next question can come at once
+            self.state.update(phase="moving", raised=self.state["raised"] or not elbow, message=(
+                "The left elbow is bending" if elbow else "One moment" if again else "The arm is moving"))
+            self.proc.stdin.write("AGAIN\n" if again else f"GO {grip:.0f}\n" if close else "GO\n")
+            self.proc.stdin.flush()
+        self.bump()
         return None
 
     # -- stop --------------------------------------------------------------------------
