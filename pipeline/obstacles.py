@@ -285,8 +285,6 @@ def own_arm_mask(points: np.ndarray, q: Dict[str, float], *, table_top_z: float)
     ``OWN_ARM_REACH_M`` of the model. An object that stands apart from the arm stays
     an obstacle even inside that distance, and so does everything low on the table.
     """
-    from scipy import ndimage
-
     p = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     out = np.zeros(len(p), dtype=bool)
     high = np.flatnonzero(np.isfinite(p).all(axis=1) & (p[:, 2] > float(table_top_z) + OWN_ARM_ABOVE_M))
@@ -300,10 +298,24 @@ def own_arm_mask(points: np.ndarray, q: Dict[str, float], *, table_top_z: float)
     cell -= cell.min(axis=0)
     grid = np.zeros(cell.max(axis=0) + 1, dtype=bool)
     grid[tuple(cell.T)] = True
-    lab, _n = ndimage.label(grid, structure=np.ones((3, 3, 3)))
-    piece = lab[tuple(cell.T)]
-    out[high[np.isin(piece, np.unique(piece[core]))]] = True
+    out[high[_joined(grid, cell[core])[tuple(cell.T)]]] = True
     return out
+
+
+def _joined(grid: np.ndarray, start: np.ndarray) -> np.ndarray:
+    """Cells of a boolean 3-D grid connected (corners count) to the cells ``start``, (N,3) indices.
+
+    numpy only: the real runs use the ROS python, which has no scipy.
+    """
+    full = np.pad(grid, 1)
+    hit = np.zeros_like(full)
+    new = np.asarray(start, dtype=int).reshape(-1, 3) + 1
+    step = np.stack(np.meshgrid(*[[-1, 0, 1]] * 3, indexing="ij"), axis=-1).reshape(-1, 3)
+    while len(new):
+        hit[tuple(new.T)] = True
+        near = np.unique((new[:, None] + step).reshape(-1, 3), axis=0)
+        new = near[full[tuple(near.T)] & ~hit[tuple(near.T)]]
+    return hit[1:-1, 1:-1, 1:-1]
 
 
 def _point_segment_dist(p: np.ndarray, a: np.ndarray, b: np.ndarray) -> np.ndarray:
