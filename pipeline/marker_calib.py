@@ -8,9 +8,11 @@ Model, for a pose with measured encoder angles ``q`` and gravity torques ``tau(q
     q_link   = q - delta - c * tau(q)          delta: encoder reading at the true zero, c: bending (rad/Nm)
     corner_i = T_body_hand(q_link) @ T_hand_marker @ corner_i  ->  pixel in the left and the right camera
 
-Fitted: delta J1..J6, c of J1..J3 and the marker mount (6). ``T_body_cam`` is held fixed, so the result is
-the arm *relative to the camera*, which is what a pickup needs. J7 cannot be told apart from a turned
-marker, so it stays at its value from the stops; J6 is only weakly seen and gets a tight prior.
+Fitted: delta J1..J6, c of J1..J3, the marker mount (6) and the camera pose (6). The camera used to be held at its
+stored pose; on 2026-12-28 that put the camera's error on the arm (test poses 12.3 mm off, 1.4 mm with it fitted).
+A camera that looks further down and a J1 offset look the same to the marker, so the taped table height decides
+between them. J7 cannot be told apart from a turned marker, so it stays at its value from the stops; J6 is only
+weakly seen and gets a tight prior.
 
 Fixed offset and bending look the same in one pose. They separate because bending follows the load:
 the poses differ in how far the arm reaches out.
@@ -53,6 +55,10 @@ FINGER_NOTHING, FINGER_PLATE = 0.003, 0.030    # closed completely; caught the 7
 FIT_DELTA = (1, 2, 3, 4, 5, 6)
 FIT_BEND = (1, 2, 3)
 PIXEL_SIGMA = 0.4
+CAM_SD = (0.05, 0.1)                     # how far the stored camera pose may be off: m, rad
+SHOULDER_Z = 0.697                       # shoulder motor centre, body frame
+TABLE_DROP_M = 0.450                     # shoulder motor centre down to the table top, by tape, 2026-12-27
+TABLE_SD_M = 0.003
 MIN_POSES = 12
 # The hand was found 34 mm lower than the joints say (2026-12-27), so believed clearance must cover that
 SERIES_CLEARANCE_M = 0.080
@@ -102,6 +108,15 @@ class StereoCamera:
     def __post_init__(self) -> None:
         self.K = np.asarray(self.K, dtype=np.float64)
         self.T_cam_body = np.linalg.inv(np.asarray(self.T_body_cam, dtype=np.float64))
+
+    def moved(self, x: Sequence[float]) -> "StereoCamera":
+        """The same camera shifted by x[:3] and turned about its own centre by the rotation vector x[3:], body axes."""
+        T = np.asarray(self.T_body_cam, dtype=np.float64)
+        return StereoCamera(self.K, self.baseline_m, make_T(rotvec_to_R(x[3:]) @ T[:3, :3], T[:3, 3] + x[:3]), self.size)
+
+    @property
+    def down_deg(self) -> float:
+        return math.degrees(math.asin(-float(np.asarray(self.T_body_cam)[2, 2])))
 
     def project(self, pts_body: np.ndarray) -> np.ndarray:
         """(N,3) body points -> (N,4): uL, vL, uR, vR."""
@@ -212,6 +227,7 @@ class Fit:
     sd_bend: np.ndarray
     rms_px: float
     per_shot_px: List[float] = field(default_factory=list)
+    cam: Optional[StereoCamera] = None
 
     def link_joints(self, model: Any, q: Sequence[float]) -> np.ndarray:
         """Where the links really are at encoder reading ``q``."""
@@ -237,17 +253,23 @@ class MarkerSolver:
     """Robust least squares on the pixels of both cameras, with weak priors."""
 
     def __init__(self, model: Any, cam: StereoCamera, *, stops: Optional[Dict[int, float]] = None,
-                 sigma_px: float = PIXEL_SIGMA) -> None:
+                 sigma_px: float = PIXEL_SIGMA, table_seen: Optional[Sequence[float]] = None,
+                 table_z: float = SHOULDER_Z - TABLE_DROP_M) -> None:
+        """``table_seen``: a table point as ``cam`` measured it, body frame. ``table_z``: its real height."""
         self.model, self.cam, self.sigma = model, cam, float(sigma_px)
+        self.table_z = table_z                             # the point in the camera frame stays true when the camera moves
+        self.table_c = None if table_seen is None else (cam.T_cam_body @ np.r_[table_seen, 1.0])
         self.hand = f"openarm_{model.arm}_hand"
         self.fixed = np.zeros(7)
         for j, v in (stops or {}).items():                 # J6 and J7 from their end stops
             self.fixed[j - 1] = v
         self.nd, self.nb = len(FIT_DELTA), len(FIT_BEND)
         self.prior_sd = np.concatenate([[0.1 if j != 6 else math.radians(1.0) for j in FIT_DELTA],
-                                        [0.01] * self.nb, [0.03] * 3, [0.5] * 3])
+                                        [0.01] * self.nb, [0.03] * 3, [0.5] * 3,
+                                        [CAM_SD[0]] * 3, [CAM_SD[1]] * 3])
 
-    def _unpack(self, x: np.ndarray, M0: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _unpack(self, x: np.ndarray, M0: np.ndarray
+                ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, StereoCamera]:
         delta, bend = self.fixed.copy(), np.zeros(7)
         for k, j in enumerate(FIT_DELTA):
             delta[j - 1] += x[k]
@@ -257,15 +279,24 @@ class MarkerSolver:
         M = M0.copy()
         M[:3, 3] += x[n:n + 3]
         M[:3, :3] = M0[:3, :3] @ rotvec_to_R(x[n + 3:n + 6])
-        return delta, bend, M
+        return delta, bend, M, self.cam.moved(x[n + 6:])
 
-    def predict(self, q: np.ndarray, tau: np.ndarray, delta: np.ndarray, bend: np.ndarray, M: np.ndarray) -> np.ndarray:
+    def predict(self, q: np.ndarray, tau: np.ndarray, delta: np.ndarray, bend: np.ndarray, M: np.ndarray,
+                cam: StereoCamera) -> np.ndarray:
         T = self.model.fk(q - delta - bend * tau)[self.hand] @ M
-        return self.cam.project(CORNERS @ T[:3, :3].T + T[:3, 3])
+        return cam.project(CORNERS @ T[:3, :3].T + T[:3, 3])
+
+    def table_height(self, cam: StereoCamera) -> Optional[float]:
+        """Where the seen table point really is when the camera is at ``cam``."""
+        return None if self.table_c is None else float((np.asarray(cam.T_body_cam) @ self.table_c)[2])
+
+    def _table(self, x: np.ndarray) -> float:
+        h = self.table_height(self.cam.moved(x[-6:]))
+        return 0.0 if h is None else (h - self.table_z) / TABLE_SD_M
 
     def _res(self, x: np.ndarray, shots: Sequence[Shot], taus: Sequence[np.ndarray], M0: np.ndarray) -> np.ndarray:
-        d, b, M = self._unpack(x, M0)
-        return np.array([(self.predict(s.q, t, d, b, M) - s.px).ravel() for s, t in zip(shots, taus)]) / self.sigma
+        p = self._unpack(x, M0)
+        return np.array([(self.predict(s.q, t, *p) - s.px).ravel() for s, t in zip(shots, taus)]) / self.sigma
 
     def _jac(self, x: np.ndarray, shots: Sequence[Shot], taus: Sequence[np.ndarray], M0: np.ndarray,
              r0: np.ndarray) -> np.ndarray:
@@ -287,15 +318,22 @@ class MarkerSolver:
             k = 1.5 * max(float(np.median(e)), 0.5)
             return np.minimum(1.0, k / np.maximum(e, 1e-9))
 
+        def cost(x: np.ndarray, r: np.ndarray, w: np.ndarray) -> float:
+            return float(np.sum(w * np.sum(r ** 2, 1)) + x @ W @ x + self._table(x) ** 2)
+
+        def table_row(x: np.ndarray) -> np.ndarray:
+            return np.array([(self._table(x + e) - self._table(x)) / 1e-6 for e in np.eye(len(x)) * 1e-6])
+
         r = self._res(x, shots, taus, M0)
         w = weights(r)
         for _ in range(iters):
             J = self._jac(x, shots, taus, M0, r)
-            A = np.einsum("i,ijk,ijl->kl", w, J, J) + W
-            g = np.einsum("i,ijk,ij->k", w, J, r) + W @ x
+            h = table_row(x)
+            A = np.einsum("i,ijk,ijl->kl", w, J, J) + W + np.outer(h, h)
+            g = np.einsum("i,ijk,ij->k", w, J, r) + W @ x + h * self._table(x)
             step = -np.linalg.solve(A + lam * np.diag(np.diag(A)), g)
             r2 = self._res(x + step, shots, taus, M0)
-            if np.sum(w * np.sum(r2 ** 2, 1)) + (x + step) @ W @ (x + step) < np.sum(w * np.sum(r ** 2, 1)) + x @ W @ x:
+            if cost(x + step, r2, w) < cost(x, r, w):
                 x, r, lam = x + step, r2, max(lam / 4, 1e-9)
                 w = weights(r)
                 if np.abs(step).max() < 1e-8:
@@ -307,45 +345,48 @@ class MarkerSolver:
         J = self._jac(x, shots, taus, M0, r)
         A = np.einsum("i,ijk,ijl->kl", w, J, J)
         scale = max(1.0, float(np.sum(w * np.sum(r ** 2, 1))) / max(1.0, r.size - len(x)))
-        sd = np.sqrt(np.diag(np.linalg.inv(A / scale + W)))
-        d, b, M = self._unpack(x, M0)
+        sd = np.sqrt(np.diag(np.linalg.inv(A / scale + W + np.outer(table_row(x), table_row(x)))))
+        d, b, M, cam = self._unpack(x, M0)
         sd_d, sd_b = np.full(7, np.nan), np.full(7, np.nan)
         sd_d[[j - 1 for j in FIT_DELTA]] = sd[:self.nd]
         sd_b[[j - 1 for j in FIT_BEND]] = sd[self.nd:self.nd + self.nb]
         e = np.sqrt(np.mean((r * self.sigma) ** 2, axis=1))
-        return Fit(d, b, M, sd_d, sd_b, float(np.sqrt(np.mean(e ** 2))), [float(v) for v in e])
+        return Fit(d, b, M, sd_d, sd_b, float(np.sqrt(np.mean(e ** 2))), [float(v) for v in e], cam)
 
     def misses_mm(self, fit: Fit, shots: Sequence[Shot]) -> List[float]:
         """How far the predicted marker is from the seen one, at the marker's distance."""
-        out = []
+        out, cam = [], fit.cam or self.cam
         for s in shots:
             T = self.model.fk(fit.link_joints(self.model, s.q))[self.hand] @ fit.mount
-            d = self.cam.project(CORNERS @ T[:3, :3].T + T[:3, 3]) - s.px
-            depth = float((self.cam.T_cam_body @ T[:, 3])[2])
+            d = cam.project(CORNERS @ T[:3, :3].T + T[:3, 3]) - s.px
+            depth = float((cam.T_cam_body @ T[:, 3])[2])
             # both cameras, sideways and up/down: rms length of the corner error
             out.append(float(np.sqrt(np.mean(d[:, 0] ** 2 + d[:, 1] ** 2 + d[:, 2] ** 2 + d[:, 3] ** 2) / 2)
-                             * depth / self.cam.K[0, 0] * 1000))
+                             * depth / cam.K[0, 0] * 1000))
         return out
 
 
 def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequence[Shot], *,
             repeat: Optional[Shot] = None, stops: Optional[Dict[int, float]] = None,
-            pose: Optional[Sequence[float]] = None) -> Dict[str, Any]:
+            pose: Optional[Sequence[float]] = None, table_seen: Optional[Sequence[float]] = None,
+            table_z: float = SHOULDER_Z - TABLE_DROP_M) -> Dict[str, Any]:
     """Fit on ``shots``, test on the ``check`` poses the fit never saw, and say whether to trust it."""
     from .joint_calib import reference_work_pose
 
-    s = MarkerSolver(model, cam, stops=stops)
+    s = MarkerSolver(model, cam, stops=stops, table_seen=table_seen, table_z=table_z)
     fit = s.solve(shots)
     q = np.asarray(reference_work_pose(model) if pose is None else pose, dtype=float)
     shift = fit.tip_shift(model, q) * 1000
     only = Fit(fit.delta, np.zeros(7), fit.mount, fit.sd_delta, fit.sd_bend, 0.0).tip_shift(model, q) * 1000
+    real = np.r_[model.tcp_pose(fit.link_joints(model, q))[:3, 3], 1.0]     # and where a pickup sees it today
+    seen = (np.asarray(cam.T_body_cam) @ fit.cam.T_cam_body @ real)[:3] - model.tcp_pose(q)[:3, 3]
     miss = s.misses_mm(fit, check)
     err = float(np.sqrt(np.mean(np.square(miss)))) if miss else float("nan")
     slip = None
     if repeat is not None:
         a = next((x for x in [*shots, *check] if x.name == repeat.name), None)
         if a is not None:                                  # the arm rests a little differently: compare in the hand
-            Ta, Tb = (np.linalg.inv(model.fk(x.q)[s.hand]) @ marker_pose(cam, x.px) for x in (a, repeat))
+            Ta, Tb = (np.linalg.inv(model.fk(x.q)[s.hand]) @ marker_pose(fit.cam, x.px) for x in (a, repeat))
             slip = float(np.linalg.norm(Ta[:3, 3] - Tb[:3, 3]) * 1000)
     problems = []
     if len(shots) < MIN_POSES:
@@ -356,6 +397,13 @@ def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequenc
         problems.append(f"the marker moved {slip:.1f} mm in the gripper during the series")
     if slip is None:
         problems.append("the first pose was not repeated, so a slipping marker would go unnoticed")
+    move = np.asarray(fit.cam.T_body_cam)[:3, 3] - np.asarray(cam.T_body_cam)[:3, 3]
+    R = np.asarray(fit.cam.T_body_cam)[:3, :3] @ np.asarray(cam.T_body_cam)[:3, :3].T
+    turn = math.degrees(math.acos(max(-1.0, min(1.0, (float(np.trace(R)) - 1) / 2))))
+    if np.linalg.norm(move) > 0.06 or turn > 8:
+        problems.append("the camera would be off by more than 6 cm or 8 degrees, which is not believable")
+    if table_seen is None:
+        problems.append("the table height is missing, so the camera's tilt and J1 cannot be told apart")
     big = [f"J{j + 1}" for j in range(7) if abs(fit.delta[j]) > math.radians(8)]
     if big:
         problems.append(f"{', '.join(big)} would be off by more than 8 degrees, which is not believable")
@@ -366,6 +414,13 @@ def analyse(model: Any, cam: StereoCamera, shots: Sequence[Shot], check: Sequenc
             "tip_shift_mm": [round(float(v), 1) for v in shift],
             "tip_shift_from_offsets_mm": [round(float(v), 1) for v in only],
             "tip_shift_from_bending_mm": [round(float(v), 1) for v in shift - only],
+            "camera_sees_mm": [round(float(v) * 1000, 1) for v in seen],
+            "camera": {"stored": np.asarray(cam.T_body_cam).tolist(), "fitted": np.asarray(fit.cam.T_body_cam).tolist(),
+                       "moved_mm": [round(float(v) * 1000, 1) for v in move], "turned_deg": round(turn, 2),
+                       "down_deg_stored": round(cam.down_deg, 1), "down_deg": round(fit.cam.down_deg, 1)},
+            "table": None if table_seen is None else {
+                "seen": [round(float(v), 4) for v in table_seen], "tape_z": round(table_z, 4),
+                "fitted_z": round(s.table_height(fit.cam), 4)},
             "at_joints_deg": [round(math.degrees(v), 1) for v in q]}
 
 
@@ -494,6 +549,7 @@ GO = "Type GO and press Enter"
 def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[np.ndarray], float]],
                 cam: StereoCamera, poses: Sequence[Tuple[str, np.ndarray]], q_load: np.ndarray, out: Path, *,
                 scene_ok: Callable[[], bool], attach: Callable[[bool], bool],
+                table_seen: Optional[Sequence[float]] = None,
                 ask: Callable[[str], str] = input, log: Callable[[str], None] = print) -> int:
     """Raise the arm, take the block, visit the poses, give the block back. Every part waits for its own GO.
 
@@ -528,7 +584,8 @@ def run_collect(ex: Any, guard: SeriesGuard, look: Callable[[], Tuple[Optional[n
     if not go("The LEFT arm rises in front of the robot and stops with the hand level. E-stop in hand."):
         return end("Not GO. Nothing was sent.", DECLINED)
     shots: Dict[str, Shot] = {}
-    data: Dict[str, Any] = {"camera": cam.to_dict(), "arm": guard.guard.arm, "started": time.strftime("%F %T"),
+    data: Dict[str, Any] = {"camera": cam.to_dict(), "table_seen": table_seen,
+                             "arm": guard.guard.arm, "started": time.strftime("%F %T"),
                             "shots": [], "skipped": [], "repeat": None}
 
     def save() -> None:

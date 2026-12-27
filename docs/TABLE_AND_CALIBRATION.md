@@ -126,10 +126,13 @@ arm that is 34 mm low. Four parts, each with its own GO: rise, close on the bloc
 
 **Fit.** Marker corners in both pictures against the measured encoder angles: offsets of J1 to J6, bending of J1 to J3 per
 Nm, and the place of the marker in the hand. J7 cannot be seen this way and stays from Stage 1. True angle =
-reading - offset - bending. The camera pose is held fixed, so the result is relative to the camera, which is
-what picking needs. The result counts only if the test poses miss by 3 mm or less and the block did not slip.
+reading - offset - bending. The camera pose is fitted too. Until 2026-12-28 it was held at the
+stored one (`calib/hand_eye.yaml`, fitted on 2026-11-01), so any error in it was put on the arm joints. To the marker, a
+camera that looks further down and a J1 offset look the same, so the taped table height (450 mm below the shoulder motor
+centre) decides between them; without a table reading the result is rejected. 5 mm of tape error changes J1 by about 0.6
+degrees. The result counts only if the test poses miss by 3 mm or less and the block did not slip.
 
-**Checked so far, in simulation only:** with 0.3 px noise all offsets came back within 0.3 degrees, and the whole series ran
+**Checked in simulation:** with 0.3 px noise all offsets came back within 0.3 degrees, and the whole series ran
 against a simulated robot with known errors. Applying a result is a separate step.
 
 **On the real arm, 2026-12-28:** it rose to the loading pose, but the gripper missed the block four times. It closed to a
@@ -141,7 +144,20 @@ jaws are 84 mm apart, so the 76 mm plate does not rest on them either: hold it b
 **Grip strength** slider (10 to 35 N per finger, usual 20; in a terminal `GO 25`). They open by themselves only when they
 closed completely and felt nothing. The force is the motor stiffness (`kp_hand` 30) times how far the goal lies behind the
 fingers; the driver reports no torque, so it is calculated, not measured. At the first touch it can briefly be about 15 N even
-on a lower setting. 35 N is about 3 Nm, what the motor can hold for long. The pickup does not use the slider. Not yet run on the arm.
+on a lower setting. 35 N is about 3 Nm, what the motor can hold for long. The pickup does not use the slider.
+
+**First full series, 2026-12-28 (`20261228_015350`):** the grip held at 20 N, 20 of 24 poses were measured, 2 of them test poses.
+
+| | camera as stored | camera fitted |
+|---|---|---|
+| miss on the test poses | 12.3 mm | 1.4 mm |
+| J1 / J2 / J4 offset | +3.2 / -4.9 / +6.0 deg | -4.5 / -2.1 / +0.5 deg |
+| camera | 56.2 deg down | 58.5 deg down, 26 mm from the stored place |
+
+Leaving out one pose at a time, the miss is 2.5 mm rms, 5.5 mm at worst. **The result is still rejected**: the slip check reads
+3.03 mm and the limit is 3.0. That check compares two single pictures. With the corner noise of those two (0.6 to 0.8 px)
+a block that did not move reads over 3 mm in about 6 of 10 simulated tries, so it shows neither a slip nor its absence. It
+needs more pictures at the repeated pose, not a higher limit. Nothing has been applied to the robot.
 
 If a run is stopped with the block in the gripper, MoveIt keeps the block in its model until the robot software restarts.
 
@@ -153,7 +169,7 @@ If a run is stopped with the block in the gripper, MoveIt keeps the block in its
 | Touch-probing the table plane with the fingertip | Droop (65+ mm) and the soft wrist gains corrupt it. It needs force sensing. |
 | Laser tracker / CMM | Not available. |
 | **Limp gravity + stops (Stage 1)** | **Chosen first**: no motion, no torque, catches gross errors, mapping and sign errors. |
-| **Marker in the gripper, measured joints (Stage 2)** | Rise works on the arm; grip not yet. Separates fixed offsets from bending. |
+| **Marker in the gripper, measured joints (Stage 2)** | Runs on the arm; first result not accepted yet (slip check). Separates fixed offsets from bending. |
 
 ### Applying a correction
 

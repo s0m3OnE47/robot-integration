@@ -22,6 +22,8 @@ from pipeline.table_guard import GuardError, StaticScene  # noqa: E402
 
 DELTA = np.radians([-2.5, 3, 1, -1, .7, .4, .3])
 BEND = np.array([.002, .003, .001, 0, 0, 0, 0])
+CAM = [-.015, .013, .015, .02, .045, .03]        # the camera is really here, not where hand_eye.yaml says
+TABLE = [.56, -.01, mc.SHOULDER_Z - mc.TABLE_DROP_M]
 SLIP = mc.make_T(mc.rotvec_to_R([.05, .08, .1]), [.003, -.002, .004])
 
 
@@ -32,7 +34,8 @@ def rig():
     gm, scene = GravityModel(model=m), StaticScene.load()
     q0 = script.loading_pose(m)
     return NS(m=m, cam=cam, gm=gm, scene=scene, q0=q0, poses=script.named_poses(m, cam, scene, gm, q0),
-              true=mc.Fit(DELTA, BEND, mc.NOMINAL_MOUNT @ SLIP, 0, 0, 0))
+              true=mc.Fit(DELTA, BEND, mc.NOMINAL_MOUNT @ SLIP, 0, 0, 0), real=cam.moved(CAM),
+              table=(cam.T_body_cam @ cam.moved(CAM).T_cam_body @ [*TABLE, 1])[:3].tolist())
 
 
 def marker_at(rig, q, fit=None):
@@ -42,7 +45,7 @@ def marker_at(rig, q, fit=None):
 
 def corners(rig, q, rng, fit=None, noise=0.3):
     T = marker_at(rig, q, fit)
-    return rig.cam.project(mc.CORNERS @ T[:3, :3].T + T[:3, 3]) + rng.normal(0, noise, (4, 4))
+    return rig.real.project(mc.CORNERS @ T[:3, :3].T + T[:3, 3]) + rng.normal(0, noise, (4, 4))
 
 
 def series(rig, fit=None, seed=0):
@@ -53,17 +56,27 @@ def series(rig, fit=None, seed=0):
 # --- solver ----------------------------------------------------------------------------------------------
 
 
-def test_the_solver_finds_offsets_and_bending(rig):
+def test_the_solver_finds_offsets_bending_and_the_camera(rig):
     data = {"shots": [s.to_dict() for s in series(rig)]}
     fit, check, _ = mc.split(json.loads(json.dumps(data)))
     assert len(fit) == 20 and len(check) == 4
-    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[0], stops={6: DELTA[5], 7: DELTA[6]})
+    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[0], stops={6: DELTA[5], 7: DELTA[6]},
+                   table_seen=rig.table)
     assert r["ok"], r["problems"]
     got = [r["fit"]["delta_deg"][f"J{j}"] for j in range(1, 8)]
     assert np.allclose(got, np.degrees(DELTA), atol=0.3)
     want = rig.true.tip_shift(rig.m, np.radians(r["at_joints_deg"])) * 1e3
     assert np.allclose(r["tip_shift_mm"], want, atol=2.0) and r["test_miss_mm"] < 2.0
     assert np.allclose(np.add(r["tip_shift_from_offsets_mm"], r["tip_shift_from_bending_mm"]), want, atol=2.5)
+    assert np.allclose(r["camera"]["fitted"], rig.real.T_body_cam, atol=0.005)
+    assert abs(r["table"]["fitted_z"] - TABLE[2]) < 0.002 < abs(r["table"]["seen"][2] - TABLE[2])
+
+
+def test_without_the_table_the_camera_tilt_is_not_trusted(rig):
+    fit, check, _ = mc.split({"shots": [s.to_dict() for s in series(rig)]})
+    r = mc.analyse(rig.m, rig.cam, fit, check, repeat=fit[0])
+    assert r["test_miss_mm"] < 2.0 and r["problems"] == [
+        "the table height is missing, so the camera's tilt and J1 cannot be told apart"]
 
 
 def test_a_slipped_block_or_too_few_poses_is_not_a_good_result(rig):
@@ -71,10 +84,10 @@ def test_a_slipped_block_or_too_few_poses_is_not_a_good_result(rig):
     fit, check = [s for s in shots if s.name.startswith("pose")], [s for s in shots if s.name.startswith("check")]
     moved = mc.Fit(DELTA, BEND, rig.true.mount @ mc.make_T(np.eye(3), [0.006, 0, 0]), 0, 0, 0)
     again = mc.Shot(fit[0].q, corners(rig, fit[0].q, np.random.default_rng(1), moved), fit[0].name)
-    slipped = mc.analyse(rig.m, rig.cam, fit, check, repeat=again)
+    slipped = mc.analyse(rig.m, rig.cam, fit, check, repeat=again, table_seen=rig.table)
     assert not slipped["ok"] and slipped["slip_mm"] > 3 and "moved" in slipped["problems"][0]
-    assert not mc.analyse(rig.m, rig.cam, fit, check)["ok"]
-    assert not mc.analyse(rig.m, rig.cam, fit[:8], check, repeat=fit[0])["ok"]
+    assert not mc.analyse(rig.m, rig.cam, fit, check, table_seen=rig.table)["ok"]
+    assert not mc.analyse(rig.m, rig.cam, fit[:8], check, repeat=fit[0], table_seen=rig.table)["ok"]
 
 
 # --- pictures --------------------------------------------------------------------------------------------
@@ -189,7 +202,7 @@ def run(rig, tmp_path, arm, answers=("GO",) * 9, slip_at=None, scene_ok=True, se
 
     code = mc.run_collect(arm, guard, look, rig.cam, rig.poses, rig.q0, tmp_path / "series.json",
                           scene_ok=lambda: scene_ok, attach=lambda on: attached.append(on) or True,
-                          ask=lambda _p: next(it), log=lines.append)
+                          ask=lambda _p: next(it), log=lines.append, table_seen=rig.table)
     return NS(code=code, text="\n".join(lines), attached=attached, guard=guard)
 
 

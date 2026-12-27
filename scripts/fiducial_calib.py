@@ -194,6 +194,18 @@ def stop_values(readings: Optional[Path]) -> Dict[int, float]:
     return {j: math.radians(est[f"J{j}"]) for j in (6, 7) if est.get(f"J{j}") is not None}
 
 
+def table_seen(started: str) -> Optional[List[float]]:
+    """The table as the head camera measured it within a day of the series: middle of the seen part, body frame."""
+    path = ROOT / "outputs" / "table_live.json"
+    if not path.is_file():
+        return None
+    d = json.loads(path.read_text())
+    if not d.get("fits") or abs(d["stamp"] - datetime.strptime(started, "%Y-%m-%d %H:%M:%S").timestamp()) > 86400:
+        return None
+    return np.median([[(a["xy_lo"][0] + a["xy_hi"][0]) / 2, (a["xy_lo"][1] + a["xy_hi"][1]) / 2, a["top_z"]]
+                      for a in d["fits"]], axis=0).tolist()
+
+
 def show(rep: Dict[str, Any], log: Any = print) -> None:
     f = rep["fit"]
     log("joint   offset (deg)   +/-     bending (deg per Nm)")
@@ -206,19 +218,28 @@ def show(rep: Dict[str, Any], log: Any = print) -> None:
         "than the joints say.")
     log(f"Of the height, {rep['tip_shift_from_offsets_mm'][2]:+.0f} mm is fixed angle error and "
         f"{rep['tip_shift_from_bending_mm'][2]:+.0f} mm is bending under load.")
+    c, (x, y, z) = rep["camera"], rep["camera"]["moved_mm"]
+    log(f"Camera: {math.hypot(x, y, z):.0f} mm from its stored place ({x:+.0f} forward, {y:+.0f} left, {z:+.0f} up), looks "
+        f"{c['down_deg']:.1f} deg down, stored {c['down_deg_stored']:.1f}.")
+    log(f"With the stored camera place a pickup sees the gripper {-rep['camera_sees_mm'][2]:.0f} mm lower than the joints say.")
+    if rep["table"]:
+        log(f"Table top: camera as stored {rep['table']['seen'][2] * 1000:.0f} mm, tape {rep['table']['tape_z'] * 1000:.0f} mm, "
+            f"camera as fitted {rep['table']['fitted_z'] * 1000:.0f} mm.")
     log(f"Test poses that the fit never saw: {rep['test_miss_mm']:.1f} mm off after the correction.")
     log("RESULT: good. Nothing has been applied to the robot." if rep["ok"]
         else "RESULT: not good enough to use: " + "; ".join(rep["problems"]) + ".")
 
 
-def solve_file(path: Path, readings: Optional[Path] = None, log: Any = print) -> int:
+def solve_file(path: Path, readings: Optional[Path] = None, log: Any = print,
+               table_drop: float = mc.TABLE_DROP_M) -> int:
     d = json.loads(path.read_text())
     model = ChainModel(BIMANUAL_URDF, arm=d["arm"])
     fit, check, rep = mc.split(d)
     if len(fit) < 6:
         log(f"RESULT: only {len(fit)} usable poses, too few to calculate anything.")
         return 1
-    r = mc.analyse(model, mc.StereoCamera.from_dict(d["camera"]), fit, check, repeat=rep, stops=stop_values(readings))
+    r = mc.analyse(model, mc.StereoCamera.from_dict(d["camera"]), fit, check, repeat=rep, stops=stop_values(readings),
+                   table_seen=d.get("table_seen") or table_seen(d["started"]), table_z=mc.SHOULDER_Z - table_drop)
     path.with_name("result.json").write_text(json.dumps(r, indent=1))
     show(r, log)
     return 0 if r["ok"] else 1
@@ -318,7 +339,8 @@ def cmd_collect(a: argparse.Namespace) -> int:
                             accept=lambda q: inner.client.state_valid(ARM, q))
         s.log(f"{len(poses)} poses chosen")
         code = mc.run_collect(ex, guard, looker(source), cam, poses, q_load, out / "series.json",
-                              scene_ok=live_scene_checker(inner.client), attach=attacher(inner.client, model), log=s.log)
+                              scene_ok=live_scene_checker(inner.client), attach=attacher(inner.client, model), log=s.log,
+                              table_seen=table_seen(datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     if (out / "series.json").is_file():
         solve_file(out / "series.json", log=s.log)
     return code
@@ -337,7 +359,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("solve", help="calculate from a saved series")
     p.add_argument("series", type=Path)
     p.add_argument("--readings", type=Path, default=None, help="hand-guided calibration file for J6 and J7")
-    p.set_defaults(fn=lambda a: solve_file(a.series, a.readings))
+    p.add_argument("--table-drop", type=float, default=mc.TABLE_DROP_M,
+                   help="shoulder motor centre down to the table top, by tape, metres")
+    p.set_defaults(fn=lambda a: solve_file(a.series, a.readings, table_drop=a.table_drop))
     a = ap.parse_args(argv)
     return int(a.fn(a))
 
