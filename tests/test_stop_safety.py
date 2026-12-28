@@ -383,6 +383,38 @@ def test_supervisor_link_accepts_only_matching_permission_and_rest():
         a.close(); b.close()
 
 
+def test_worker_link_checks_camera_during_rest_proof_hold():
+    a, b = __import__("socket").socketpair()
+    os.environ["OPENARM_SUPERVISOR_FD"] = str(b.fileno())
+    try:
+        link = supervised_goal.WorkerLink()
+        received = []
+        def studio():
+            received.append(a.makefile("r").readline().strip())
+            time.sleep(.35)
+            try:
+                a.sendall(f"OK {MOVE}\n".encode())
+            except OSError:
+                pass
+        t = threading.Thread(target=studio, daemon=True); t.start()
+        calls = []
+        def monitor():
+            calls.append(time.monotonic())
+            if len(calls) >= 3:
+                raise supervised_goal.Interrupted("Lost Studio or camera updates")
+        started = time.monotonic()
+        with pytest.raises(supervised_goal.Interrupted, match="Lost Studio or camera updates"):
+            link.ask("rest", MOVE, monitor)
+        assert time.monotonic() - started < .3         # caught during the hold, before the reply
+        assert len(calls) >= 3
+        t.join(1)
+        assert received == [f"rest {MOVE}"]
+        link.close()
+    finally:
+        os.environ.pop("OPENARM_SUPERVISOR_FD", None)
+        a.close(); b.close()
+
+
 # ------------------------------------------------------------------ browser / HTTP / page
 def test_browser_loss_during_a_move_triggers_stop_and_refuses_new_start(tmp_path, monkeypatch):
     stop_flag = tmp_path / "moved"

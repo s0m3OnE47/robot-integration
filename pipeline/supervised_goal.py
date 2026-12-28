@@ -46,10 +46,12 @@ class WorkerLink:
             raise Interrupted("Studio disconnected or revoked permission")
         raise Interrupted("Unexpected message from Studio")
 
-    def ask(self, op, move):
+    def ask(self, op, move, monitor=None):
         if self.sock is None:
             return
         self.check()
+        if monitor is not None:
+            monitor()
         line = f"{op} {move}\n".encode()
         try:
             self.sock.sendall(line)
@@ -58,10 +60,14 @@ class WorkerLink:
         limit = WATCH_S if op == "watch" else REST_S
         end = time.monotonic() + limit
         while b"\n" not in self.buf:
+            # Keep the camera and Studio checks alive while waiting for the
+            # helper's rest proof, not only until the trajectory result arrives.
+            if monitor is not None:
+                monitor()
             left = end - time.monotonic()
             if left <= 0:
                 raise Interrupted(f"No supervisor answer for {op}")
-            ready, _, _ = select.select([self.sock], [], [], left)
+            ready, _, _ = select.select([self.sock], [], [], min(left, .1))
             if not ready:
                 continue
             try:
@@ -151,7 +157,7 @@ def run_goal(node, action, arm, goal, timeout_s, spin, monitor, *, clock=time.mo
         if link.sock and arm != "left":
             raise Interrupted("Studio permits left arm trajectories only")
         monitor()
-        link.ask("watch", move.hex)
+        link.ask("watch", move.hex, monitor)
         monitor()
         link.check()
         start = clock()
@@ -188,7 +194,12 @@ def run_goal(node, action, arm, goal, timeout_s, spin, monitor, *, clock=time.mo
         if answer.status == 4 and answer.result.error_code == 0:
             # Require the independent observer's terminal status AND fresh
             # stillness window before the worker can proceed to the next leg.
-            link.ask("rest", move.hex)
+            # Camera and Studio checks continue throughout that hold.
+            try:
+                monitor()
+                link.ask("rest", move.hex, monitor)
+            except Exception as exc:
+                raise Interrupted(f"{exc}. Standstill not established by worker") from exc
         return answer
     finally:
         link.close()
