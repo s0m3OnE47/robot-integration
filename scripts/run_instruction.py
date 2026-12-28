@@ -134,6 +134,9 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
                                       velocity_scale=args.speed, acceleration_scale=args.speed)
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, jetson=args.jetson, log=log,
                                 scene=scene, scan_prompt=args.prompt)
+    if getattr(args, "confirmed_target", None):
+        from pipeline.pick_target import ConfirmedTarget
+        perceiver = ConfirmedTarget(perceiver, args.confirmed_target)
     real = S.RealBackend(executor=executor, perceive=perceiver, hand_eye=load_hand_eye(None),
                          world=world, arm=args.arm, velocity_scale=args.speed,
                          acceleration_scale=args.speed, labeller=perceiver.labeller, log=log, box=box,
@@ -282,6 +285,7 @@ def main(argv=None) -> int:
     ap.add_argument("--allow-side-swing", action="store_true",
                     help="let the unfold fall back to the side-swing if the back route fails. It reaches y 0.65 m, "
                          "toward the door and wall on the robot's left, which are not modelled: clear them first.")
+    ap.add_argument("--confirmed-target", type=json.loads, help=argparse.SUPPRESS)
     ap.add_argument("--stop-report", type=Path, default=None, help=argparse.SUPPRESS)
     ap.add_argument("--yes-to-all", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--skip-preflight", action="store_true", help=argparse.SUPPRESS)

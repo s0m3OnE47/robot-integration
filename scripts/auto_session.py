@@ -401,6 +401,7 @@ def dry_run_from_capture(s: "Session", args, out: Path) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--studio-pick", action="store_true", help="confirm the exact object before GO")
     ap.add_argument("--instruction", default=DEFAULT_PICK)
     ap.add_argument("--dry-run", action="store_true", help="phase A only, no motion")
     ap.add_argument("--capture", type=Path, default=None,
@@ -539,7 +540,17 @@ def main(argv=None) -> int:
     s.note(f"best grasp: {sp.labeller(best.seg_id, None)} TCP {[round(float(v), 4) for v in best.xyz]} m, "
            f"width {(best.width_m or 0) * 1000:.0f} mm")
 
-    m = PUT_ON.search(args.instruction)
+    target = None
+    if args.studio_pick:
+        from pipeline.pick_target import object_name, preview
+        try:
+            name = object_name(args.prompt.removesuffix("."))
+            target = preview(run_dir, out, name, perc.candidates)
+            s.log("STUDIO_TARGET " + json.dumps(target))
+        except (ValueError, OSError, KeyError, IndexError) as exc:
+            s.note(f"STOP: {exc}")
+            return 5
+    m = None if target else PUT_ON.search(args.instruction)
     if m:
         obj, sup = match_object(m.group(1), graspable), match_object(m.group(2), all_ids)
         if not obj or not sup or obj == sup:
@@ -583,6 +594,12 @@ def main(argv=None) -> int:
     instructions = [HOME, args.instruction]
     fb = out / "fallback_plans.json"
     fbp = fallback_plans(args.instruction, graspable, all_ids)
+    if target:
+        oid = sp.labeller(str(target["segment"]), None)
+        fbp[args.instruction] = [{"plan": [{"skill": "scan", "args": {}},
+                                           {"skill": "grasp", "args": {"object": oid}},
+                                           {"skill": "lift", "args": {"dz": 0.06}}],
+                                  "reason": "Studio confirmed target"}]
     fb.write_text(json.dumps(fbp, indent=1))
     use_fallback = {}
     for ins in instructions:
@@ -643,6 +660,8 @@ def main(argv=None) -> int:
         cmd = [py, "scripts/run_instruction.py", ins, "--execute", "--arm", "left", *run_table_args,
                "--speed", str(args.speed), "--yes-to-all", "--jetson", args.jetson, "--prompt", args.prompt,
                "--world", str(world_path)]
+        if target and ins != HOME:
+            cmd += ["--confirmed-target", json.dumps(target)]
         if use_fallback.get(ins):
             cmd += ["--proposals", str(fb)]
         if args.allow_side_swing:

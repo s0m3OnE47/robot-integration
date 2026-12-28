@@ -11,8 +11,10 @@ let runKey = '', trajKey = '', detailKey = '', live = true, guides = false;
 function toast(m) { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
 /* ---------------------------------------------------------------- 3D scene */
-const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const gl = $('gl').getContext('webgl2', {antialias: true});
+const renderer = gl && new THREE.WebGLRenderer({canvas: $('gl'), context: gl});
+if (!gl) $('gl').setAttribute('aria-label', 'No 3D preview on this device');
+renderer?.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0e0f);
 const cam3 = new THREE.PerspectiveCamera(42, 1, 0.01, 20); cam3.up.set(0, 0, 1); cam3.position.set(1.12, 0.86, 0.86);
 const orbit = new OrbitControls(cam3, $('gl')); orbit.target.set(0.25, 0.07, 0.38); orbit.update();
@@ -81,7 +83,7 @@ function drawGrasps(list) {
     const c = on ? new THREE.Color(0xffffff) : new THREE.Color().setHSL(.02 + .45 * k, .75, .5); if (on) G.grasps.add(tube(P.slice(1), 0xffffff, .0014)); else { const l = line(P, c); l.material.transparent = true; l.material.opacity = .65; G.grasps.add(l); } });
 }
 function drawPoint() { wipe(G.point); if (!point?.valid) return; const s = new THREE.Mesh(new THREE.SphereGeometry(.006, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff4fa0 })); s.position.set(...point.body); G.point.add(s, line([[0, 1, 2].map((i) => cal.T_body_cam[i][3]), point.body], 0xff4fa0, true)); }
-function resize() { const r = $('view').getBoundingClientRect(); renderer.setSize(r.width, r.height, false); cam3.aspect = r.width / r.height; cam3.updateProjectionMatrix(); dirty = true; }
+function resize() { const r = $('view').getBoundingClientRect(); renderer?.setSize(r.width, r.height, false); cam3.aspect = r.width / r.height; cam3.updateProjectionMatrix(); dirty = true; }
 new ResizeObserver(resize).observe($('view'));
 
 /* ---------------------------------------------------------------- playback */
@@ -98,7 +100,7 @@ function show(time) {
 }
 $('play').onclick = () => { if (!traj?.t?.length) return toast('Run the pipeline first'); if (t >= traj.duration_s) t = 0; playing = !playing; last = performance.now(); $('play').textContent = playing ? 'Pause' : 'Play'; };
 $('seek').oninput = (e) => { playing = false; $('play').textContent = 'Play'; if (traj?.t?.length) show(e.target.value / 1000 * traj.duration_s); };
-function loop(now) { requestAnimationFrame(loop); if (playing) { show(t + (now - last) / 1000 * +$('rate').value); if (t >= traj.duration_s) { playing = false; $('play').textContent = 'Play'; } } last = now; if (dirty) { dirty = false; renderer.render(scene, cam3); } }
+function loop(now) { requestAnimationFrame(loop); if (playing) { show(t + (now - last) / 1000 * +$('rate').value); if (t >= traj.duration_s) { playing = false; $('play').textContent = 'Play'; } } last = now; if (dirty) { dirty = false; renderer?.render(scene, cam3); } }
 requestAnimationFrame(loop);
 
 /* ---------------------------------------------------------------- images */
@@ -118,7 +120,7 @@ function images() {
 }
 let lt = 0;
 for (const id of ['imL', 'imR', 'imD']) { $(id).addEventListener('error', () => { if (id === 'imL' && $(id).src.includes('/capture/mask')) im(id, '/capture/left?' + runKey); else $(id).style.visibility = 'hidden'; }); $(id).addEventListener('load', () => { $(id).style.visibility = ''; }); }
-setInterval(() => { if (!live || document.hidden) return; lt++; if (!camOn()) { if (lt % 7) return; } if (liveIm()) { im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } if (third === 'depth' && lt % 3 === 0) im('imD', '/live/depth.jpg?' + lt); }, 150);
+setInterval(() => { if (!live || document.hidden) return; lt++; if (!camOn()) return; if (liveIm()) { im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } if (third === 'depth' && lt % 3 === 0) im('imD', '/live/depth.jpg?' + lt); }, 150);
 function ctx(id) { const c = $(id), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = r.width * d; c.height = r.height * d; const x = c.getContext('2d'); x.scale(c.width / 640, c.height / 400); x.lineWidth = 1.6; return x; }
 function marks() {
   const L = ctx('cvL'), R = ctx('cvR'), D = ctx('cvD'); if (!S) return; const st = S.run.stages;
@@ -150,7 +152,7 @@ const P = {
   grasps: (d) => `${dl([['Candidates', d.count], ['Sampler used', esc(d.sampler)], ['Best score', num(d.best, 3)]])}<table><tr><th>#</th><th class="n">Score</th><th class="n">Opening</th><th class="n">Tilt</th><th>Source</th></tr>${(d.grasps || []).map((g, i) => `<tr class="pick ${i === grasp ? 'on' : ''}" data-g="${i}"><td>${i + 1}</td><td class="n">${num(g.score, 3)}</td><td class="n">${num(g.width_mm, 0)} mm</td><td class="n">${num(g.tilt_deg, 0)} deg</td><td>${esc(g.source.replace('graspgenx:', ''))}</td></tr>`).join('')}</table>`,
   plan: (d) => `${d.legs ? `<table><tr><th>Move</th><th class="n">Points</th><th class="n">Time</th><th class="n">Clearance</th></tr>${d.legs.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.waypoints}</td><td class="n">${num(l.duration_s, 1)} s</td><td class="n ok">${num(l.guard.min_clearance_mm, 1)} mm</td></tr>`).join('')}</table>${dl([['Chosen grasp, tool point', d.chosen.tcp_xyz && mm(d.chosen.tcp_xyz)], ['cuRobo time, chosen grasp', num(d.chosen.plan_ms, 0) + ' ms'], ['Speed scale', num(d.speed * 100, 0) + ' %'], ['Arm sag corrected at the tool', num(d.droop_mm, 1) + ' mm'], ['Tool to grasp, after sag', num(d.tool_error_mm, 1) + ' mm']])}<p>Times are at the robot's own first-pick speed. Clearance is to the table, with arm sag included.</p>` : ''}${d.note ? `<p class="warn">${esc(d.note)}</p>` : ''}<h3>Attempts</h3>${(d.attempts || []).map((a, i) => `<p><b class="${a.ok ? 'ok' : 'bad'}">${i + 1}. ${a.ok ? 'Accepted' : 'Refused'}</b>, ${num(a.ms / 1000, 1)} s, ${a.tried.length} grasps planned</p><table>${a.tried.map((c) => `<tr><td>${esc(c.key.replace(/^.*#/, 'Option '))}</td><td>${c.refused ? esc(c.refused) : '<span class="ok">passed every guard</span>'}</td></tr>`).join('')}</table>`).join('')}`,
   moveit: (d) => d.check ? `<table><tr><th>Move</th><th class="n">Checked</th><th class="n">Collisions</th></tr>${d.check.legs.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.checked}</td><td class="n ${l.invalid ? 'bad' : 'ok'}">${l.invalid}</td></tr>`).join('')}</table>${d.check.legs.flatMap((l) => l.bad.slice(0, 2).map((b) => `<p class="err">${esc(l.name)} point ${b.i}: ${esc(b.contacts.join('; ') || 'joint limit or constraint')}</p>`)).join('')}<h3>Same approach, two planners</h3><table><tr><th></th><th class="n">cuRobo</th><th class="n">MoveIt 2 (OMPL)</th></tr><tr><td>Total time to answer</td><td class="n">${num(d.curobo_plan_ms, 0)} ms</td><td class="n">${d.ompl.ok ? num(d.ompl.ms, 0) + ' ms' : 'no plan'}</td></tr><tr><td>Joint travel</td><td class="n">${num(d.curobo_path_rad)} rad</td><td class="n">${num(d.ompl.path_rad)} rad</td></tr></table><p>Not a race: cuRobo's time covers approach, grasp and lift. MoveIt's covers the approach only. MoveIt also checks the other arm, which the cuRobo model leaves out. Each move is checked twice: as commanded, and as the arm settles under gravity.</p>` : '',
-  dryrun: (d) => `${dl([['Length', num(d.duration_s, 1) + ' s'], ['Poses', d.samples], ['Commands sent to the arm', '<span class="ok">0</span>'], ['Tool point now', '<span id="tcpnow">start</span>']])}<h3>Left arm joints, degrees</h3><table><tr>${[1, 2, 3, 4, 5, 6, 7].map((j) => `<th class="n">J${j}</th>`).join('')}</tr><tr>${[1, 2, 3, 4, 5, 6, 7].map(() => '<td class="n" data-j>0</td>').join('')}</tr></table><p>The remote rides with the gripper after the fingers close. That is drawn, not simulated physics: grip force and slip are not modelled.</p>`,
+  dryrun: (d) => `${dl([['Length', num(d.duration_s, 1) + ' s'], ['Poses', d.samples], ['Commands sent to the arm', '<span class="ok">0</span>'], ['Tool point now', '<span id="tcpnow">start</span>']])}<h3>Left arm joints, degrees</h3><table><tr>${[1, 2, 3, 4, 5, 6, 7].map((j) => `<th class="n">J${j}</th>`).join('')}</tr><tr>${[1, 2, 3, 4, 5, 6, 7].map(() => '<td class="n" data-j>0</td>').join('')}</tr></table><p>The object rides with the gripper after the fingers close. That is drawn, not simulated physics: grip force and slip are not modelled.</p>`,
 };
 const ALG = [['SAM 3.1', 'Finds and outlines objects from text', 'Meta', 'segment'], ['Fast-FoundationStereo', 'Depth from the two cameras', 'NVIDIA', 'depth'], ['GraspGen-X', 'Proposes gripper poses', 'NVIDIA', 'grasps'], ['cuRobo', 'Collision-free arm motion on the GPU', 'NVIDIA', 'plan'], ['MoveIt 2 with OMPL', 'Second collision check and planner', 'ROS 2', 'moveit'], ['OpenCV stereo', 'Calibration and rectification', 'OpenCV', null], ['Hand-eye transform', 'Camera frame to robot frame', 'This project', 'coords'], ['Table plane fit', 'Measures the table height', 'This project', 'table'], ['Gravity sag model', 'Corrects arm droop before planning', 'This project', null], ['Safety guards', 'Refuse low clearance or joint limits', 'This project', null]];
 function algos() { return `<h2>Algorithms in use</h2><p>Times are from the run shown now, on this computer.</p><table><tr><th>Algorithm</th><th>Job</th><th class="n">This run</th></tr>${ALG.map(([n, j, by, s]) => { const x = s && S.run.stages[s]; return `<tr><td><span class="algo">${n}</span><br><small>${by}</small></td><td>${j}</td><td class="n">${x?.ms != null ? (x.ms >= 1000 ? num(x.ms / 1000, 1) + ' s' : num(x.ms, 0) + ' ms') : s ? 'n/a' : 'built in'}</td></tr>`; }).join('')}</table>`; }
@@ -174,15 +176,30 @@ $('run').onsubmit = (e) => { e.preventDefault(); start('live'); };
 $('rec').onclick = () => start('recorded');
 $('gpu').onclick = () => post(Object.values(S.services).every((s) => s.state === 'ready') ? '/api/release' : '/api/start');
 /* real pickup: the server checks everything again, this only shows it */
-const checks = () => [...document.querySelectorAll('#rp [data-c]')], mode = () => document.querySelector('#rp [name=mode]:checked').value;
+let weighing = null;
+const checks = () => [...document.querySelectorAll('#rp [data-c]')], mode = () => weighing ? 'weigh' : document.querySelector('#rp [name=mode]:checked').value;
 const stopArm = async () => { const r = await fetch('/api/real/stop', { method: 'POST' }).then((x) => x.json()).catch(() => null); if (!r?.ok) toast('Stop not confirmed. Use the power switch'); };
-$('real').onclick = () => $('rp').showModal();
+$('real').onclick = () => { if (!S) return; weighing = null; real(); $('rp').showModal(); };
+addEventListener('weigh-request', e => {
+  if (!S || S.real.active) return;
+  weighing = e.detail;
+  checks().forEach(c => { c.checked = false; });
+  $('weight').close();
+  real();
+  $('rp').showModal();
+});
+$('rp').onclose = () => {
+  if (weighing) {
+    weighing = null;
+    $('weightOpen').click();
+  }
+};
 $('rpClose').onclick = () => $('rp').close();
 $('stop').onclick = $('rpStop').onclick = stopArm;
 $('rp').oncancel = (e) => { if (S?.real.active) e.preventDefault(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && S?.real.active) { e.preventDefault(); stopArm(); } }, true);
 const yes = () => Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked]));
-$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: yes() });
+$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), step: weighing?.step, prompt: weighing?.name || $('prompt').value, confirm: yes() });
 $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
   else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
@@ -190,7 +207,7 @@ $('robB').onclick = async () => {
 const landmarks = ['outer', 'inner', 'motor'];
 $('rpGo').onclick = async () => {
   const a = S.real.air;
-  let body = {grip: +$('gripN').value};
+  let body = {grip: +$('gripN').value, target: $('targetYes').checked ? S.real.target?.token : null};
   if (a) {
     let data = {go: true};
     if (a.stage === 'desk') data = {lowered: true};
@@ -208,7 +225,20 @@ const gripText = () => { const n = +$('gripN').value; $('gripT').textContent = `
 $('gripN').value = localStorage.getItem('grip') || 20; $('gripN').oninput = () => { localStorage.setItem('grip', $('gripN').value); gripText(); }; gripText();
 $('rp').onchange = () => real();
 function real() {
-  const r = S.real, low = ['lower', 'air'].includes(mode()), req = r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const r = S.real, low = ['lower', 'weigh', 'air'].includes(mode()), req = r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const isWeight = r.active ? r.mode === 'weigh' : !!weighing;
+  ['pickTitle','pickOptions','pickInfo','robB'].forEach(id => $(id).hidden = isWeight);
+  $('weighTitle').hidden = $('weighInfo').hidden = !isWeight;
+  $('weighTitle').textContent = weighing?.label || 'Weighing · left arm';
+  $('weighInfo').textContent = 'The left arm moves at 5% speed. Follow each GO message. Keep clear during motion. Support the object before opening the gripper.';
+  const name = r.active ? r.name : $('prompt').value.trim().replace(/ +/g, ' ');
+  document.querySelectorAll('[data-object]').forEach(el => el.textContent = name || 'object');
+  if (req[3]?.name && req[3].name !== name) {
+    const run = S.run;
+    const ok = run.source === 'live' && run.prompt.slice(0,-1).toLowerCase() === name.toLowerCase()
+      && Date.now()/1000-run.finished <= 600 && Object.values(run.stages).every(x => x.status === 'done');
+    req[3] = {ok, auto:true, text:`Live dry run of the ${name} in the last 10 minutes`, fix:`A new dry run will look for the ${name}.`};
+  }
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
   $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
@@ -216,7 +246,7 @@ function real() {
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
   $('rpAir').hidden = !a;
-  $('rpGo').textContent = a?.stage === 'desk' ? 'Desk lowered, check camera' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
+  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Desk lowered, check camera' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
   if (a && real.token !== a.token) {
     real.token = a.token;
     landmarks.forEach(k => { $(k).value = ''; });
@@ -225,12 +255,29 @@ function real() {
       Object.entries(a.legs).map(([k,v]) => k.replaceAll('_', ' ') + ' ' + Math.min(...Object.values(v.room_mm), v.stress_room_mm).toFixed(1)).join(' · ') :
       a.prediction_mm ? 'Predicted height in mm. ' + landmarks.map(k => k + ' ' + a.prediction_mm[k].toFixed(1)).join(' · ') + '. All readings must agree within 10 mm.' : '';
   }
-  $('rpMsg').textContent = r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
+  { const t = go && r.target;
+  $('targetBox').hidden = !t;
+  if (t) {
+    const im = $('targetImg');
+    if (im.dataset.token !== t.token) {
+      $('targetYes').checked = false;
+      im.dataset.token = t.token;
+      im.src = '/api/real/target?id=' + t.token;
+      $('targetInfo').textContent = `I confirm the outlined ${t.name} (${t.count} found, score ${Math.round(100*t.score)}%). If wrong, stop and isolate the object.`;
+    }
+    $('rpGo').disabled = !im.complete || !im.naturalWidth || !$('targetYes').checked;
+  }
+  }
+  $('rpMsg').textContent = (r.name && ['approach','full'].includes(r.mode) ? r.name + ' · ' : '') + r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
   const b = S.robot, on = b.state === 'on';
   $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : 'Off, the arms are limp') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
   $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
   const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
-  if (r.active && !$('rp').open) $('rp').showModal();
+  $('weightOpen').disabled = r.active;
+  if (r.active && !$('rp').open) {
+    $('weight').close();
+    $('rp').showModal();
+  }
 }
 let ver = -1, failed = null;
 async function poll() {

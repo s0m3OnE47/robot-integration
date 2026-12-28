@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from studio.engine import LIVE, ROOT, STAGES, Engine, jsonable
-from studio.real_pick import CONFIRM
+from studio.real_pick import CONFIRM, OBJECT, object_name
 
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
@@ -85,8 +85,16 @@ def make_handler(eng: Engine):
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             p = u.path
             try:
+                if p == "/api/weight":
+                    return self.js(eng.weight.view())
                 if p == "/api/state":
                     return self.js(eng.snapshot())
+                if p == "/api/real/target":
+                    target = eng.real.state.get("target")
+                    if not target or q.get("id") != target["token"]:
+                        return self.js({"error": "no active target"}, 404)
+                    f = ROOT / "outputs/auto_session" / target["token"] / "target.png"
+                    return self.send(f.read_bytes(), "image/png")
                 if p == "/api/calibration":
                     return self.js(eng.calibration())
                 if p == "/api/pixel":
@@ -132,6 +140,16 @@ def make_handler(eng: Engine):
                 r = json.loads(body or b"{}")
             except ValueError:
                 return self.js({"error": "bad JSON"}, 400)
+            if not isinstance(r, dict):
+                return self.js({"error": "expected an object"}, 400)
+            if self.path == "/api/weight":
+                try:
+                    eng.weight.change(r)
+                    return self.js({"ok": True})
+                except (ValueError, OSError) as exc:
+                    return self.js({"error": str(exc)}, 400)
+            if getattr(getattr(eng, "weight", None), "demo", False):
+                return self.js({"error": "Offline weight demo only"}, 403)
             if self.path == "/api/run":
                 prompt = " ".join(str(r.get("prompt") or "").split())[:80].strip(". ")
                 if not prompt or r.get("source") not in ("live", "recorded"):
@@ -143,7 +161,7 @@ def make_handler(eng: Engine):
             if self.path == "/api/real/stop":                # never refused: safe to press at any time
                 return self.js(eng.real.stop())
             if self.path == "/api/real/go":
-                why = eng.real.go(r.get("grip"), r.get("again") is True, air=r.get("air"))
+                why = eng.real.go(r.get("grip"), r.get("again") is True, r.get("target"), air=r.get("air"))
                 return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
             if self.path == "/api/real/start":
                 if eng.busy or not eng.jobs.empty():
@@ -153,7 +171,14 @@ def make_handler(eng: Engine):
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
                 if why:
                     return self.js({"error": why}, 409)
-                eng.real.accept(r["mode"])
+                try:
+                    if r["mode"] == "weigh":
+                        name = eng.weight.prepare(r.get("step"), r.get("prompt"))
+                    else:
+                        name = object_name(r.get("prompt")) if r["mode"] in ("full", "approach") else OBJECT
+                except ValueError as e:
+                    return self.js({"error": str(e)}, 400)
+                eng.real.accept(r["mode"], name)
                 eng.jobs.put(("real", r["mode"]))
                 return self.js({"ok": True})
             if self.path in ("/api/robot/start", "/api/robot/stop"):
@@ -203,10 +228,19 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--idle", action="store_true", help="wait for 'Load models' before using the GPU or camera")
     ap.add_argument("--no-services", action="store_true", help="do not load the models, planners or camera")
+    ap.add_argument("--weight-demo", action="store_true", help="isolated weight simulator without hardware or models")
     a = ap.parse_args()
+    if a.weight_demo:
+        a.no_services = True
+        os.environ["OPENARM_NO_MOTION"] = "1"
     if not a.no_services:
         prefork_seed_pool()
+    from studio.weight import Weights
     eng = Engine()
+    eng.weight = Weights(eng, a.weight_demo)
+    if a.weight_demo:
+        eng.robot.status = lambda *args: dict(state="off", lines=[], note="Offline simulation")
+        eng.real.checks = lambda: [dict(ok=False, text="Offline", fix="Simulation only")] * 3
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(eng))
     srv.daemon_threads = True
     me = os.getpid()

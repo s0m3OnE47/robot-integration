@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from studio.real_pick import OBJECT, RealPick, dry_run_ok, hardware
+from studio.real_pick import RealPick, dry_run_ok, hardware
 from studio.robot import Robot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -403,6 +403,9 @@ class Engine:
         Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
         real = self.real
         try:
+            if mode == "weigh":
+                self.weight.run()
+                return
             if mode == "air":
                 # No automatic activation, elbow bend, dry pickup or service restart.
                 if self.services["camera"]["state"] != "ready":
@@ -433,7 +436,7 @@ class Engine:
                     raise RuntimeError(bad.rstrip("."))
                 if not real.bend():
                     return
-                if mode != "marker" and not dry_run_ok(self.run)["ok"]:
+                if mode != "marker" and not dry_run_ok(self.run, name=real.name)["ok"]:
                     self._live_dry_run()
             if real.stopped:
                 return
@@ -462,13 +465,13 @@ class Engine:
         if bad:
             raise RuntimeError(f"The live dry run could not start: {bad}")
         try:
-            self._run(prompt=f"{OBJECT}.", source="live")
+            self._run(prompt=f"{real.name}.", source="live")
         except Exception as e:  # noqa: BLE001
             self._mark_failed(e)
             raise RuntimeError(f"The live dry run failed: {e}") from e
         finally:
             self.run["finished"] = time.time()
-        if not dry_run_ok(self.run)["ok"]:
+        if not dry_run_ok(self.run, name=real.name)["ok"]:
             s = next((s["title"] for s in self.run["stages"].values() if s["status"] != "done"), "a stage")
             raise RuntimeError(f"The live dry run did not pass ({s})")
 
@@ -616,6 +619,12 @@ class Engine:
         labels = meta["labels"]
         want = prompt.split(".")[0].strip().lower()
         target = next((i for i, l in enumerate(labels) if want and want in l.lower()), 0 if source == "live" else None)
+        if source == "live":
+            from pipeline.pick_target import matches
+            found = matches(meta, want)
+            target = found[0] if found else None
+            if target is None:
+                raise LookupError(f"No exact detection of {want}")
         if target is None:
             self.stage("detect", "running")
             raise LookupError(f"the recorded capture only has: {', '.join(labels)}")
@@ -712,7 +721,7 @@ class Engine:
                 t = time.perf_counter()
                 live = T._StaticLive(scene)
                 world = RI.world_from_capture(run_dir, scene)
-                oid = next((o for o in world.objects if want.replace(" ", "_") in o), next(iter(world.objects), None))
+                oid = next((o for o in world.objects if o.endswith(f"_{target + 1}")), None)
                 if oid is None:
                     raise RuntimeError("the object is outside the pick workspace")
                 a = SimpleNamespace(arm=ARM, no_droop=False, planner="curobo", speed=SPEED, prompt=prompt,
@@ -743,16 +752,22 @@ class Engine:
         r = ses.reach.normal
         q_up = np.asarray(legs["lift"].q[-1], float)
         note = None
-        L, W, H = self.run["stages"]["coords"]["data"]["length_mm"] / 1e3, 0.034, 0.0146
+        L, W = ext
+        H = float(np.percentile(body[:, 2], 95) - self.table_z)
+        if not np.isfinite([L, W, H]).all() or min(L, W, H) <= 0:
+            raise RuntimeError("Could not measure the held object above the table")
         try:
             T_tcp = self.models[ARM].tcp_pose(self.settled(ARM, legs["grasp"].q[-1]))
             ctr3 = np.median(body, 0)
+            ctr3[2] = self.table_z + H / 2
             T_obj = np.eye(4)
             axis = np.array([V[0, 1], V[1, 1], 0.0])
             T_obj[:3, 0], T_obj[:3, 2] = axis, [0, 0, 1]
             T_obj[:3, 1] = np.cross(T_obj[:3, 2], T_obj[:3, 0])
             T_obj[:3, 3] = ctr3
-            r.attach(q_up, (min(max(L, 0.05), 0.2), W, H), np.linalg.inv(T_tcp) @ T_obj, finger_q=ses.finger_q)
+            relative = np.linalg.inv(T_tcp) @ T_obj
+            self.run["held_geometry"] = {"size_m": [L, W, H], "centre_tcp_m": relative[:3, 3].tolist()}
+            r.attach(q_up, (L, W, H), relative, finger_q=ses.finger_q)
             res = r.plan_cspace(q_up, self.home[ARM])
             if not res.get("success") or not res.get("traj"):
                 raise RuntimeError(f"cuRobo: {res.get('status')}")
