@@ -324,7 +324,11 @@ def _fake_station(tmp_path, expected, params):
     stamp = NS(sec=int(now), nanosec=int((now % 1) * 1e9))
     header = NS(stamp=stamp)
     w.js = NS(header=header, name=list(pos), position=list(pos.values()))
-    w.controllers = {a: NS(header=header) for a in ("left", "right")}
+    w.controllers = {}
+    for side, measured, held in (("left", START.left, START.held), ("right", START.right, START.right_held)):
+        w.controllers[side] = NS(header=header, joint_names=w.names[side]["joints"],
+                                 feedback=NS(positions=list(measured)), reference=NS(positions=list(held)),
+                                 output=NS(positions=list(held)))
     return w
 
 

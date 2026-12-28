@@ -41,8 +41,9 @@ against the currently installed model.
   `pipeline/joint_calib.py` (`origin_rpy_correction`) produces the offsets;
   `scripts/gen_kinematics_chain.py` copies them from the openarm_description checkout
   into `pipeline/model/openarm_v10_bimanual.urdf`, `openarm_left_arm.urdf`,
-  `pipeline/calib/openarm_v10_chain.json`, the cached test URDF and the cuRobo arm
-  files; `pipeline/sync_camera_mount.py` and the fitted `camera_mount.yaml` carry the
+  `pipeline/calib/openarm_v10_chain.json` and the cached test URDF;
+  `scripts/curobo_robot.py` writes the external cuRobo arm files separately (they
+  are outside git); `pipeline/sync_camera_mount.py` and the fitted `camera_mount.yaml` carry the
   camera pose of fit B; `config/static_scene.yaml` carries the table top at 0.247 m
   (tape 27 December: shoulder centre 0.697 m minus 0.450 m; the fit camera sees the
   same plane at 0.2471 m).
@@ -72,7 +73,8 @@ openarm_description checkout, then rebuild the copies:
 ```
 python3 scripts/left_hand_correction.py                      # list every part and its state
 python3 scripts/left_hand_correction.py --write /path/to/openarm_ros2/openarm_description
-python3 scripts/gen_kinematics_chain.py                      # model copies, cuRobo, cached URDF
+python3 scripts/gen_kinematics_chain.py                      # model copies and cached URDF
+python3 scripts/curobo_robot.py --arm left --skip-fit         # external cuRobo files
 # build openarm_description from that checkout, then openarm_bimanual_moveit_config
 ```
 
@@ -136,9 +138,13 @@ pose. The live checkouts and installed ROS workspace are not touched by this bra
 
 ## What a real rebuild and restart will need
 
-After Aniket approves, and only then: rebuild the openarm_description checkout at
-`a696ceb` (or merge the three branches), rerun `colcon build` for the affected
-packages into the live workspace, restart the robot bring-up and MoveIt/Studio
-services so they load the new description and camera mount, reload Studio, and confirm
-`python3 scripts/left_hand_correction.py` reports every part corrected. Do not mix a
-rebuilt description with a stale MoveIt install or stale cuRobo files.
+After Aniket approves, and only then: build the corrected `openarm_ros2` worktree
+at `a696ceb` (or merge the branches) into its install directory, build
+`build/air/guide_check` in the `robot-integration` checkout, save and rewrite the
+external cuRobo arm files with `python3 scripts/curobo_robot.py --arm left
+--skip-fit`, restart the robot bring-up and MoveIt/Studio services so they load the
+new description, camera mount and page script, and confirm
+`python3 scripts/left_hand_correction.py` reports every part corrected. The exact
+ordered steps and rollback are in `docs/AIR_OBSERVATION.md` under "Installing this
+change safely". Do not mix a rebuilt description with a stale MoveIt install or
+stale cuRobo files.

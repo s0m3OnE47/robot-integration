@@ -471,3 +471,42 @@ def test_run_goal_acceptance_timeout_cancels_target_by_uuid_and_never_claims_sta
     assert "NOT confirmed" in str(err.value)
     assert reqs and all(u == sent.uuid for u in reqs)          # cancel targets exactly the recorded UUID
     assert watched and watched[0] == 0.0                        # monitoring starts before send
+
+
+def test_camera_monitor_failure_during_a_leg_cancels_target_and_blocks_continuation(monkeypatch):
+    import types
+    os.environ.pop("OPENARM_SUPERVISOR_FD", None)
+    class Future:
+        def __init__(self, value=None): self.value, self.finished = value, False
+        def done(self): return self.finished
+        def result(self): return self.value
+    class CancelGoal:
+        class Request:
+            def __init__(self): self.goal_info = NS(goal_id=None)
+    class UUID:
+        def __init__(self, uuid=None): self.uuid = uuid
+    reqs = []
+    class Server:
+        def wait_for_service(self, timeout_sec=1.0): return True
+        def call_async(self, req):
+            reqs.append(list(req.goal_info.goal_id.uuid)); f = Future(NS(return_code=0, goals_canceling=[])); f.finished = True
+            return f
+    monkeypatch.setitem(sys.modules, "action_msgs", types.ModuleType("action_msgs"))
+    monkeypatch.setitem(sys.modules, "action_msgs.srv", NS(CancelGoal=CancelGoal))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs", types.ModuleType("unique_identifier_msgs"))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs.msg", NS(UUID=UUID))
+    clock = [0.0]
+    node = NS(create_client=lambda k, n: Server(), destroy_client=lambda s: None)
+    handle = NS(accepted=True, get_result_async=lambda: Future())
+    sent = Future(handle)
+    action = NS(send_goal_async=lambda goal, goal_uuid=None: (setattr(sent, "uuid", goal_uuid.uuid), sent)[1])
+    calls = []
+    def monitor():
+        calls.append(1)
+        if len(calls) >= 3:
+            raise RuntimeError("Lost Studio or camera updates")
+    def spin(): clock[0] += .05
+    with pytest.raises(supervised_goal.Interrupted, match="Lost Studio or camera updates") as err:
+        supervised_goal.run_goal(node, action, "left", object(), 60, spin, monitor, clock=lambda: clock[0])
+    assert "NOT confirmed" in str(err.value)
+    assert reqs and all(u == sent.uuid for u in reqs)

@@ -20,11 +20,17 @@ limits.
   The camera worker, Studio worker and Stop must be restarted together; an old worker
   without frame identity is refused. The mode does not start the robot software,
   bend the elbow, run a dry pickup or restart a service.
-- Stop works from the first moment. Studio kills the worker and asks its stop helper
-  to cancel the active left-arm trajectory; the worker checks the live scene through
-  `SceneWatch` during each leg and while waiting for operator answers, and checks
-  joint feedback. See `docs/AIR_CAMERA_CHECKS.md` for the Stop/monitor interface.
-  Movement-side send/acceptance monitoring is coordinated with Arjun.
+- Stop works from the first moment and reports only proof. Studio's independent
+  Stop helper runs in its own systemd scope and subscribes to goal status and both
+  controllers' state. It cancels all actions and every move UUID the worker
+  registered before sending, and keeps hunting a late acceptance without an age
+  limit. It confirms only when no move is left, no action is active, every
+  registered move has ended, and the held command and measured joints of both arms
+  stayed unchanged for 0.5 s with fresh feedback and live CAN traffic. A reply or a
+  cancel count alone is never accepted. See "Stop, uncertainty and recovery" below
+  and `docs/AIR_CAMERA_CHECKS.md` for the camera/monitor interface. The worker
+  checks `SceneWatch` and joint feedback during send and acceptance, during each
+  leg, and while waiting for operator answers.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name.
@@ -156,3 +162,125 @@ bound on tracking during motion.
   are still required (`docs/DESK_VERIFICATION.md`).
 - A passing result is one measurement at two poses with the arm stationary. It does
   not validate grasps, descent, loaded hand deflection or any pickup.
+
+
+## Stop, uncertainty and recovery
+
+- **Worker side.** `pipeline/supervised_goal.py` records each left-arm trajectory
+  UUID before sending it. Studio registers that UUID with the Stop helper before it
+  allows the send. The worker watches from before send, waits at most 2 s for
+  acceptance, and on any interrupt, monitor failure or lost Studio link cancels
+  exactly that UUID and waits up to 2 s for the controller's terminal result. It
+  never claims standstill: it exits with an error and the next leg cannot run. After
+  a successful leg it asks the helper for a fresh standstill proof before continuing.
+- **Studio side.** A Stop request is accepted only with `kind: stop`, `confirmed:
+  true` and the matching request id. Timeouts, empty/malformed replies, a right-arm
+  only answer, a refusal (`return_code != 0`) and a cancel that is acknowledged but
+  not executed all stay "not confirmed". The doubt is written to
+  `stop_latch.json` in the Studio live directory (`/dev/shm/openarm_studio` by
+  default) and survives a Studio restart. While it is set, every new run and GO is
+  refused, every Stop press asks the helper again, the page keeps STOP visible and
+  says "Stop not confirmed", and Escape keeps working.
+- **Losses.** The page sends a sign of life every 0.5 s; 2 s of silence during an
+  active run asks the helper to stop. The helper sends a beat every 0.3 s; 1.5 s of
+  silence or a dead helper latches the doubt, closes the worker's supervisor socket
+  so the worker cancels its own goal, and starts a fresh helper to confirm. A
+  frozen or killed Studio process loses its helper's parent heartbeat, so the helper
+  inside its own systemd scope trips and keeps cancelling until proven. A timeout
+  of a Stop wait does not clear a move that was sent but never seen: that move
+  stays open for ever and the latch stays too, because acceptance may come later.
+- **Documented safe recovery.** If the controller stays silent, press **Stop
+  robot** only when both arms hang or are supported. After the robot software is
+  confirmed off and both arms hang, Studio clears the latch because no motor can
+  move the arms; starting the robot software again switches the motors on where
+  the arms are. Do not cut arm power while an arm is raised: it goes limp and falls.
+- **Fallback.** `scripts/estop.py` (and `scripts/stop.sh`) now always sends a
+  cancel-all, uses the action-status QoS profile and waits for the same proof
+  before reporting success. A non-zero exit means "not confirmed", not "nothing to
+  cancel".
+
+## Installing this change safely (after approval only)
+
+Both arms must be hanging, the desk low, and Studio and the robot software stopped.
+Do not mix old and new workers: the camera worker, Studio worker and Stop helper
+must be restarted together.
+
+1. Build the corrected `openarm_ros2` worktree into its install directory (see
+   `docs/LEFT_HAND_CORRECTION.md`). The native checker takes its shapes and rules
+   from that install.
+2. In the `robot-integration` checkout that will run Studio, build the collision
+   checker (not tracked in git, so every checkout needs its own):
+
+   ```bash
+   source /opt/ros/lyrical/setup.zsh
+   cmake -S scripts/zero_clearance -B build/air -DCMAKE_BUILD_TYPE=Release
+   cmake --build build/air
+   ```
+
+3. Save the external cuRobo arm files, then rewrite the left ones with the
+   corrected arm. Never rewrite them before the checkout uses the corrected code:
+   the old code has no mixed-model check and would plan with a corrected arm but
+   the old camera and table.
+
+   ```bash
+   cp -a ~/Projects/Work/grasp-candidates/curobo/robot         ~/Projects/Work/grasp-candidates/curobo/robot.before-left-correction
+   python3 scripts/curobo_robot.py --arm left --skip-fit
+   ```
+
+4. Check every part says `corrected` and the exit code is 0:
+
+   ```bash
+   python3 scripts/left_hand_correction.py
+   ```
+
+5. Start the robot software, then Studio; confirm preflight agrees on the arm
+   model, camera pose and table. Reload the page so the new page script sends
+   page heartbeats. Run `python3 -m pytest tests/test_stop_safety.py
+   tests/test_scene_guard.py tests/test_studio.py -q` offline before touching the
+   robot.
+
+**Rollback:** stop Studio and the robot software with both arms hanging; restore
+the previous `robot-integration` checkout, the previous `openarm_ros2` install
+folder and the saved `curobo/robot.before-left-correction` folder together; remove
+the branch's `build/air` output and any stale `stop_latch.json` only after
+confirming no motion is possible. Restart the services and verify
+`scripts/left_hand_correction.py` reports the previous consistent set.
+
+## Remaining physical checks before air mode is trusted
+
+- Real controller stopping time and distance after a mid-leg cancel, and whether a
+  real controller ever reports a cancel as non-cancelable while still moving.
+- How late the real controller can accept a move (the 2 s worker limit and 4 s
+  proof attempt are first values, not measured limits), and real systemd scope
+  behaviour when Studio's whole service group is killed.
+- Real arm/systemd behaviour of the Stop helper under a frozen or killed helper,
+  and real browser-tab close behaviour.
+- Real camera loss, corrupt frame, repeated frame and wrong-calibration cases on
+  the robot with the camera-only desk sequence in `docs/AIR_CAMERA_CHECKS.md`.
+- The 0.02 rad hold, 5 mm desk and jaw limits remain unchanged and unvalidated on
+  hardware.
+
+
+## Offline checks for this Stop and camera revision
+
+- `tests/test_stop_safety.py` (27 tests) and `tests/test_scene_guard.py` (13)
+  pass with fake processes and fake feedback. They cover every answer shape from
+  the review (left only, zero or one cancelled, right only, empty, list, text,
+  malformed JSON, no answer, timeout), the same case repeated while the first
+  Stop waits, an acceptance more than 2 s late that stays unconfirmed until the
+  controller reports a terminal result and both arms are still, helper kill and
+  restart, durable latch across restart, browser-loss Stop over HTTP, a camera
+  monitor failure during send/acceptance, the unchanged pickup lock, and the
+  helper's own scope refusal outside its systemd scope.
+- Isolated build check (throwaway copies, no live files): all six `openarm_ros2`
+  packages build against a freshly built `openarm_can`; the regenerated five
+  model artifacts are byte-identical to the branch; the native `guide_check`
+  builds; all ten correction parts report `corrected`; the two old plans replay
+  as refused (`tests/test_left_hand_correction.py`, 19 passed); the full
+  air-approach round trip passes at 247 mm and 196.6 mm desk heights with the
+  lowest room 40.43 mm (42.14 mm with the observed start residual), 8081 / 7864
+  paired states checked, settled J3 1.3533 / 1.3816 rad.
+- Full Python suite in this checkout without optional GPU/Qt dependencies:
+  1109 passed, 22 skipped (`tests/test_ffs_depth.py`, `test_health_vision.py`,
+  `test_trt_backends.py`, `test_zero_ui.py` need packages absent from the system
+  Python). None of these results is a measurement on the physical robot.
