@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -21,7 +22,29 @@ def packages(workspace=None, installed=False):
     return find
 
 
-def paired(scene, rows, *, workspace: Path, checker: Path, installed=False):
+def run_checker(command, text, stopped, timeout_s=90.):
+    """Run the checker and end it on Stop. It also ends by itself when this program is killed, as Studio's Stop does."""
+    process = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *map(str, command)], text=True, stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.monotonic() + timeout_s
+    try:
+        while True:
+            if stopped():
+                raise GuardError("Stopped")
+            if time.monotonic() > deadline:
+                raise GuardError("The two-arm collision check took too long")
+            try:
+                out, err = process.communicate(text, timeout=.1)
+                return process.returncode, out, err
+            except subprocess.TimeoutExpired:
+                text = None                                  # sent already, communicate keeps the rest
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+
+def paired(scene, rows, *, workspace: Path, checker: Path, installed=False, stopped=lambda: False):
     model = ET.parse(BIMANUAL_URDF)
     package = packages(workspace, installed)
     srdf = package("openarm_bimanual_moveit_config") / "config/openarm_v1.0/openarm_bimanual.srdf"
@@ -34,8 +57,7 @@ def paired(scene, rows, *, workspace: Path, checker: Path, installed=False):
     with tempfile.TemporaryDirectory(prefix="air-check-") as tmp:
         urdf = Path(tmp) / "model.urdf"
         model.write(urdf, encoding="utf-8")
-        result = subprocess.run([checker, urdf, srdf, "--paired"], text=True, capture_output=True,
-                                input="\n".join(items)+"\n", timeout=90)
-    if result.returncode or f"{len(rows)} model poses checked, 0 failures." not in result.stdout.splitlines():
-        raise GuardError("MoveIt refused the paired path. " + result.stderr[-500:])
+        code, out, err = run_checker([checker, urdf, srdf, "--paired"], "\n".join(items)+"\n", stopped)
+    if code or f"{len(rows)} model poses checked, 0 failures." not in out.splitlines():
+        raise GuardError("MoveIt refused the paired path. " + err[-500:])
     return len(rows)

@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import re
+import signal
+import subprocess
 import sys
 import threading
 import time
@@ -16,7 +20,7 @@ import pytest
 
 from pipeline import air_observation as obs, air_path as air, air_visibility as av, desk_verification as dv
 from pipeline import hand_correction as hc, scene_guard, table_guard, unfold
-from pipeline.air_collision import packages
+from pipeline.air_collision import packages, run_checker
 from pipeline.table_guard import DynamicTable, GuardError, StaticScene, fit_table
 from scripts import observe_in_air as worker, preflight, verify_desk
 from scripts.check_air_approach import START
@@ -155,6 +159,30 @@ def test_view_needs_a_measured_low_desk():
             _view(low=low)
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("row, col", [(0, 3), (2, 2)])
+def test_view_refuses_a_pose_that_is_not_a_number(bad, row, col):
+    """Such a pose lands nowhere in the picture, so without its own check it would count as an open view."""
+    frames = _at(.25, .45, .40)
+    assert _view().refusal(frames, .02) is None
+    frames["hand"][row, col] = bad
+    assert "not a number" in _view().refusal(frames, .02)
+    assert "not a number" in _view().refusal({}, .02)
+
+
+@corrected
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_view_check_refuses_a_path_that_is_not_a_number(bad):
+    legs = _legs(250, 178)
+    q = legs[2].q.copy()
+    q[len(q) // 2, 3] = bad
+    broken = [replace(leg, q=q if leg.name == "above_home" else q[::-1] if leg.name == "back_over_edge" else leg.q)
+              for leg in legs]
+    for start, path in ((START, broken), (replace(START, left=START.left * bad), legs), (replace(START, jaw_mm=bad), legs)):
+        with pytest.raises(GuardError, match="not a number|round trip"):
+            av.check(EXP, {"hand": _box((.1, .1, .04))}, ZERO, start, path)
+
+
 # ---------------------------------------------------------------- F2: a second try must pass preflight
 
 def _cloud(top, n=60000):
@@ -253,7 +281,7 @@ def test_a_camera_bump_the_desk_check_cannot_see_is_refused_by_the_tape(bump):
     seen[:3, 3] = (EXP.T_body_cam @ np.linalg.inv(T) @ real[:, 3])[:3]
     tape = dict(obs.place(scene, real), measured_before_power=True)
     assert obs.compare_place(obs.place(scene, real), tape)["distance_mm"] == 0
-    with pytest.raises(GuardError, match="not where the camera sees it"):
+    with pytest.raises(GuardError, match="same spot"):
         obs.compare_place(obs.place(scene, seen), tape)
 
 
@@ -443,6 +471,85 @@ def test_the_stop_itself_puts_that_warning_on_the_page(monkeypatch):
         assert rp.state["phase"] == ("stopped" if confirmed else "failed")
 
 
+PULSE = "import sys, time; sys.stdin.read(); open(sys.argv[1], 'w').write(str(__import__('os').getpid())); time.sleep(60)"
+
+
+def _gone(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
+def _until(true, what):
+    end = time.monotonic() + 10
+    while not true():
+        assert time.monotonic() < end, what
+        time.sleep(.02)
+
+
+def test_stop_ends_the_collision_program_at_once(tmp_path):
+    mark = tmp_path / "pid"
+    started = time.monotonic()
+    with pytest.raises(GuardError, match="Stopped"):
+        run_checker([sys.executable, "-c", PULSE, mark], "x\n" * 300000, lambda: mark.exists() and mark.stat().st_size > 0)
+    assert time.monotonic() - started < 10 and _gone(int(mark.read_text()))
+    with pytest.raises(GuardError, match="too long"):
+        run_checker([sys.executable, "-c", PULSE, mark], "x", lambda: False, timeout_s=.5)
+    assert run_checker([sys.executable, "-c", "import sys; print(len(sys.stdin.read())); sys.exit(3)"], "x" * 500000,
+                       lambda: False)[:2] == (3, "500000\n")
+
+
+def test_the_collision_program_dies_with_a_killed_worker(tmp_path):
+    """Studio's Stop kills the worker outright, so nothing in the worker can clean up."""
+    mark = tmp_path / "pid"
+    code = ("import sys, threading; from pipeline.air_collision import run_checker\n"
+            "t = threading.Thread(target=run_checker, args=([sys.executable, '-c', sys.argv[1], sys.argv[2]], 'x', lambda: False))\n"
+            "t.start(); t.join()")
+    parent = subprocess.Popen([sys.executable, "-c", code, PULSE, str(mark)], cwd=ROOT)
+    try:
+        _until(lambda: mark.exists() and mark.stat().st_size > 0, "the stand-in never started")
+        child = int(mark.read_text())
+        assert not _gone(child)
+        os.kill(parent.pid, signal.SIGKILL)
+        parent.wait(5)
+        _until(lambda: _gone(child), "the collision program outlived the worker")
+    finally:
+        parent.kill()
+
+
+def test_the_worker_hands_its_stop_to_the_collision_check(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(worker, "paired", lambda scene, rows, **k: seen.update(k) or len(rows))
+    w = object.__new__(worker.StudioStation)
+    w.done, w.parent = threading.Event(), os.getppid()
+    assert w.collisions(None, [1, 2]) == 2 and seen["stopped"]() is False
+    w.done.set()
+    assert seen["stopped"]() is True
+
+
+# ---------------------------------------------------------------- hand-run tools do not measure the desk
+
+def test_hand_run_tools_say_which_desk_height_they_assume(tmp_path):
+    said = table_guard.unmeasured_desk(table_guard.LiveScene(live=tmp_path / "gone.json"))
+    assert "247 mm" in said and "display at 946 mm" in said and "do not go on" in said
+    assert "946" not in table_guard.unmeasured_desk(air.table(replace(StaticScene.load(), measured=True), 300))
+    assert not re.search("STOP|REFUS|FAIL|GO ", said), "Studio reads these words as something else"
+    for name, moves in dict(fold_arm="run_fold(executor, guard", bend_elbow="return run(Arm()", fiducial_calib="mc.run_collect(ex",
+                            goto_zero="node.send(side", droop_sweep="\n    input()", droop_sweep_fk="\n    input()").items():
+        code = (ROOT / f"scripts/{name}.py").read_text()
+        assert code.index("(unmeasured_desk(") < code.index(moves), name
+
+
+def test_executing_an_instruction_without_a_measured_desk_is_refused(monkeypatch, tmp_path, capsys):
+    from pipeline import pickup_guard
+    from scripts import run_instruction
+    monkeypatch.setattr(pickup_guard, "blocked", lambda _arm: False)       # look past the pickup lock
+    monkeypatch.setattr(run_instruction, "OUT_ROOT", tmp_path / "runs")
+    assert run_instruction.main(["go to the home position", "--execute"]) == 2
+    assert "--run-table" in capsys.readouterr().out and not (tmp_path / "runs").exists()
+
+
 # ---------------------------------------------------------------- F8: a slow /tf sender
 
 def test_a_slash_in_front_of_the_moving_frame_name_does_not_hide_it(monkeypatch):
@@ -502,8 +609,31 @@ def test_a_slow_second_sender_is_heard(monkeypatch, period):
 def test_the_page_asks_for_tape_readings_from_before_power_and_names_the_same_place():
     page = " ".join((ROOT / "studio/static/index.html").read_text().split())
     script = (ROOT / "studio/static/app.js").read_text()
-    for name in (*obs.PLACE, "tapeYes", "airPlace"):
+    for name in (*obs.PLACE, "tapeYes", "airPlace", "handYes", "airHand"):
         assert page.count(f'id="{name}"') == 1 and name in script
     assert "measured_before_power" in script and "With the motors still off, measure with a tape" in page
     for text in ("100 to 190 mm from the", "170 to 200 mm to the", "long side pointing straight away from the robot"):
         assert text in page and text in av.ADVICE
+
+
+def test_the_worker_sends_the_page_no_place_before_the_answer(tmp_path, monkeypatch, capsys):
+    """What the worker prints is all the page can know. Checked on the real prompt, not on a stand-in."""
+    w = _station(tmp_path, monkeypatch)
+    _write(tmp_path, 1, 147)
+    monkeypatch.setattr(w, "check_scene", lambda: None)
+    monkeypatch.setattr(worker.secrets, "token_hex", lambda _n: "tok")
+    monkeypatch.setattr(worker.select, "select", lambda r, *_: (r, [], []))
+    monkeypatch.setattr(worker.sys, "stdin", NS(readline=lambda: json.dumps(dict(token="tok", data={}))))
+    w.ask("place", "text", {})
+    assert json.loads(capsys.readouterr().out.removeprefix("AIR ")) == dict(stage="place", text="text", token="tok")
+    script = (ROOT / "studio/static/app.js").read_text()
+    assert "place_mm" not in script and "place_mm" not in (ROOT / "pipeline/air_observation.py").read_text()
+
+
+def test_the_page_asks_about_the_left_hand_before_the_first_go():
+    page = " ".join((ROOT / "studio/static/index.html").read_text().split())
+    script = (ROOT / "studio/static/app.js").read_text()
+    assert "30 mm or more sideways from the left hand, neither towards the right arm nor away from it" in page
+    assert "left_hand_clear: true" in script and "$('handYes').checked = false" in script
+    text = " ".join((ROOT / "docs/AIR_OBSERVATION.md").read_text().split())
+    assert "wrist camera" in text and "The right arm is not drawn" in text

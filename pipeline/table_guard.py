@@ -812,6 +812,14 @@ class LiveScene:
         return base
 
 
+def unmeasured_desk(scene: Any) -> str:
+    """What a tool that is started by hand must say before it asks for GO: it does not measure the desk."""
+    top = 1000 * resolve_scene(scene).table_top_z
+    normal = ", the normal height with the desk display at 946 mm" if abs(top - 247) < .5 else ""
+    return (f"CAUTION: the desk is not measured here. The plan takes the desk top at {top:.0f} mm{normal}. If the desk stands "
+            "higher than that, or you are not sure, do not go on: the arm could hit it.")
+
+
 def resolve_scene(scene: Any) -> StaticScene:
     """Accept a StaticScene or anything with ``get()`` (LiveScene)."""
     return scene.get() if hasattr(scene, "get") else scene

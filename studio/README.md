@@ -66,7 +66,10 @@ found when the air check starts.
   while the robot software is off and both arms hang, and watch both arms while it passes them.
 - **Measure the remote before you start the robot software.** The air check asks for two tape readings to the middle of the
   remote: from the front edge of the desk, and from the robot's centre line to its left. Take them with the desk low and the
-  motors off. Do not reach in later. More than 10 mm away from what the camera sees ends the check before anything moves.
+  motors off. Do not reach in later. More than 10 mm away from what the camera sees ends the check before anything moves. The page shows
+  the camera's place only after your readings agree with it. After a refusal, start again with a new picture.
+- **Before the first GO you confirm the left hand is bare:** nothing sticks out 30 mm or more sideways, on either side. The
+  camera view check does not know a wrist camera, a holder or a cable loop.
 - **After a Stop with the arm raised nobody watches the desk height.** The page says so. Do not move the desk.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.

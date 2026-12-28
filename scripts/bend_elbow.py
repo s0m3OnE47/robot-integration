@@ -218,9 +218,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     from pipeline import zero_guide
     from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
-    from pipeline.table_guard import LiveScene, check_trajectory
+    from pipeline.table_guard import LiveScene, check_trajectory, unmeasured_desk
 
     scene, model = LiveScene().get(), ChainModel(BIMANUAL_URDF, arm=ARM)
+    print(unmeasured_desk(scene), flush=True)
     gravity = GravityModel(model=model)
     return run(Arm(), scene.joint_limits, zero_guide.start_box(zero_guide.load_model(ARM)),
                lambda qs: check_trajectory(scene, model, qs, gravity=gravity, name="elbow bend"), dry_run=a.dry_run)

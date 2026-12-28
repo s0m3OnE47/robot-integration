@@ -205,7 +205,7 @@ class StudioStation:
         return air.from_capture(run, desk_mm)
 
     def collisions(self, scene, rows):
-        return paired(scene, rows, workspace=None, installed=True, checker=CHECKER)
+        return paired(scene, rows, workspace=None, installed=True, checker=CHECKER, stopped=self.stopped)
 
     def require_low_desk(self, low):
         """Arm the confirmed low-desk window for every later live camera check."""

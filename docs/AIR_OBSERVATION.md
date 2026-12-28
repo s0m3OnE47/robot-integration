@@ -104,6 +104,13 @@ What stays open:
 - The software cannot see whether the desk moved between switching the motors on and pressing Start, or whether the tape
   was really used before power. Only the operator's answers cover that.
 
+- **A camera turned about the remote itself passes the tape check.** One point cannot show a turn about that same point. The
+  other end of the remote would hardly help: it is about 65 mm from the middle, so a turn of 8 degrees moves it by only 9 mm.
+  A second tape point must lie at least 300 mm away, where 10 mm is about 2 degrees. It is not built. The heading that the
+  remote search gives cannot stand in for it, because it comes in steps of 30 degrees.
+- Take the tape readings before looking at any camera result. A dry pickup run on the main page can show where the camera
+  sees the remote. Numbers copied from there prove nothing.
+
 If the camera, head or desk was touched, initialize the desk again.
 
 ## Sequence
@@ -113,9 +120,11 @@ If the camera, head or desk was touched, initialize the desk again.
    and while planning.
 2. **Confirm.** The operator confirms the display at 846 mm, lowered before the motors were switched on. Anything else is
    a Stop.
-3. **Place of the remote.** One visible remote is located from a fresh capture. The page shows where its middle should be,
-   from the front desk edge and from the centre line. The operator enters the two tape readings and confirms that they were
-   taken before the robot software was started. More than 10 mm apart, or no such confirmation, ends the run. The motors
+3. **Place of the remote.** One visible remote is located from a fresh capture. The operator enters the two tape readings, from
+   the front desk edge and from the centre line, and confirms that they were taken before the robot software was started.
+   **The page does not know the camera's place yet:** the worker sends it only after both readings are in and agree. More
+   than 10 mm apart, or no such confirmation, ends the run. The refusal says that they differ, not by how much or which way,
+   so nobody can type the readings again to fit. The next try needs a new run with a new picture. The motors
    are on now, so the page says not to reach in. No leg can start here: the first GO is a separate, later step.
 4. **Whole path checked before moving.** A top-down observation pose 75 mm above the remote is solved, on the low desk
    where it lies. Outbound legs `unfold`, `edge`, `above_home`, `home`,
@@ -125,7 +134,8 @@ If the camera, head or desk was touched, initialize the desk again.
    a stress case. The desk is taken at its highest observed point plus 5 mm. A minimum predicted room of 40 mm (the
    transit clearance) is required everywhere, also for the hanging right arm. The camera view is checked as well, see
    below.
-5. **GO home.** The arm moves only to home and holds. Studio then waits at least
+5. **GO home.** First the operator ticks that nothing sticks out 30 mm or more sideways from the left hand, on either side.
+   Without the tick the page, Studio and the worker all refuse this first GO. The arm moves only to home and holds. Studio then waits at least
    0.5 s and reads five simultaneous stationary samples of both arms' feedback, held
    references and output, and both jaw openings. It saves the resting left encoder
    angles, the jaw opening, the table measurement and the predicted heights above the
@@ -161,9 +171,41 @@ is not paused and the arm is not masked out of it.
 
 - The arm is drawn from its collision meshes, for fits A, B and AB, at rest and with the observed start offset.
 - It is drawn 20 mm larger on every side for fit B, which the arm aims with, and 10 mm larger for the outer cases A and AB.
-  The way from the desk edge to home is the same for every remote and passes the patch closely. It allows 22 mm for B, 14 mm
-  for A and 17 mm for AB. More room would need another route.
+  The way from the desk edge to home is the same for every remote and passes the patch closely. At rest it allows 22 mm for B, 14 mm
+  for A and 17 mm for AB; with the start offset 20, 12 and 15 mm. More room needs another route.
 - Desk points that only the left of the two cameras can see count as hidden.
+- An arm pose that is not a number, or is infinite, is refused by the view check itself.
+
+### What the drawing leaves out
+
+Only the left arm, its hand and the open jaws are drawn. **Not drawn: a wrist camera, any camera or holder on the hand, cables,
+and the operator. The right arm is not drawn either**; it hangs and is watched to stay still. Neither the configuration
+nor the robot model has a wrist camera on the left hand, but they cannot show what is really mounted. A part that sticks
+out 30 mm sideways from the hand can hide the desk on the way to home. That is why the operator has to tick that nothing
+does before the first GO. A tick is a promise by a person, not a measurement. The tick asks for both sides, because the side
+that matters while the arm passes the desk is the one towards the right arm, not the one that looks like the outside.
+
+### A small camera error and a small joint error together are not covered
+
+The 20 and 10 mm above do not cover every error that the other checks let through. On the way from the desk edge to home
+(`above_home`) the hand passes close to the patch. All 128 ways to put the same error, plus or minus, on the seven joints were
+tried for the usual place of the remote. The number is how many of them hide the desk for at least one fit:
+
+| camera error that the tape check lets through | 0.01 rad on all joints | 0.02 rad on all joints |
+|---|---:|---:|
+| none | 0 of 128 | 9 of 128 |
+| turned 2.9 degrees to one side | 37 of 128 | 47 of 128 |
+| turned 2.9 degrees to the other side | 0 of 128 | not tried |
+| shifted 9 mm to the robot's left | 30 of 128 | not tried |
+| shifted 9 mm to the robot's right, forward or back | 0 of 128 | not tried |
+
+**So at 0.02 rad, the limit for the resting joints, the hand can hide the desk even with a perfect camera.** With a turned
+camera this then happens for all three fits. In a smaller set of 16 combinations, a shift of 9 mm at 0.02 rad also hid it.
+
+A larger margin cannot solve this on the present route. The largest that `above_home` accepts is 12 mm for A, 15 mm for AB and
+20 mm for B, with the start offset. Covering the 0.01 rad cases needs more than that for A. This leg is the same for every remote,
+so such a margin refuses every place, also the usual one. The margins are therefore unchanged. If it happens, the live check
+cancels the move and the arm stays raised. It is not a move without a view, but there is no checked way down from there.
 
 Result with the starting posture of 28 December and the desk at 147 mm. ok: the whole last leg keeps the patch in view.
 hidden: the run is refused. "Turned" is the remote seen from above, away from pointing straight ahead, plus to the robot's
@@ -181,8 +223,8 @@ Checked from 140 to 210 mm to the left. Nearer to the centre line more places hi
 from 225 mm ahead does. Turned by 45 degrees to the left, 200 mm ahead is only ok from 190 mm. The remote of 28 December,
 250 mm ahead and 178 mm to the left, passes on the whole way: 6594 pictures, about 25 s.
 
-This is a model, not a measurement. Cables, the operator and the real behaviour of stereo depth at the edge of the hand are
-covered only by the margin. Because a hidden patch still cancels the move, a wrong model means a Stop with the arm raised,
+This is a model, not a measurement. The real behaviour of stereo depth at the edge of the hand is covered only by the
+margin. Because a hidden patch still cancels the move, a wrong model means a Stop with the arm raised,
 not a blind arm.
 
 ## Offline result with the desk low from the start
@@ -245,7 +287,8 @@ bound on tracking during motion.
 
 - `tests/test_air_faults.py`: the faults found in the review of the first low-desk version, each of which must refuse now:
   remote places that hide the desk, a table moved by a camera run, a turned or shifted camera, a tilting desk, Stop or a
-  rising desk during captures and planning, a slow `/tf` sender. A setup from the future is in `tests/test_desk_session.py`.
+  rising desk during captures and planning, a slow `/tf` sender, a camera place that reaches the page too early, a first GO
+  without the tick about the left hand, an arm pose that is not a number, a Stop during the MoveIt check. A setup from the future is in `tests/test_desk_session.py`.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
@@ -278,6 +321,11 @@ bound on tracking during motion.
   physical lateral alignment; markers and a fixed reference are still needed.
 - While the camera takes the picture of the remote it sends no live picture. The desk is then checked on that picture itself
   and on the first live picture after it, not in between. Stop works all the time. Both arms still hang.
+- Stop also ends the separate program that asks MoveIt about collisions. It is killed when the worker sees the Stop, and the
+  system kills it when the worker itself is killed.
+- Tools that a person starts by hand (`fold_arm.py`, `bend_elbow.py`, `goto_zero.py`, `fiducial_calib.py`, `droop_sweep.py`,
+  `droop_sweep_fk.py`) do not measure the desk. They take the configured 247 mm and now say so before they move. A higher desk
+  would be hit. `run_instruction.py --execute` refuses without a desk measured for that run (`--run-table`).
 - Preflight listens for 6 s for a second sender of the robot's frames. A sender that repeats more slowly can be missed.
 - Finding the remote on the low desk was checked only by geometry: it stays well inside the camera picture. No picture of
   it exists yet.

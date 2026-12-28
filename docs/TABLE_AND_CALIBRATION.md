@@ -53,6 +53,10 @@ in height, or the near edge moves, re-measure: that is deliberate.
 
     python3 scripts/publish_static_scene.py --fit-run outputs/grasp_runs/<ts>   # offline: what it would fit
 
+**`run_instruction.py --execute` now refuses without `--run-table`,** the desk height measured for that run
+(`scripts/auto_session.py` measures it and passes it on). Tools started by hand that do not measure the desk say before they
+move that they take it at the configured height.
+
 ### What the table geometry still needs from you
 
 `config/static_scene.yaml` ships with `measured: false` and a conservative

@@ -665,6 +665,9 @@ print('AIR_END within_tolerance', flush=True)
             if stage == "place":
                 assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 409
                 data = {"from_edge":150,"left":178,"measured_before_power":True}
+            if stage == "home":
+                assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 409
+                data = {"go":True,"left_hand_clear":True}
             if stage.startswith("read_"):
                 data = {"outer":150,"inner":160,"motor":280}
             assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 200

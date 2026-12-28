@@ -143,11 +143,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
     from pipeline.joint_calib import rest_pose
-    from pipeline.table_guard import StaticScene, check_trajectory
+    from pipeline.table_guard import StaticScene, check_trajectory, unmeasured_desk
 
     models = {s: ChainModel(BIMANUAL_URDF, arm=s) for s in sides}
     targets = {s: (list(rest_pose(models[s])) if args.target == "rest" else [0.0] * 7) for s in sides}
     scene = StaticScene.load()
+    print(unmeasured_desk(scene), flush=True)
 
     rclpy.init()
     node = GoToZero()

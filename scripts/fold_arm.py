@@ -105,10 +105,11 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     from pipeline.autonomy import ExecutionError, MoveItExecutor, check_scales
     from pipeline.safe_executor import live_scene_checker
-    from pipeline.table_guard import LiveScene, TrajectoryGuard
+    from pipeline.table_guard import LiveScene, TrajectoryGuard, unmeasured_desk
 
     check_scales(args.speed, args.speed)
     scene = LiveScene()
+    print(unmeasured_desk(scene), flush=True)
     guard = TrajectoryGuard(scene, "left", droop=True, log=lambda *_: None)
     try:
         executor = MoveItExecutor(arm="left", velocity_scale=args.speed, acceleration_scale=args.speed,

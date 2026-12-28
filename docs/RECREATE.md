@@ -171,7 +171,7 @@ python3 scripts/publish_static_scene.py --report           # offline geometry + 
 zsh scripts/openarm_pick.zsh                               # now also keeps static_table in the scene
 python3 scripts/preflight.py --for-plan                    # requires static_table
 python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --simulate
-python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --execute --arm left
+python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --execute --arm left --run-table <file>   # desk height measured for this run, see scripts/auto_session.py
 ```
 
 New modules: `pipeline/dm_can.py` (passive Damiao decoding), `pipeline/joint_calib.py`

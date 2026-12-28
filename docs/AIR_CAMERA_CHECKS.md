@@ -143,7 +143,8 @@ These cannot be produced or proved offline:
    stationary and compare residuals; the camera pose, arm offsets and table
    height came from marker series 024412 (1.06 px RMS, 2.69 mm held-out miss in
    the review replay; the old pose gave 22.72 mm). Also confirm the head is
-   seated as fitted.
+   seated as fitted. The tape check of the air run uses one point only, so a camera turned about
+   the remote passes it (`docs/AIR_OBSERVATION.md`).
 5. **Stop, holding and recovery.** Prove physical Stop/hold and supervised
    recovery before lifting the arm: with the arm raised, a desk refusal, timeout
    or joint error ends the session without automatic return. Keep the 0.02 rad

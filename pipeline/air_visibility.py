@@ -12,8 +12,8 @@ The picture is made worse than the model says, in three ways:
 - desk points that only the left camera of the stereo pair can see count as covered too,
 - a covered desk point reads as an obstacle just above the desk, never as "no data".
 
-This is a model of the arm, not a measurement. Cables and anything else that is not in the robot description are only
-covered by the margin. No ROS, no hardware.
+This is a model of the arm, not a measurement. Only the left arm is drawn. The right arm, a camera on the wrist, cables and
+anything else that is not in the robot description are not drawn. No ROS, no hardware.
 """
 from __future__ import annotations
 
@@ -229,6 +229,8 @@ class View:
 
     def refusal(self, frames, margin):
         """None when the desk check still passes with the arm in this pose, else its reason."""
+        if not all(np.shape(frames.get(k)) == (4, 4) and np.isfinite(frames[k]).all() for k in self.names):
+            return "the arm pose is not a number"
         depth = self.draw(frames, margin)
         if depth is None:
             return None
@@ -248,6 +250,8 @@ def check(camera, shape, low, posture, legs, *, stopped=lambda: False):
     if tuple(leg.name for leg in legs) != NAMES + BACK or any(
             not np.array_equal(a.q, b.q[::-1]) for a, b in zip(legs[:5], reversed(legs))):
         raise GuardError("Need the complete round trip to check the camera view")
+    if not all(np.isfinite(q).all() for q in (posture.left, posture.held, posture.jaw_mm, *(leg.q for leg in legs))):
+        raise GuardError("The arm pose is not a number, so the camera view cannot be checked")
     view = View(camera, shape, low, posture.jaw_mm)
     residual = posture.left - unfold.settled(model, posture.held)
     report, poses = {}, 0

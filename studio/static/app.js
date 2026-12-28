@@ -247,6 +247,10 @@ $('rpGo').onclick = async () => {
   if (a) {
     let data = {go: true};
     if (a.stage === 'desk') data = {low_before_power: true};
+    if (a.stage === 'home') {
+      if (!$('handYes').checked) return toast('Confirm that nothing sticks out of the left hand. If something does, press Stop');
+      data = {go: true, left_hand_clear: true};
+    }
     if (a.stage === 'place') {
       if (!place.every(k => $(k).value !== '' && $(k).validity.valid)) return toast('Enter both tape readings in mm');
       if (!$('tapeYes').checked) return toast('Confirm that you measured before the robot software was started. If not, press Stop');
@@ -300,9 +304,11 @@ function real() {
     real.token = a.token;
     [...landmarks, ...place].forEach(k => { $(k).value = ''; });
     $('tapeYes').checked = false;
-    $('airPlace').hidden = !a.place_mm;
+    $('handYes').checked = false;
+    $('airPlace').hidden = a.stage !== 'place';
+    $('airHand').hidden = a.stage !== 'home';
     $('airRuler').hidden = !a.prediction_mm;
-    $('airRoom').textContent = a.place_mm ? `The camera sees the middle of the remote ${a.place_mm.from_edge.toFixed(0)} mm from the front edge of the desk and ${a.place_mm.left.toFixed(0)} mm to the robot's left of its centre line. The readings must be within 10 mm of that place.` : a.legs ? 'Predicted closest hand gap in mm, lowest of all fits. ' +
+    $('airRoom').textContent = a.stage === 'place' ? 'The readings are compared with the camera. They must agree within 10 mm. If they do not, this run ends and you measure again.' : a.legs ? 'Predicted closest hand gap in mm, lowest of all fits. ' +
       Object.entries(a.legs).map(([k,v]) => k.replaceAll('_', ' ') + ' ' + Math.min(...Object.values(v.room_mm), v.stress_room_mm).toFixed(1)).join(' · ') :
       a.prediction_mm ? 'Predicted height in mm. ' + landmarks.map(k => k + ' ' + a.prediction_mm[k].toFixed(1)).join(' · ') + '. All readings must agree within 10 mm.' : '';
   }

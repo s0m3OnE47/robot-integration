@@ -331,7 +331,7 @@ def cmd_collect(a: argparse.Namespace) -> int:
     from pipeline.obstacles import load_T_body_cam
     from pipeline.safe_executor import SafeExecutor, live_scene_checker
     from pipeline.stereo_source import StereoSource
-    from pipeline.table_guard import LiveScene, TrajectoryGuard
+    from pipeline.table_guard import LiveScene, TrajectoryGuard, unmeasured_desk
 
     out = OUT / datetime.now().strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True)
@@ -339,6 +339,7 @@ def cmd_collect(a: argparse.Namespace) -> int:
     if not ensure_stream(s, a.jetson):
         return mc.NO_STATE
     scene = LiveScene()
+    s.log(unmeasured_desk(scene))
     guard = mc.SeriesGuard(TrajectoryGuard(scene, ARM, droop=True, log=lambda *_: None))
     try:
         inner = MoveItExecutor(arm=ARM, velocity_scale=SPEED, acceleration_scale=SPEED, validator=guard, log=s.log)

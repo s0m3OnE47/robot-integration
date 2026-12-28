@@ -240,6 +240,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     print(f"About to move the {args.arm} arm through {args.poses} poses at "
           f"speed {args.speed}. Arm clear, e-stop in reach. Enter to start.")
+    from pipeline.table_guard import StaticScene, unmeasured_desk
+    print(unmeasured_desk(StaticScene.load()), flush=True)
     input()
 
     sweep = Sweep(arm=args.arm, settle=args.settle, velocity_scale=args.speed)

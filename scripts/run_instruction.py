@@ -12,10 +12,10 @@ operator confirming every step on hardware.
     python3 scripts/run_instruction.py "move the package to the reject bin" --simulate
 
     # 3. hardware: preflight, static table, guarded executor, step-by-step confirmation
-    python3 scripts/run_instruction.py "orient the package on the belt label up" --execute --arm left
+    python3 scripts/run_instruction.py "orient the package on the belt label up" --execute --arm left --run-table <file>
 
     # first hardware run: unfold if hanging, go to the pregrasp, measure the sag, stop there
-    python3 scripts/run_instruction.py "put the remote on top of the cello tape" --execute --stop-at pregrasp
+    python3 scripts/run_instruction.py "put the remote on top of the cello tape" --execute --stop-at pregrasp --run-table <file>
 
     # offline / CI: replay recorded LLM proposals instead of calling a model
     python3 scripts/run_instruction.py "..." --simulate --proposals tests/data/proposals_conveyor.json
@@ -301,6 +301,11 @@ def main(argv=None) -> int:
         ap.error("--stop-at is the first run: back route only, it cannot be combined with --allow-side-swing")
     from pipeline.pickup_guard import blocked
     if args.execute and blocked(args.arm):
+        return 2
+    if args.execute and args.run_table is None:
+        print("REFUSING: --execute needs --run-table, the desk height measured for this run. Without it the arm would be "
+              "planned over a desk at the configured height, and a higher desk would be hit. scripts/auto_session.py "
+              "measures it. Nothing was sent.", flush=True)
         return 2
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")

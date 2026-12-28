@@ -824,15 +824,16 @@ class RealPick:
             t.start()
 
     def _answer_air(self, answer):
-        from pipeline.air_observation import MOTION, valid_place, valid_readings
+        from pipeline.air_observation import MOTION, valid_go, valid_place, valid_readings
         request = self.state.get("air")
         if not request or not isinstance(answer, dict) or answer.get("token") != request["token"]:
             return "expired observation step"
         stage, data = request["stage"], answer.get("data")
         moving = stage in MOTION
         if moving:
-            if not isinstance(data, dict) or set(data) != {"go"} or data["go"] is not True:
-                return "explicit GO required for this leg"
+            if not valid_go(stage, data):
+                return ("confirm that nothing sticks out of the left hand, then press GO" if stage == "home" else
+                        "explicit GO required for this leg")
         elif stage == "desk":
             if not isinstance(data, dict) or set(data) != {"low_before_power"} or data["low_before_power"] is not True:
                 return "confirm that the desk was lowered before the motors were switched on"

@@ -14,6 +14,8 @@ POINTS = ("outer", "inner", "motor")
 MOTION = {"home", "approach", "return"}
 # The operator statement the camera cannot replace: low, and lowered with the motors off.
 LOW_ANSWER = {"low_before_power": True}
+# Before the arm moves for the first time. The camera view check draws the hand without a wrist camera or cables.
+HOME_ANSWER = {"go": True, "left_hand_clear": True}
 # Where the remote lies, by tape: from the front edge of the desk, and to the robot's left of its centre line.
 PLACE = ("from_edge", "left")
 TOLERANCE_MM = 10.
@@ -99,6 +101,12 @@ def compare(expected, values):
                 within_10_mm=all(abs(e) <= TOLERANCE_MM for e in errors.values()))
 
 
+def valid_go(stage, data):
+    """Every move needs its own GO. The first one also needs the operator's word about the left hand."""
+    want = HOME_ANSWER if stage == "home" else {"go": True}
+    return isinstance(data, dict) and set(data) == set(want) and all(x is True for x in data.values())
+
+
 def place(scene, target):
     """Where the tape should find the middle of the remote, in millimetres."""
     x, y = 1000 * np.asarray(target, float)[:2, 3]
@@ -112,16 +120,19 @@ def valid_place(data):
 
 
 def compare_place(expected, data):
-    """The camera and the tape must put the remote on the same spot. This is the only check that sees a sideways shift."""
+    """The camera and the tape must put the remote on the same spot. This is the only check that sees a sideways shift.
+
+    A refusal says nothing about where the camera sees the remote, or somebody could type that in on the next try.
+    """
     if not valid_place(data):
         raise GuardError("Need both tape readings of the remote, taken before the robot software was started")
     off = {k: data[k] - expected[k] for k in PLACE}
     distance = float(np.hypot(*off.values()))
     if not distance <= TOLERANCE_MM:
-        raise GuardError(f"The remote is not where the camera sees it: {distance:.0f} mm apart, 10 mm allowed (tape minus "
-                         f"camera {off['from_edge']:+.0f} mm from the edge, {off['left']:+.0f} mm to the left). Nothing has "
-                         "moved. Check the tape readings first. If they are right, the camera, the desk or the remote "
-                         "was moved")
+        raise GuardError("The tape and the camera do not put the remote on the same spot, 10 mm allowed. Nothing has moved. "
+                         "This run is over. Stop the robot software with both arms hanging, measure with the tape again, "
+                         "and start again with a new picture. If the new readings are refused too, the camera, the head "
+                         "or the desk was moved: do not go on")
     return dict(measured_mm={k: data[k] for k in PLACE}, error_mm=off, distance_mm=distance)
 
 
@@ -177,8 +188,8 @@ def observe(io: Station):
         save()
         answer = io.ask(stage, text, details or {})
         check()
-        if stage in MOTION and answer != {"go": True}:
-            raise GuardError("Separate GO required")
+        if stage in MOTION and not valid_go(stage, answer):
+            raise GuardError("Separate GO required" + (", with the left hand confirmed clear" if stage == "home" else ""))
         return answer
 
     def follow(legs, last):
@@ -242,12 +253,17 @@ def observe(io: Station):
         unchanged(start, read(), start.held, start.left)
         # The camera cannot see that it was turned or shifted sideways. The tape can. It was used before the motors
         # were switched on, so nobody reaches in now. No leg can start before the separate GO further down.
+        # Nobody may see the camera's own numbers before the answer: not on the page, not in the record. After a refusal
+        # the record holds only the tape readings, and the run is over, so the next try needs a new picture.
         spot = place(scene, target)
-        evidence["place"] = dict(prediction_mm=spot)
-        evidence["place"].update(compare_place(spot, ask(
+        readings = ask(
             "place", "The camera has found the remote. Enter the two tape readings of its middle that you took before you "
             "started the robot software. Do not reach in to measure now. If you have no readings or the remote was "
-            "touched since, press Stop.", dict(place_mm=spot))))
+            "touched since, press Stop.")
+        if valid_place(readings):
+            evidence["place"] = dict(measured_mm={k: readings[k] for k in PLACE}, within_10_mm=False)
+        compared = compare_place(spot, readings)
+        evidence["place"] = dict(compared, prediction_mm=spot, within_10_mm=True)
         save()
         unchanged(start, read(), start.held, start.left)
         # Guard the low desk at its upper observed height plus allowed drift.
@@ -263,7 +279,8 @@ def observe(io: Station):
         legs, evidence["view"], evidence["low"] = io.watched(prepare)
         check()
         unchanged(start, read(), start.held, start.left)
-        ask("home", "Low desk confirmed. Clear all scales and people from the sweep. GO to home only.",
+        ask("home", "Low desk confirmed. Clear all scales and people from the sweep. Look at the left hand from where you "
+            "stand: nothing may stick out 30 mm or more sideways. GO to home only.",
             evidence["low"])
         sample(desk, low)
         home = follow(legs[:4], start)

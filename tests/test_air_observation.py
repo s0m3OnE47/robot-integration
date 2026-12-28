@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 from dataclasses import replace
 from types import SimpleNamespace as NS
 
@@ -54,12 +55,12 @@ def path():
 
 class StandIn:
     def __init__(self, *, stop=None, miss=None, missing=None, low=147, desk="saved", answer=obs.LOW_ANSWER,
-                 tape=(0., 0.)):
+                 tape=(0., 0.), go_home=obs.HOME_ANSWER):
         self.here = START
         self.events = []
         self.stop, self.miss, self.missing, self.low = stop, miss, missing, low
         self.saved_desk = saved() if desk == "saved" else desk
-        self.answer, self.tape = answer, tape
+        self.answer, self.tape, self.go_home = answer, tape, go_home
         self.aborted = False
         self.count = 0
         self.data = {}
@@ -112,8 +113,12 @@ class StandIn:
             return self.answer
         if stage == "place":                                     # the tape finds the remote a little off
             assert not self.data["completed"] and "Do not reach in" in text
-            return dict({k: v + d for (k, v), d in zip(details["place_mm"].items(), self.tape)},
-                        measured_before_power=True)
+            assert details == {} and "place" not in self.data    # nothing tells where the camera sees the remote
+            real = obs.place(StaticScene.load(), target())
+            return dict({k: v + d for (k, v), d in zip(real.items(), self.tape)}, measured_before_power=True)
+        if stage == "home":
+            assert "30 mm or more sideways" in text
+            return self.go_home
         if stage in obs.MOTION:
             return {"go": True}
         values = details["prediction_mm"].copy()
@@ -303,9 +308,26 @@ def test_missing_reading_never_resumes_or_passes(fast, hold):
 @pytest.mark.parametrize("tape", [(10.1, 0), (0, -10.1), (7.5, 7.5), (-60, 0)])
 def test_remote_not_where_the_camera_says_never_reaches_the_first_go(fast, tape):
     fake = StandIn(tape=tape)
-    with pytest.raises(GuardError, match="not where the camera sees it.*Nothing has moved"):
+    with pytest.raises(GuardError, match="same spot.*Nothing has moved.*start again with a new picture") as said:
         obs.observe(fake)
     assert fake.events == ["camera1", "desk", "plan", "place"] and not fake.data["completed"]
+    # Neither the message nor the record gives the camera's place away: not itself, not as a distance or an offset.
+    assert re.findall(r"\d+", str(said.value)) == ["10"]
+    assert fake.data["place"] == dict(measured_mm=pytest.approx(dict(from_edge=149.69 + tape[0], left=177.85 + tape[1]), abs=.1),
+                                      within_10_mm=False)
+    text = json.dumps({k: v for k, v in fake.data.items() if k != "place"})
+    assert "prediction_mm" not in text and "149.69" not in text and "177.84" not in text
+
+
+@corrected
+@pytest.mark.parametrize("answer", [None, {}, {"go": True}, {"go": True, "left_hand_clear": False}, {"left_hand_clear": True},
+                                    {"go": 1, "left_hand_clear": True}, {**obs.HOME_ANSWER, "more": True}])
+def test_first_go_needs_the_word_about_the_left_hand(fast, answer):
+    fake = StandIn(go_home=answer)
+    with pytest.raises(GuardError, match="left hand confirmed clear"):
+        obs.observe(fake)
+    assert fake.events[-1] == "home" and not fake.data["completed"]
+    assert not any(obs.valid_go(stage, obs.HOME_ANSWER) for stage in ("approach", "return"))
 
 
 def test_place_limit_is_combined_and_needs_both_readings_taken_before_power():
@@ -410,7 +432,7 @@ def test_studio_never_activates_or_accepts_ordinary_go():
     rp.proc, rp.helper = NS(stdin=io.StringIO()), NS(poll=lambda: None)
     rp._helper_alive = lambda: True
     rp._verify_rest = lambda timeout=5.0: (rp._clear_latch(), True)[1]
-    for stage, data in (("desk", obs.LOW_ANSWER), ("place", TAPE), ("home", {"go": True}),
+    for stage, data in (("desk", obs.LOW_ANSWER), ("place", TAPE), ("home", obs.HOME_ANSWER),
                         ("read_home", dict.fromkeys(obs.POINTS, 142)), ("approach", {"go": True}),
                         ("read_approach", dict.fromkeys(obs.POINTS, 172)), ("return", {"go": True})):
         rp._line("AIR " + json.dumps(dict(stage=stage, token=stage, text="question")))
@@ -422,6 +444,9 @@ def test_studio_never_activates_or_accepts_ordinary_go():
             for bad in ({"go": True}, {**TAPE, "measured_before_power": False}, {**TAPE, "left": None},
                         {"from_edge": 150, "left": 178}, {**TAPE, "extra": 1}):
                 assert "both tape readings" in rp.go(air={"token": stage, "data": bad})
+        if stage == "home":                                      # also the answer of a page left open before the update
+            for bad in ({"go": True}, {"go": True, "left_hand_clear": 1}, None):
+                assert "left hand" in rp.go(air={"token": stage, "data": bad})
         if stage.startswith("read"):
             assert rp.go(air={"token":stage, "data":{"outer":22}})
         assert rp.go(air={"token":stage, "data":data}) is None

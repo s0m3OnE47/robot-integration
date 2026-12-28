@@ -191,6 +191,8 @@ def main(argv=None) -> int:
 
     print(f"\nAbout to move the {args.arm} arm through {len(found)} poses at speed "
           f"{args.speed}. Arm clear, e-stop in reach. Enter to start.")
+    from pipeline.table_guard import StaticScene, unmeasured_desk
+    print(unmeasured_desk(StaticScene.load()), flush=True)
     input()
 
     rclpy.init()

@@ -173,8 +173,11 @@ Pass: the package is detected, its body-frame xyz matches a tape measurement wit
 ```bash
 python3 scripts/run_instruction.py "go to the home position"                 # plan only
 python3 scripts/run_instruction.py "go to the home position" --simulate      # fake backend
-python3 scripts/run_instruction.py "go to the home position" --execute --arm left --speed 0.05
+python3 scripts/run_instruction.py "go to the home position" --execute --arm left --run-table <file> --speed 0.05
 ```
+
+`--execute` needs the desk height measured for this run. `scripts/auto_session.py` measures it and passes `--run-table <file>`;
+without that the command refuses.
 
 `--execute` runs preflight, then asks `execute? [y/N]` before every skill. Each move prints the droop-compensated command and the table-guard clearance. Watch:
 * the hand never approaches the table during transit
@@ -187,7 +190,7 @@ Any surprise: answer `n` (stops the run), or `scripts/stop.sh`.
 Package on the table, in front of the left arm, ~0.30 m forward, ~0.12 m left.
 
 ```bash
-python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --execute --arm left
+python3 scripts/run_instruction.py "pick up the package and put it in the reject bin" --execute --arm left --run-table <file>
 ```
 
 Record:
@@ -203,7 +206,7 @@ Everything is saved in `outputs/instruction_runs/<ts>/` (log, guard reports, dro
 Package with a visible shipping label on the top face, on the belt region (`config/world_conveyor.json`, `belt`; edit to where the belt really is).
 
 ```bash
-python3 scripts/run_instruction.py "orient the package on the belt so the label faces away from the robot, then put it back on the belt" --execute --arm left
+python3 scripts/run_instruction.py "orient the package on the belt so the label faces away from the robot, then put it back on the belt" --execute --arm left --run-table <file>
 ```
 
 Expected plan: `scan, grasp, lift, orient(label_up), place(belt_out), home`.
