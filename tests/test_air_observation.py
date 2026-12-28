@@ -242,6 +242,8 @@ def test_studio_never_activates_or_accepts_ordinary_go():
     eng._real("air")
     assert calls == ["air"]
     rp.proc, rp.helper = NS(stdin=io.StringIO()), NS(poll=lambda: None)
+    rp._helper_alive = lambda: True
+    rp._verify_rest = lambda timeout=5.0: (rp._clear_latch(), True)[1]
     for stage, data in (("desk", {"lowered": True}), ("home", {"go": True}),
                         ("read_home", dict.fromkeys(obs.POINTS, 142)), ("approach", {"go": True}),
                         ("read_approach", dict.fromkeys(obs.POINTS, 172)), ("return", {"go": True})):
@@ -252,6 +254,7 @@ def test_studio_never_activates_or_accepts_ordinary_go():
         assert rp.go(air={"token":stage, "data":data}) is None
         assert rp.go(air={"token":stage, "data":data})
     assert len(rp.proc.stdin.getvalue().splitlines()) == 6
+    rp._clear_latch()
     rp = real_pick.RealPick(print, lambda: None, checks=lambda: [dict(ok=False, auto=True)])
     assert rp.refusal("air", YES, {}) == real_pick.NOT_HELD
 

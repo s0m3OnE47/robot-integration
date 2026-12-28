@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from pipeline import air_observation as obs, air_path as air, desk_verification
 from pipeline.air_collision import paired
+from pipeline.supervised_goal import FD
 from pipeline.table_guard import GuardError, StaticScene
 from scripts import preflight, verify_desk
 
@@ -159,13 +160,22 @@ class StudioStation:
     def monitor(self):
         if self.stopped() or not 0 <= time.time() - (LIVE / "scene.npz").stat().st_mtime <= 1.5:
             raise GuardError("Lost Studio or camera updates")
+        if set(self.controllers) != {"left", "right"} or self.js is None:
+            raise GuardError("Missing joint feedback")
         # These subscriptions run on the executor's spin loop during the leg.
         for msg in [self.js, *self.controllers.values()]:
             if not 0 <= time.time() - (msg.header.stamp.sec + msg.header.stamp.nanosec/1e9) <= .5:
                 raise GuardError("Lost joint updates")
         pos = dict(zip(self.js.name, self.js.position))
         right = [pos[j] for j in self.names["right"]["joints"]]
-        if not np.allclose(self.last.right, right, atol=obs.STILL_RAD, rtol=0):
+        right_msg = self.controllers["right"]
+        values = [dict(zip(right_msg.joint_names, x.positions))
+                  for x in (right_msg.feedback, right_msg.reference, right_msg.output)]
+        measured, ref, output = ([v[j] for j in self.names["right"]["joints"]] for v in values)
+        if (not np.allclose(self.last.right, right, atol=obs.STILL_RAD, rtol=0) or
+                not np.allclose(self.last.right, measured, atol=obs.STILL_RAD, rtol=0) or
+                not np.allclose(self.last.right_held, ref, atol=1e-7, rtol=0) or
+                not np.allclose(self.last.right_held, output, atol=1e-7, rtol=0)):
             raise GuardError("Right arm moved")
         for side, width in (("left", self.last.jaw_mm), ("right", self.last.right_jaw_mm)):
             if not abs(2000 * pos[self.names[side]["gripper_joint"]] - width) <= 1:
@@ -205,7 +215,7 @@ class StudioStation:
 
 
 def main():
-    if (os.environ.get("OPENARM_NO_MOTION") or len(sys.argv) != 1 or
+    if (os.environ.get("OPENARM_NO_MOTION") or FD not in os.environ or len(sys.argv) != 1 or
             not stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode) or
             not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)):
         raise GuardError("Only available in supervised Studio")

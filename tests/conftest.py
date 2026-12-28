@@ -12,8 +12,9 @@ REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm_pick\.zsh|\bsystemd-run\b|\bsy
 
 
 @pytest.fixture(autouse=True)
-def no_real_robot_commands(monkeypatch):
+def no_real_robot_commands(monkeypatch, tmp_path):
     monkeypatch.setenv("OPENARM_NO_MOTION", "1")  # motor_move refuses, also in its own process
+    monkeypatch.setenv("OPENARM_STUDIO_LIVE", str(tmp_path / "studio_live"))  # never touch the live Studio files
     start = subprocess.Popen.__init__
 
     def guarded(self, args, *more, **kw):

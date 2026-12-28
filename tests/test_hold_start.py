@@ -153,8 +153,20 @@ def ex(monkeypatch):
         class Result:
             SUCCESSFUL = 0
 
+    class CancelGoal:
+        class Request:
+            def __init__(self):
+                self.goal_info = NS(goal_id=None)
+    class UUID:
+        def __init__(self, uuid=None):
+            self.uuid = uuid
+    class CancelServer:
+        def wait_for_service(self, timeout_sec=1.0): return True
+        def call_async(self, req): return Future(NS(return_code=0, goals_canceling=[]))
     for name, attrs in (("rclpy", {"spin_until_future_complete": lambda *a, **k: None, "spin_once": lambda *a, **k: None}),
                         ("action_msgs", {}), ("control_msgs", {}),
+                        ("action_msgs.srv", {"CancelGoal": CancelGoal}),
+                        ("unique_identifier_msgs", {}), ("unique_identifier_msgs.msg", {"UUID": UUID}),
                         ("action_msgs.msg", {"GoalStatus": NS(STATUS_SUCCEEDED=4, STATUS_CANCELED=5, STATUS_ABORTED=6)}),
                         ("control_msgs.action", {"FollowJointTrajectory": Follow})):
         mod = types.ModuleType(name)
@@ -165,11 +177,12 @@ def ex(monkeypatch):
     e.validator = lambda name, t: e.checked.append(t)
     e.checked = []
     e._arm_joints = lambda: list(LEFT_JOINTS)
-    e.client = NS(state_valid=lambda arm, q: e.valid)
+    e.client = NS(state_valid=lambda arm, q: e.valid, create_client=lambda kind, name: CancelServer(),
+                  destroy_client=lambda server: None)
     e.held_joints = lambda: list(HELD)
     e.current_joints = e._read_joints = lambda: list(MEASURED)
 
-    def send(goal):
+    def send(goal, **kw):
         e.sent.append(goal.trajectory)
         res = NS(status=e.answer[0], result=NS(error_code=e.answer[1], error_string=""))
         return Future(NS(accepted=True, get_result_async=lambda: Future(res)))

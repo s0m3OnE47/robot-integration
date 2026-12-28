@@ -1381,6 +1381,9 @@ class MoveItExecutor(Executor):
         self.validator = validator
         self._finger_joint = ARM_GROUPS[arm]["gripper_joint"]
         self._finger_q: Optional[float] = None
+        import os
+        if os.environ.get("OPENARM_NO_MOTION"):
+            raise ExecutionError("Motion disabled")
         self._pending = None
         if not rclpy.ok():
             rclpy.init()
@@ -1516,37 +1519,36 @@ class MoveItExecutor(Executor):
         goal = FollowJointTrajectory.Goal()
         goal.trajectory = traj
         goal.trajectory.header.stamp.sec, goal.trajectory.header.stamp.nanosec = 0, 0      # start now
-        self._pending = None
-        send = self._exec.send_goal_async(goal)
-        rclpy.spin_until_future_complete(self.client, send, timeout_sec=15.0)
-        handle = send.result() if send.done() else None
-        if handle is None or not handle.accepted:
-            raise ExecutionError(f"{name} trajectory rejected")
-        self._pending = handle
-        result_future = handle.get_result_async()
-        deadline = time.monotonic() + max(float(timeout_s), self._duration_s(traj) * 1.5 + 10.0)
+        import threading
+        from pipeline.supervised_goal import run_goal
+
+        if getattr(self, "_interrupted", False):
+            raise ExecutionError("Previous motion interrupted. Do not continue")
         self.last_leg_joints = []
-        while not result_future.done():
-            rclpy.spin_once(self.client, timeout_sec=0.05)
+        halt = self._pending = threading.Event()
+
+        def watch():
+            if halt.is_set():
+                raise ExecutionError("abort requested")
             if monitor is not None:
-                try:
-                    monitor()
-                except Exception:
-                    handle.cancel_goal_async()
-                    raise
-            q_now = self._read_joints()
-            if q_now is not None:
-                self.last_leg_joints.append(q_now)
-            if time.monotonic() > deadline:
-                handle.cancel_goal_async()
-                self._pending = None
-                raise ExecutionError(f"{name} timed out (goal cancelled)")
-        self._pending = None
-        answer = result_future.result()
+                monitor()
+            if (q := self._read_joints()) is not None:
+                self.last_leg_joints.append(q)
+
+        try:
+            answer = run_goal(self.client, self._exec, self.arm, goal,
+                              max(float(timeout_s), self._duration_s(traj) * 1.5 + 10.0),
+                              lambda: rclpy.spin_once(self.client, timeout_sec=.025), watch)
+        except Exception as exc:
+            self._interrupted = True
+            raise ExecutionError(f"{name}: {exc}") from exc
+        finally:
+            self._pending = None
         # A cancelled goal comes back with the default error code, which is "successful": without the
         # status, a move that Stop interrupted would count as done and the next one would be sent.
         if int(answer.status) != GoalStatus.STATUS_SUCCEEDED or \
                 int(answer.result.error_code) != FollowJointTrajectory.Result.SUCCESSFUL:
+            self._interrupted = True
             how = "was stopped before its end" if int(answer.status) == GoalStatus.STATUS_CANCELED else "execute failed"
             raise ExecutionError(f"{name} {how}: error_code={answer.result.error_code} {answer.result.error_string}")
 
@@ -1614,15 +1616,11 @@ class MoveItExecutor(Executor):
     # -- teardown ----------------------------------------------------------
 
     def abort(self) -> None:
-        """Cancel the trajectory in flight, if any. Safe when idle."""
-        handle, self._pending = self._pending, None
-        if handle is None:
-            return
-        try:
-            handle.cancel_goal_async()
-            self.log("  abort: cancelled the running trajectory")
-        except Exception:
-            pass
+        """Wake the goal monitor. Only its spin loop owns the action and waits for its final result."""
+        pending = self._pending
+        if pending is not None:
+            pending.set()
+            self.log("  abort requested. Standstill not confirmed")
 
     def now(self) -> float:
         return time.monotonic()

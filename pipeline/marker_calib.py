@@ -597,7 +597,7 @@ class SeriesGuard:
 
 RISE_XYZ = (0.30, 0.30, 0.42)    # where the arm comes up: 12 cm over the usual home, which is only 6 cm over the table
 OK, NO_STATE, REFUSED, DECLINED, FAILED = 0, 2, 3, 4, 5
-HOLDING = "The arm holds where it is. Do not stop the robot software while it is raised: it goes limp and falls."
+HOLDING = "Check for standstill. Do not stop the robot software while it is raised: it goes limp and falls."
 GO = "Type GO and press Enter"
 AGAIN = "To hold the block again first, type AGAIN."        # the Studio shows a second button for this one
 

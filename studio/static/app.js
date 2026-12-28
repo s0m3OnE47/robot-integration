@@ -174,15 +174,30 @@ $('run').onsubmit = (e) => { e.preventDefault(); start('live'); };
 $('rec').onclick = () => start('recorded');
 $('gpu').onclick = () => post(Object.values(S.services).every((s) => s.state === 'ready') ? '/api/release' : '/api/start');
 /* real pickup: the server checks everything again, this only shows it */
+const pageId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+setInterval(() => { post('/api/real/beat', { page: pageId }); }, 500);
+const badStop = () => { const r = S?.real || {}; return !!(r.latch || (r.phase === 'failed' && /STOP WAS NOT CONFIRMED|Stop was not confirmed/i.test(r.message || ''))); };
+const needStop = () => !!(S?.real.active || S?.real.latch || badStop());
 const checks = () => [...document.querySelectorAll('#rp [data-c]')], mode = () => document.querySelector('#rp [name=mode]:checked').value;
-const stopArm = async () => { const r = await fetch('/api/real/stop', { method: 'POST' }).then((x) => x.json()).catch(() => null); if (!r?.ok) toast('Stop not confirmed. Use the power switch'); };
+const stopArm = async () => {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), 8000);
+  let r = null;
+  try {
+    r = await Promise.race([
+      fetch('/api/real/stop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page: pageId }), signal: c.signal }).then((x) => x.json()),
+      new Promise((res) => setTimeout(() => res(null), 8000)),
+    ]);
+  } catch { r = null; } finally { clearTimeout(t); }
+  if (!r?.ok) toast('Stop not confirmed. Keep clear and press Stop again, or use the power switch only if safe');
+  else if (r.message) toast(r.message);
+};
 $('real').onclick = () => $('rp').showModal();
 $('rpClose').onclick = () => $('rp').close();
 $('stop').onclick = $('rpStop').onclick = stopArm;
-$('rp').oncancel = (e) => { if (S?.real.active) e.preventDefault(); };
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && S?.real.active) { e.preventDefault(); stopArm(); } }, true);
+$('rp').oncancel = (e) => { if (needStop()) e.preventDefault(); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && needStop()) { e.preventDefault(); stopArm(); } }, true);
 const yes = () => Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked]));
-$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: yes() });
+$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), confirm: yes(), page: pageId });
 $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
   else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
@@ -198,20 +213,21 @@ $('rpGo').onclick = async () => {
       if (!landmarks.every(k => $(k).valueAsNumber > 0 && $(k).validity.valid)) return toast('Enter three readings in mm');
       data = Object.fromEntries(landmarks.map(k => [k, $(k).valueAsNumber]));
     }
-    body = {air: {token: a.token, data}};
+    body = {air: {token: a.token, data}, page: pageId};
   }
   $('rpGo').disabled = true;
   try { await post('/api/real/go', body); } finally { if (a) $('rpGo').disabled = false; }
 };
-$('rpAgain').onclick = () => { $('rpAgain').disabled = true; post('/api/real/go', { again: true }); };
+$('rpAgain').onclick = () => { $('rpAgain').disabled = true; post('/api/real/go', { again: true, page: pageId }); };
 const gripText = () => { const n = +$('gripN').value; $('gripT').textContent = `About ${n} N per finger, like the weight of ${num(n / 10, 1)} kg. Calculated, not measured. Used the next time the gripper closes.`; };
 $('gripN').value = localStorage.getItem('grip') || 20; $('gripN').oninput = () => { localStorage.setItem('grip', $('gripN').value); gripText(); }; gripText();
 $('rp').onchange = () => real();
 function real() {
   const r = S.real, low = ['lower', 'air'].includes(mode()), req = r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
-  $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
-  $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
+  const bad = badStop(), stopOn = r.active || r.latch || bad;
+  $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
+  $('stop').hidden = $('rpStop').hidden = !stopOn; $('rpForm').hidden = r.active || stopOn; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || r.latch || bad || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
