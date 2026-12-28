@@ -13,6 +13,7 @@ import json
 import mimetypes
 import os
 import signal
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -292,6 +293,8 @@ def main() -> None:
     if a.weight_demo:
         a.no_services = True
         os.environ["OPENARM_NO_MOTION"] = "1"
+        if "OPENARM_STUDIO_LIVE" not in os.environ:              # closing the demo must not write the real Stop record
+            os.environ["OPENARM_STUDIO_LIVE"] = tempfile.mkdtemp(prefix="openarm-weight-demo-")
     if not a.no_services:
         prefork_seed_pool()
     from studio.weight import Weights

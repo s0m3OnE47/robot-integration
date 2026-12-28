@@ -215,11 +215,13 @@ class RealPick:
         self._helper_live = False
         self.page_id: Optional[str] = None
         self.last_page = 0.0
+        # Fixed for this object: a late thread must write to the folder it started with, whatever the environment says now.
+        self._latch_path = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio")) / "stop_latch.json"
         self._load_latch()
 
     # -- the saved doubt -------------------------------------------------------
     def _latch_file(self) -> Path:
-        return Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio")) / "stop_latch.json"
+        return self._latch_path
 
     def _load_latch(self) -> None:
         try:
