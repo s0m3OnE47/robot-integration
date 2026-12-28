@@ -298,7 +298,7 @@ function real() {
   }
   $('rpMsg').textContent = (r.name && ['approach','full'].includes(r.mode) ? r.name + ' · ' : '') + r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
   const b = S.robot, on = b.state === 'on';
-  $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : b.limp ? 'Off, the arms are limp' : 'Off') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
+  $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : b.off_sent ? 'Off. The switch-off command was sent to both arms, but not checked at the motors' : 'Off') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
   $('offRow').hidden = !(r.latch && !r.active && b.state === 'off');
   $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
   const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }

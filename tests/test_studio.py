@@ -582,7 +582,7 @@ def test_robot_stop_only_when_nothing_can_fall(box):
 
 def test_robot_stop_ends_a_terminal_bring_up_like_ctrl_c(box):
     box.stack, box.script = [(5, "x")], [(7, "zsh")]
-    assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": "", "limp": False}
+    assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": "", "off_sent": False}
     box.r.stop()
     assert box.killed == [(7, robot.signal.SIGINT)]
 

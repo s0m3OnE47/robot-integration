@@ -3,8 +3,8 @@
 It runs as its own background unit, not as a child of the Studio: if the Studio restarts or crashes, the motors
 keep holding. A bring-up that was started in a terminal is recognised and used as it is. Starting switches the
 motors on where they are. Stopping makes both arms go limp, so it is refused while an arm is raised or a robot
-job runs. ``limp`` is true only after a stop in which the controller reported that it switched off both arms; ended
-software alone proves nothing.
+job runs. ``off_sent`` is true only after a stop in which the controller reported that it sent the switch-off command to
+both arms. Ended software alone proves nothing, and no software here can see whether the arm power is off.
 """
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ class Robot:
         self.stopping = False
         self.note = ""
         self.ready = False
-        self.limp = False                                    # the last stop proved that the motors were switched off
+        self.off_sent = False                                # the last stop proved that the switch-off command was sent
         self.expected = False                                # our unit was seen running
         self._seen: Any = (0.0, {})
 
@@ -80,12 +80,12 @@ class Robot:
             if self.expected and not mine and not self.stopping:
                 self.note = f"It ended by itself: {self.why()}"
             self.expected = mine
-            self.limp = self.limp and not (mine or stack)
+            self.off_sent = self.off_sent and not (mine or stack)
             state = ("stopping" if self.stopping else "on" if self.ready or (stack and not mine)
                      else "starting" if mine else "off")
             self._seen = (time.time(), {"state": state, "where": "studio" if mine else "terminal" if stack else "",
                                         "lines": log_lines() if mine or (self.note and not stack) else []})
-        return {**self._seen[1], "note": self.note, "limp": self.limp}
+        return {**self._seen[1], "note": self.note, "off_sent": self.off_sent}
 
     def start(self) -> None:
         """RuntimeError with a plain reason if it cannot start. Returns before the robot is ready."""
@@ -100,7 +100,7 @@ class Robot:
                                    "and the arm power.")
             LOG.parent.mkdir(parents=True, exist_ok=True)
             LOG.write_text("")
-            self.note, self.ready = "", False
+            self.note, self.ready, self.off_sent = "", False, False
             r = sh("systemd-run", "--user", f"--unit={UNIT}", "--collect", "--quiet",
                    "--description=OpenArm robot software, started from Studio", f"--working-directory={ROOT}",
                    # TERM goes to the script only: it then stops its launches in the right order
@@ -135,16 +135,16 @@ class Robot:
     def stop(self) -> bool:
         """Stop our unit, a terminal bring-up or leftovers. RuntimeError with a plain reason if that is not safe.
 
-        True only if this stop saw a controller and its log then proved that the motors were switched off."""
+        True only if this stop saw one controller end and its log prove that this shutdown switched off both arms."""
         with self.lock:
             if self.stopping:
                 return False
-            self.stopping, self.note = True, ""
+            self.stopping, self.note, self.off_sent = True, "", False
         self._seen = (0.0, {})
         try:
             arm_release.no_job()
             arm_release.arms_hang(self._say)
-            before = arm_release.controllers()
+            before = arm_release.before_stop()
             self._say("Stopping the robot software. This takes about 15 seconds")
             if unit_active():
                 sh("systemctl", "--user", "stop", UNIT, timeout=60)
@@ -156,10 +156,9 @@ class Robot:
                 time.sleep(0.5)
             if arm_release.processes(arm_release.STACK):
                 arm_release.teardown(self._say)
-            if before:
-                self.limp = arm_release.motors_off(before)
-            self._say("The robot software is off. Both arms are limp" if self.limp else arm_release.UNCONFIRMED)
-            return bool(before) and self.limp
+            proved = self.off_sent = arm_release.off_sent(before)
+            self._say(arm_release.OFF_SENT if proved else arm_release.UNCONFIRMED)
+            return proved
         except (OSError, subprocess.TimeoutExpired) as e:
             self._say("Stopping failed. Run zsh scripts/teardown.sh in a terminal")
             raise RuntimeError(f"Stopping failed: {e}") from None

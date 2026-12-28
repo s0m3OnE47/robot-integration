@@ -322,7 +322,9 @@ def test_robot_off_and_hanging_is_documented_recovery(helper):
     assert rp.state["latch"] is True
     rp.note_robot_off()
     assert rp.state["latch"] is False
-    assert "both arms hang" in rp.state["message"]
+    # says what is proven (the command), not what nobody measured (the motors)
+    assert "sent the switch-off command to both arms" in rp.state["message"]
+    assert "motors' answer was not checked" in rp.state["message"]
 
 
 def test_malformed_helper_never_crashes_page_and_stays_unconfirmed(helper, monkeypatch):
