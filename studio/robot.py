@@ -3,10 +3,12 @@
 It runs as its own background unit, not as a child of the Studio: if the Studio restarts or crashes, the motors
 keep holding. A bring-up that was started in a terminal is recognised and used as it is. Starting switches the
 motors on where they are. Stopping makes both arms go limp, so it is refused while an arm is raised or a robot
-job runs.
+job runs. ``limp`` is true only after a stop in which the controller reported that it switched off both arms; ended
+software alone proves nothing.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import signal
@@ -66,6 +68,7 @@ class Robot:
         self.stopping = False
         self.note = ""
         self.ready = False
+        self.limp = False                                    # the last stop proved that the motors were switched off
         self.expected = False                                # our unit was seen running
         self._seen: Any = (0.0, {})
 
@@ -77,11 +80,12 @@ class Robot:
             if self.expected and not mine and not self.stopping:
                 self.note = f"It ended by itself: {self.why()}"
             self.expected = mine
+            self.limp = self.limp and not (mine or stack)
             state = ("stopping" if self.stopping else "on" if self.ready or (stack and not mine)
                      else "starting" if mine else "off")
             self._seen = (time.time(), {"state": state, "where": "studio" if mine else "terminal" if stack else "",
                                         "lines": log_lines() if mine or (self.note and not stack) else []})
-        return {**self._seen[1], "note": self.note}
+        return {**self._seen[1], "note": self.note, "limp": self.limp}
 
     def start(self) -> None:
         """RuntimeError with a plain reason if it cannot start. Returns before the robot is ready."""
@@ -128,29 +132,34 @@ class Robot:
             r"earlier bring-up|Timed out|ended by itself|\[(FATAL|ERROR)\]|No such file|not found", x)), "")
         return hit or (lines[-1] if lines else "it wrote no log")
 
-    def stop(self) -> None:
-        """Stop our unit, a terminal bring-up or leftovers. RuntimeError with a plain reason if that is not safe."""
+    def stop(self) -> bool:
+        """Stop our unit, a terminal bring-up or leftovers. RuntimeError with a plain reason if that is not safe.
+
+        True only if this stop saw a controller and its log then proved that the motors were switched off."""
         with self.lock:
             if self.stopping:
-                return
+                return False
             self.stopping, self.note = True, ""
         self._seen = (0.0, {})
         try:
             arm_release.no_job()
             arm_release.arms_hang(self._say)
+            before = arm_release.controllers()
             self._say("Stopping the robot software. This takes about 15 seconds")
             if unit_active():
                 sh("systemctl", "--user", "stop", UNIT, timeout=60)
             for pid, _ in arm_release.processes(SCRIPT):     # in a terminal: the same as Ctrl-C there
-                os.kill(pid, signal.SIGINT)
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGINT)
             end = time.time() + 25
             while time.time() < end and (arm_release.processes(arm_release.STACK) or arm_release.processes(SCRIPT)):
                 time.sleep(0.5)
             if arm_release.processes(arm_release.STACK):
                 arm_release.teardown(self._say)
-            self._say("The robot software is off. Both arms are limp")
-        except ProcessLookupError:
-            pass
+            if before:
+                self.limp = arm_release.motors_off(before)
+            self._say("The robot software is off. Both arms are limp" if self.limp else arm_release.UNCONFIRMED)
+            return bool(before) and self.limp
         except (OSError, subprocess.TimeoutExpired) as e:
             self._say("Stopping failed. Run zsh scripts/teardown.sh in a terminal")
             raise RuntimeError(f"Stopping failed: {e}") from None
