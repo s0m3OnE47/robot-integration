@@ -240,13 +240,18 @@ $('offClear').onclick = async () => {
   $('offClear').disabled = true;
   try { await post('/api/real/power_off', { confirm: { power_off: true, both_hang_empty: true }, since }); } finally { $('offClear').disabled = false; }
 };
-const landmarks = ['outer', 'inner', 'motor'];
+const landmarks = ['outer', 'inner', 'motor'], place = ['from_edge', 'left'];
 $('rpGo').onclick = async () => {
   const a = S.real.air;
   let body = {grip: +$('gripN').value, target: $('targetYes').checked ? S.real.target?.token : null};
   if (a) {
     let data = {go: true};
     if (a.stage === 'desk') data = {low_before_power: true};
+    if (a.stage === 'place') {
+      if (!place.every(k => $(k).value !== '' && $(k).validity.valid)) return toast('Enter both tape readings in mm');
+      if (!$('tapeYes').checked) return toast('Confirm that you measured before the robot software was started. If not, press Stop');
+      data = {...Object.fromEntries(place.map(k => [k, $(k).valueAsNumber])), measured_before_power: true};
+    }
     if (a.stage.startsWith('read_')) {
       if (!landmarks.every(k => $(k).valueAsNumber > 0 && $(k).validity.valid)) return toast('Enter three readings in mm');
       data = Object.fromEntries(landmarks.map(k => [k, $(k).valueAsNumber]));
@@ -284,18 +289,20 @@ function real() {
   const releaseOk = !releasing || ($('relStationary').checked && $('relSupport').checked);
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   const bad = badStop(), stopOn = r.active || r.latch || bad;
-  $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
+  $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? r.mode === 'air' && !r.active ? 'Arm raised, holding. Desk height not watched' : 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
   $('stop').hidden = !needStop(); $('rpStop').hidden = !stopOn; $('rpForm').hidden = r.active || stopOn; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.desk?.active || !releaseOk || S.busy || r.latch || bad || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
   $('rpAir').hidden = !a;
-  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Yes, it was lowered with the motors off' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
+  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Yes, it was lowered with the motors off' : a?.stage === 'place' ? 'Compare readings' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
   if (a && real.token !== a.token) {
     real.token = a.token;
-    landmarks.forEach(k => { $(k).value = ''; });
+    [...landmarks, ...place].forEach(k => { $(k).value = ''; });
+    $('tapeYes').checked = false;
+    $('airPlace').hidden = !a.place_mm;
     $('airRuler').hidden = !a.prediction_mm;
-    $('airRoom').textContent = a.legs ? 'Predicted closest hand gap in mm, lowest of all fits. ' +
+    $('airRoom').textContent = a.place_mm ? `The camera sees the middle of the remote ${a.place_mm.from_edge.toFixed(0)} mm from the front edge of the desk and ${a.place_mm.left.toFixed(0)} mm to the robot's left of its centre line. The readings must be within 10 mm of that place.` : a.legs ? 'Predicted closest hand gap in mm, lowest of all fits. ' +
       Object.entries(a.legs).map(([k,v]) => k.replaceAll('_', ' ') + ' ' + Math.min(...Object.values(v.room_mm), v.stress_room_mm).toFixed(1)).join(' · ') :
       a.prediction_mm ? 'Predicted height in mm. ' + landmarks.map(k => k + ' ' + a.prediction_mm[k].toFixed(1)).join(' · ') + '. All readings must agree within 10 mm.' : '';
   }

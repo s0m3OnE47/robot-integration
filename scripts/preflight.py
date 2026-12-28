@@ -455,11 +455,12 @@ def verified_transform(frame: str, body: str, live: dict):
     return model
 
 
-def read_live_frames(timeout: float = 8.0, settle: float = 1.0) -> dict:
+def read_live_frames(timeout: float = 8.0, settle: float = 6.0) -> dict:
     """What the running robot software says about its frames right now. Reads only.
 
     Both topics are latched and a latched message comes only from a publisher that is alive. After the first
-    answers it listens ``settle`` seconds longer, so a second, conflicting publisher is seen too.
+    answers it listens ``settle`` seconds longer, so a second, conflicting publisher is seen too. /tf is not latched:
+    a sender that repeats more slowly than ``settle`` can still be missed.
     """
     import rclpy
     from rclpy.context import Context
@@ -487,7 +488,8 @@ def read_live_frames(timeout: float = 8.0, settle: float = 1.0) -> dict:
         latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         node.create_subscription(String, "/robot_description", lambda m: models.append(m.data), latched)
         node.create_subscription(TFMessage, "/tf_static", on_static, latched)
-        node.create_subscription(TFMessage, "/tf", lambda m: moving.update(t.child_frame_id for t in m.transforms), 100)
+        node.create_subscription(TFMessage, "/tf",
+                                 lambda m: moving.update(t.child_frame_id.lstrip("/") for t in m.transforms), 100)
         end, done = time.monotonic() + timeout, None
         while time.monotonic() < (end if done is None else done):
             ex.spin_once(timeout_sec=0.05)

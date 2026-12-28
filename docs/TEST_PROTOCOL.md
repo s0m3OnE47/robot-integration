@@ -141,8 +141,8 @@ Edit `config/static_scene.yaml` (instructions inside): `top_z`, `x_near`, `x_far
 python3 scripts/publish_static_scene.py --report
 ```
 
-With the bring-up running, the table height then tracks perception automatically
-(`publish_static_scene.py --watch --dynamic`; see docs/TABLE_AND_CALIBRATION.md).
+The bring-up publishes exactly this table and does not move it afterwards
+(`publish_static_scene.py --watch`; see docs/TABLE_AND_CALIBRATION.md).
 The near edge and side extents still come from your measurement.
 
 This prints whether an elbow-first unfold clears the near edge, and the minimum near-edge distance (0.36 m with the default clearances). If the table is closer than that, either move the robot back or accept that MoveIt will route the hand sideways first.

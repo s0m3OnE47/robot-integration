@@ -6,7 +6,7 @@ from typing import Protocol
 
 import numpy as np
 
-from . import air_path as air, hand_correction, hand_room, unfold
+from . import air_path as air, air_visibility, hand_correction, hand_room, unfold
 from .desk_verification import gate_frames, summarize
 from .table_guard import GuardError, StaticScene, check_trajectory
 
@@ -14,6 +14,8 @@ POINTS = ("outer", "inner", "motor")
 MOTION = {"home", "approach", "return"}
 # The operator statement the camera cannot replace: low, and lowered with the motors off.
 LOW_ANSWER = {"low_before_power": True}
+# Where the remote lies, by tape: from the front edge of the desk, and to the robot's left of its centre line.
+PLACE = ("from_edge", "left")
 TOLERANCE_MM = 10.
 # Observation acceptance gates, not measured limits of the physical system.
 STILL_RAD = .005
@@ -31,6 +33,8 @@ class Station(Protocol):
     def ask(self, stage: str, text: str, details: dict) -> dict: ...
     def follow(self, leg: air.Leg) -> None: ...
     def require_low_desk(self, low: dict) -> None: ...
+    def watched(self, work): ...
+    def view(self) -> tuple: ...
 
 
 def desk(frames, initial=None, low=None):
@@ -95,6 +99,32 @@ def compare(expected, values):
                 within_10_mm=all(abs(e) <= TOLERANCE_MM for e in errors.values()))
 
 
+def place(scene, target):
+    """Where the tape should find the middle of the remote, in millimetres."""
+    x, y = 1000 * np.asarray(target, float)[:2, 3]
+    return dict(from_edge=float(x - 1000 * (scene.table.center[0] - scene.table.size[0] / 2)), left=float(y))
+
+
+def valid_place(data):
+    return (isinstance(data, dict) and set(data) == {*PLACE, "measured_before_power"}
+            and data["measured_before_power"] is True
+            and all(type(data[k]) in (float, int) and -1000 <= data[k] <= 1000 and np.isfinite(data[k]) for k in PLACE))
+
+
+def compare_place(expected, data):
+    """The camera and the tape must put the remote on the same spot. This is the only check that sees a sideways shift."""
+    if not valid_place(data):
+        raise GuardError("Need both tape readings of the remote, taken before the robot software was started")
+    off = {k: data[k] - expected[k] for k in PLACE}
+    distance = float(np.hypot(*off.values()))
+    if not distance <= TOLERANCE_MM:
+        raise GuardError(f"The remote is not where the camera sees it: {distance:.0f} mm apart, 10 mm allowed (tape minus "
+                         f"camera {off['from_edge']:+.0f} mm from the edge, {off['left']:+.0f} mm to the left). Nothing has "
+                         "moved. Check the tape readings first. If they are right, the camera, the desk or the remote "
+                         "was moved")
+    return dict(measured_mm={k: data[k] for k in PLACE}, error_mm=off, distance_mm=distance)
+
+
 def snapshot(p):
     return {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in asdict(p).items()}
 
@@ -108,7 +138,10 @@ def unchanged(start, now, held, reference):
 
 
 def observe(io: Station):
-    """Only the three separate motion confirmations permit progress. Stop never initiates a return."""
+    """Only the three separate motion confirmations permit progress. Stop never initiates a return.
+
+    Every step that takes time runs under ``io.watched``, which keeps looking for Stop and at the low desk.
+    """
     evidence = dict(result="incomplete", tolerance_mm=TOLERANCE_MM, correction=hand_correction.load().digest,
                     stops={}, desks=[], completed=[], feedback=[])
     model = unfold.arm_model()
@@ -207,11 +240,27 @@ def observe(io: Station):
         target = io.target(top)
         check()
         unchanged(start, read(), start.held, start.left)
-        legs = air.plan(scene, start, target)
+        # The camera cannot see that it was turned or shifted sideways. The tape can. It was used before the motors
+        # were switched on, so nobody reaches in now. No leg can start before the separate GO further down.
+        spot = place(scene, target)
+        evidence["place"] = dict(prediction_mm=spot)
+        evidence["place"].update(compare_place(spot, ask(
+            "place", "The camera has found the remote. Enter the two tape readings of its middle that you took before you "
+            "started the robot software. Do not reach in to measure now. If you have no readings or the remote was "
+            "touched since, press Stop.", dict(place_mm=spot))))
+        save()
+        unchanged(start, read(), start.held, start.left)
         # Guard the low desk at its upper observed height plus allowed drift.
         high = max(low[k]["median"]+low[k]["radius"] for k in ("table_mm", "local_mm")) + DESK_DRIFT_MM
         world = air.table(scene, high)
-        evidence["low"] = air.verify(world, start, legs, io.collisions, air=True, stopped=io.stopped)
+
+        def prepare():
+            legs = air.plan(scene, start, target)
+            # The approach would be cancelled with the arm raised if the arm hid the desk from the camera.
+            view = air_visibility.check(*io.view(), low, start, legs, stopped=io.stopped)
+            return legs, view, air.verify(world, start, legs, io.collisions, air=True, stopped=io.stopped)
+
+        legs, evidence["view"], evidence["low"] = io.watched(prepare)
         check()
         unchanged(start, read(), start.held, start.left)
         ask("home", "Low desk confirmed. Clear all scales and people from the sweep. GO to home only.",

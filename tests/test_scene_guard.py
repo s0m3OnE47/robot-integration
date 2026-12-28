@@ -327,6 +327,7 @@ def _fake_station(tmp_path, expected, params):
     w = object.__new__(worker.StudioStation)
     w.scene_watch = SceneWatch(expected=expected)
     w.stopped = lambda: False
+    w.done = threading.Event()
     w.last = START
     w.names = {a: dict(joints=[a + str(i) for i in range(7)], gripper_joint=a + "jaw")
                for a in ("left", "right")}
@@ -589,6 +590,7 @@ def test_worker_target_refuses_wrong_calibration(tmp_path, monkeypatch):
     (run / "params.json").write_text(json.dumps(bad))
     w = object.__new__(worker.StudioStation)
     w.scene_watch = SceneWatch(expected=expected)
+    w.stopped, w.done = lambda: False, threading.Event()
     w.session = NS(settings=({"exposure": 0}, (400, 640), expected.P1.tolist()))
     monkeypatch.setattr("pipeline.perception_client.warm_capture_detail",
                         lambda *a, **k: dict(frame_ts=time.time(), run_dirs=[str(run)]))

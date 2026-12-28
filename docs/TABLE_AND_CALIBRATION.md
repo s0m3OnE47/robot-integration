@@ -29,7 +29,11 @@ table is closer, MoveIt has to find another way up (sideways/outward first), or
 the arm has to start above the table. Both are fine as long as the static table
 is in the scene. Neither happens if it isn't.
 
-### Dynamic table (added 2026-11-04, `--watch --dynamic`, on by default in `openarm_pick.zsh`)
+### Dynamic table (added 2026-11-04, `--watch --dynamic`, off by default since 2026-12-29)
+
+**Off in `openarm_pick.zsh`.** Every camera run moved the table in MoveIt a little, and preflight allows 0.1 mm, so the
+second try of a session was refused. The table in MoveIt is now the configured one from start to end of a session. The
+text below describes what `--dynamic` does when somebody starts it by hand.
 
 The table stays permanent: it is never removed, and a missing or bad
 perception frame keeps the last good table. What changes is *where* it is.

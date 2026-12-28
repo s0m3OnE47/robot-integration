@@ -17,8 +17,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pipeline import air_observation as obs, air_path as air, desk_verification, scene_guard
-from pipeline.air_collision import paired
+from pipeline import air_observation as obs, air_path as air, air_visibility, desk_verification, scene_guard
+from pipeline.air_collision import packages, paired
 from pipeline.supervised_goal import FD
 from pipeline.table_guard import GuardError, StaticScene
 from scripts import preflight, verify_desk
@@ -120,11 +120,73 @@ class StudioStation:
         temp.write_text(json.dumps(dict(data, saved_ns=time.time_ns()), allow_nan=False, indent=2))
         temp.replace(self.out / "observation.json")
 
+    def watched(self, work, paused=False):
+        """Run something slow and keep looking for Stop and at the low desk meanwhile, about five times a second.
+
+        ``paused``: the camera worker sends no live picture while it takes the remote capture. Every picture that does
+        arrive is checked, and afterwards a new one must confirm the desk before anything continues.
+        """
+        box = {}
+
+        def run():
+            try:
+                box["value"] = work()
+            except BaseException as exc:  # noqa: BLE001 - raised again below, in the thread that runs the check
+                box["error"] = exc
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        try:
+            while True:
+                thread.join(.2)
+                over = not thread.is_alive()
+                if self.stopped():
+                    raise GuardError("Stopped")
+                if getattr(self, "low_desk", None) is not None:
+                    if paused:
+                        self.look()
+                    else:
+                        self.check_scene()
+                if over:
+                    break
+            if "error" in box:
+                raise box["error"]
+            if paused and self.low_desk is not None:
+                since, deadline = time.time_ns(), time.monotonic() + 10
+                while not self.look(since):
+                    if self.stopped():
+                        raise GuardError("Stopped")
+                    if time.monotonic() > deadline:
+                        raise GuardError("No live camera picture after the remote capture")
+                    time.sleep(.1)
+        except BaseException:
+            self.done.set()                     # the run is over, so the work left behind ends as well
+            raise
+        return box["value"]
+
+    def look(self, after_ns=0):
+        """Check a new live picture if there is one. False when there is none."""
+        item = self.scene_watch.read(LIVE / "scene.npz", after_ns)
+        if item is None:
+            return False
+        self.check_low(item[2])
+        return True
+
+    def view(self):
+        """The head camera and the shape of the arm the robot software runs with."""
+        return self.scene_watch.expected, air_visibility.arm_shape(packages(installed=True))
+
     def frames(self):
+        return self.watched(self._frames)
+
+    def _frames(self):
         return [dict(row["B"], **{k: v for k, v in row.items() if k != "B"})
                 for row in verify_desk.capture(self.session, {"B": self.scene_watch.expected.T_body_cam}, (450, 0))]
 
     def target(self, desk_mm):
+        return self.watched(lambda: self._target(desk_mm), paused=True)
+
+    def _target(self, desk_mm):
         from pipeline.perception_client import warm_capture_detail
         from pipeline.calib import load_capture_depth
         start = time.time()
@@ -138,6 +200,8 @@ class StudioStation:
         plane = desk_verification.measure(depth, p, self.scene_watch.expected.T_body_cam)
         if abs(plane["table_mm"]-desk_mm) > obs.DESK_DRIFT_MM or not np.allclose(p, self.session.settings[2]):
             raise GuardError("Target and desk captures disagree")
+        if getattr(self, "low_desk", None) is not None:
+            desk_verification.check_low_frame(plane, self.low_desk)
         return air.from_capture(run, desk_mm)
 
     def collisions(self, scene, rows):
@@ -151,6 +215,10 @@ class StudioStation:
     def check_scene(self):
         """Scene freshness/identity, plus measured low-desk height when armed."""
         meta = self.scene_watch.check(LIVE / "scene.npz")
+        self.check_low(meta)
+        return meta
+
+    def check_low(self, meta):
         low = getattr(self, "low_desk", None)
         if low is not None and meta.get("frame_seq") != getattr(self, "_low_seq", None):
             try:
@@ -161,7 +229,6 @@ class StudioStation:
                 raise GuardError(f"Desk height check failed: {exc}") from exc
             desk_verification.check_low_frame(measured, low)
             self._low_seq = meta.get("frame_seq")
-        return meta
 
     def ask(self, stage, text, details):
         token = secrets.token_hex(16)

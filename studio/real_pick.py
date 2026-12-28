@@ -31,6 +31,8 @@ GO_S = 120              # an unanswered GO question ends the run without motion
 BLOCK_S = 900           # the same while measuring: the block has to be fetched and put in by hand
 AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
+UNWATCHED = (". The desk height is no longer watched. Nobody moves the desk while the arm is raised. To bring the arm down, "
+             "one person supports it by hand before its power is switched off")
 CONFIRM = ("clear", "beside", "power")
 POWER_OFF = ("power_off", "both_hang_empty")            # the only two answers that recover an open Stop without the controller
 def pickup_args(mode: str, name: str) -> List[str]:
@@ -477,7 +479,8 @@ class RealPick:
             if (not self.state.get("latch") or not self.stopped or getattr(self, "_stop_inflight", 0)
                     or not (self._helper_tripped and self._helper_proven)):
                 return
-            self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep its power and bring-up on")
+            self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep its power and bring-up on"
+                              + self._unwatched())
             self.state.update(phase="stopped")
         self._discard_helper()
 
@@ -743,11 +746,12 @@ class RealPick:
                     r = self.stop(base)
                     if r["ok"]:
                         self.stopped = True
-                        self.set(phase="failed", message=base + ". The arm is standing still. Check the arm before moving",
+                        self.set(phase="failed", message=base + ". The arm is standing still. Check the arm before moving"
+                                 + self._unwatched(),
                                  raised=moved or self.state["raised"])
                     else:
                         self.set(phase="failed", message="STOP WAS NOT CONFIRMED. " + base +
-                                 ". Use the arm's power switch only if safe, and keep clear")
+                                 ". Use the arm's power switch only if safe, and keep clear" + self._unwatched())
                 elif never_left(self.state["lines"]):
                     self.set(phase="failed", raised=False, message=f"The arm did not move and still hangs. "
                                                                    f"{refusal(self.state['lines'])}")
@@ -820,7 +824,7 @@ class RealPick:
             t.start()
 
     def _answer_air(self, answer):
-        from pipeline.air_observation import MOTION, valid_readings
+        from pipeline.air_observation import MOTION, valid_place, valid_readings
         request = self.state.get("air")
         if not request or not isinstance(answer, dict) or answer.get("token") != request["token"]:
             return "expired observation step"
@@ -832,19 +836,28 @@ class RealPick:
         elif stage == "desk":
             if not isinstance(data, dict) or set(data) != {"low_before_power"} or data["low_before_power"] is not True:
                 return "confirm that the desk was lowered before the motors were switched on"
+        elif stage == "place":
+            if not valid_place(data):
+                return "enter both tape readings in mm and confirm they were taken before the robot software was started"
         elif stage not in ("read_home", "read_approach") or not valid_readings(data):
             return "enter all three ruler readings in mm"
         if moving:
             self._set_latch("motion in progress")
         self.touched |= moving
         self.set(phase="moving" if moving else "checking", raised=self.state["raised"] or moving, air=None,
-                 message="Checking the desk and joints before moving" if moving else "Checking the measurement")
+                 message="Checking the desk and joints before moving" if moving else
+                 "Checking the whole path, this can take a minute or two. The arm is not moving" if stage == "place" else
+                 "Checking the measurement")
         try:
             self.proc.stdin.write(json.dumps({"token": request["token"], "data": data}, allow_nan=False) + "\n")
             self.proc.stdin.flush()
         except (OSError, ValueError) as exc:
             return f"the arm script is gone: {exc}"
         return None
+
+    def _unwatched(self) -> str:
+        """The live desk check ends with the arm script. Say so while the arm of the air check is raised."""
+        return UNWATCHED if self.state["mode"] == "air" and self.state["raised"] else ""
 
     def _verify_rest(self, timeout: float = 5.0) -> bool:
         if not self._helper_alive():
@@ -961,16 +974,18 @@ class RealPick:
             with self.lock:
                 self.watched_open.difference_update(ended.keys())
                 self._clear_latch()
-                self.state.update(phase="stopped", message=why if why != "Stopped" and why.startswith("Stopped") else (
+                self.state.update(phase="stopped", message=(why if why != "Stopped" and why.startswith("Stopped") else (
                     "Stopped. The arm holds its position and is standing still. Keep its power and bring-up on"
                     if self.touched or self.state["raised"] or had_latch else "Stopped. Nothing had moved"))
+                    + self._unwatched())
             self._discard_helper()
         else:
             with self.lock:
                 self._set_latch("Stop not confirmed")
                 if was == "moving" or self.state.get("raised"):
                     self.state.update(phase="failed", message="STOP WAS NOT CONFIRMED. Check the arm and keep clear. "
-                                                              "Press Stop again, or press Stop robot only if both arms hang")
+                                                              "Press Stop again, or press Stop robot only if both arms hang"
+                                                              + self._unwatched())
                 else:
                     self.state.update(phase="failed", message="Stop was not confirmed. Nothing new can start. Press "
                                                               "Stop again, or stop the robot software if both arms hang")

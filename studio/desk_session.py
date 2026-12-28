@@ -126,6 +126,8 @@ def _check_payload(payload: Any, expected: scene_guard.ExpectedCamera) -> Dict[s
         body = {k: v for k, v in payload.items() if k != "sha256"}
         _need(report_digest(body) == payload["sha256"], "The desk profile was changed or damaged")
         _need(type(payload["created_ns"]) is int, "Desk profile has no creation time")
+        # No age limit: the setup is done once. A date in the future means a wrong clock or an edited file.
+        _need(payload["created_ns"] <= time.time_ns(), "The desk profile is dated in the future. Check the clock")
         return dict(_check_reports(payload["reports"], expected), created_ns=payload["created_ns"])
     except DeskError:
         raise

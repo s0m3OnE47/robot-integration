@@ -34,11 +34,21 @@ limits.
   for operator answers. Once the low desk stop is confirmed, every live check
   also measures the current frame's desk plane and central patch and refuses a
   height outside the confirmed low window, using the same 5 mm drift and observed
-  scatter rule as the stop gate. A rising desk cancels the active goal and blocks
-  continuation.
+  scatter rule as the stop gate, and a desk tilted by more than 2 degrees or by more
+  than 1 degree away from the confirmed low desk. A rising or tilting desk cancels the
+  active goal and blocks continuation. The same checks and Stop also run about five
+  times a second while the worker takes its five frames and while it plans.
 - The desk was initialized once with **Initialize desk** in Studio (`studio/README.md`). Studio refuses Start without a
   valid saved setup, and the worker checks it again, with the present camera settings. It is the only height reference of
-  the run and cannot be left out. It never replaces a live check or a GO.
+  the run and cannot be left out. It never replaces a live check or a GO. It has no age limit, because the desk is set up
+  once; a setup dated in the future is refused.
+- The robot software was started by `scripts/openarm_pick.zsh` of this version. It publishes the configured table and
+  keeps it. It no longer follows camera runs (`--dynamic`): each remote capture moved the table by a few tenths of a
+  millimetre or more, and the 0.1 mm check in preflight then refused the next start. That limit is unchanged.
+- **The place of the remote is measured by tape before the robot software is started**, with the desk already low and
+  both arms hanging: from the front edge of the desk to the middle of the remote, and from the robot's centre line, marked
+  on the desk edge, to the middle of the remote. Nobody touches the remote, desk or camera after that. Best place: 100 to 190 mm
+  from the edge and 170 to 200 mm to the left, with its long side pointing straight away from the robot.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name. MoveIt reports
@@ -74,38 +84,59 @@ Before, one run saw the desk at both heights with the same camera, so a constant
   both with scatter, on the fitted plane and on the central patch, with the tilt changed by 1 degree at most;
 - the saved setup must have the same camera calibration, arm model and camera settings;
 - the operator confirms 846 mm on the desk display, which does not depend on the camera;
-- the home stop has more than 130 mm of predicted room, and its ruler readings do not depend on the camera. A camera
-  height error above 10 mm shows there, before the arm goes closer.
+- the tape readings of the remote must agree with the camera within 10 mm, taken together. This is the only check that sees
+  a camera turned or shifted sideways;
+- the home stop has more than 130 mm of predicted room before anything goes closer.
 
-What stays open: a camera moved since the setup in a way that still shows both the right height and tilt. A sideways
-shift is such a case. If the camera, head or desk was touched, initialize the desk again. The software also cannot see
-whether the desk moved between switching the motors on and pressing Start. Only the operator's answer covers that.
+**The ruler readings do not prove the camera height.** The predicted height of the hand above the desk uses the desk
+height that the camera reports. So a height error of the arm in the same direction can hide a camera height error. Example:
+the camera reads the desk 20 mm too low and the arm sits 12 mm too high. The ruler then differs by 8 mm and passes. With an
+arm error of up to 12 mm, the size seen on 28 December, a camera height error of up to 22 mm can pass there. What limits the
+camera height is the 5 mm window around the saved low height plus the desk display, not the ruler.
+
+What stays open:
+
+- A camera turned by less than about 3 degrees, or shifted sideways by less than 10 mm, passes the tape check. In the model
+  a turn of 3 degrees moves the remote by 9.9 mm.
+- The tape check uses the configured front edge at 100 mm from the robot. The tape reading of that edge was 105 to 107 mm.
+  Until the edge is confirmed, that alone puts 5 to 7 mm into the reading from the edge: an error above about 4 mm one way is
+  refused, and up to about 16 mm the other way is not. Nobody has checked the centre mark either.
+- The software cannot see whether the desk moved between switching the motors on and pressing Start, or whether the tape
+  was really used before power. Only the operator's answers cover that.
+
+If the camera, head or desk was touched, initialize the desk again.
 
 ## Sequence
 
 1. **Low desk first.** Before any prompt, five camera frames must show the desk at the saved low height (see above). From
-   then on every live check keeps the desk inside a 5 mm window, also while waiting for an answer.
+   then on every live check keeps the desk inside a 5 mm window, also while waiting for an answer, during later captures
+   and while planning.
 2. **Confirm.** The operator confirms the display at 846 mm, lowered before the motors were switched on. Anything else is
    a Stop.
-3. **Whole path shown before moving.** One visible remote is located from a fresh capture and a top-down observation pose
-   75 mm above it is solved, on the low desk where it lies. Outbound legs `unfold`, `edge`, `above_home`, `home`,
+3. **Place of the remote.** One visible remote is located from a fresh capture. The page shows where its middle should be,
+   from the front desk edge and from the centre line. The operator enters the two tape readings and confirms that they were
+   taken before the robot software was started. More than 10 mm apart, or no such confirmation, ends the run. The motors
+   are on now, so the page says not to reach in. No leg can start here: the first GO is a separate, later step.
+4. **Whole path checked before moving.** A top-down observation pose 75 mm above the remote is solved, on the low desk
+   where it lies. Outbound legs `unfold`, `edge`, `above_home`, `home`,
    `approach`; return legs `back_to_home`, `raise`, `back_over_edge`, `fold`, `lower` are the exact reverse. Every leg is
    checked for speed and acceleration, held-command continuity, both arms paired in MoveIt, command and settled encoder
    limits (including the 1.533 rad J3 settled cap) and every fit A, B and AB with the observed start residual carried as
    a stress case. The desk is taken at its highest observed point plus 5 mm. A minimum predicted room of 40 mm (the
-   transit clearance) is required everywhere, also for the hanging right arm.
-4. **GO home.** The arm moves only to home and holds. Studio then waits at least
+   transit clearance) is required everywhere, also for the hanging right arm. The camera view is checked as well, see
+   below.
+5. **GO home.** The arm moves only to home and holds. Studio then waits at least
    0.5 s and reads five simultaneous stationary samples of both arms' feedback, held
    references and output, and both jaw openings. It saves the resting left encoder
    angles, the jaw opening, the table measurement and the predicted heights above the
    desk for three points: the outer fingertip front centre, the inner fingertip front
    centre and the gripper motor centre (`[0, 0, -31] mm` in `openarm_left_hand`).
    The operator reads all three with a ruler and enters them.
-5. **GO approach only if home passed.** All three home readings must be within 10 mm
+6. **GO approach only if home passed.** All three home readings must be within 10 mm
    of prediction (inclusive). If they are, a separate GO moves to the open-hand
    observation pose about 75 mm above the remote, holds, records the same data and
    asks for three more readings.
-6. **Return, separately.** Whether the readings passed or not, one more GO runs the
+7. **Return, separately.** Whether the readings passed or not, one more GO runs the
    exact reverse path to hanging. A miss does not allow approach. Stop at any point
    stops; there is no automatic return, and nobody moves the desk while the motors are on.
 
@@ -118,6 +149,41 @@ Evidence is written after every step to
 `outputs/air_observations/<timestamp>/observation.json`, including the stop
 postures, predictions, readings, errors, table summaries and completed legs. No room
 photos are stored by this worker.
+
+## The arm must not hide the desk from the camera
+
+Every live check needs an open view of one patch of the desk, 300 x 400 mm around the point 450 mm in front of the robot. For
+some places of the remote the hand comes in front of that patch near the end of the approach. The check would then cancel the
+move with the arm raised. So before the first GO, `pipeline/air_visibility.py` draws the left arm into the camera picture at
+every sample of the way out and runs the same desk check on it. The way back is the exact reverse, so the same pictures cover
+it. If one picture fails, the run is refused while both arms hang, and the page says where to put the remote. The desk check
+is not paused and the arm is not masked out of it.
+
+- The arm is drawn from its collision meshes, for fits A, B and AB, at rest and with the observed start offset.
+- It is drawn 20 mm larger on every side for fit B, which the arm aims with, and 10 mm larger for the outer cases A and AB.
+  The way from the desk edge to home is the same for every remote and passes the patch closely. It allows 22 mm for B, 14 mm
+  for A and 17 mm for AB. More room would need another route.
+- Desk points that only the left of the two cameras can see count as hidden.
+
+Result with the starting posture of 28 December and the desk at 147 mm. ok: the whole last leg keeps the patch in view.
+hidden: the run is refused. "Turned" is the remote seen from above, away from pointing straight ahead, plus to the robot's
+left. Every fourth sample was drawn for this map; the run itself draws every one.
+
+| middle of the remote, from the robot | not turned | 20 degrees | -20 degrees |
+|---|---|---|---|
+| 200 mm ahead | ok from 140 mm left | ok from 140 | ok from 140 |
+| 225 mm ahead | ok from 140 | ok from 160 | ok from 140 |
+| 250 mm ahead | ok from 140 | ok from 150 | ok from 140 |
+| 275 mm ahead | ok from 160 | ok from 160 | ok from 140 |
+| 300 mm ahead | ok from 160 | ok from 150 | ok from 160 |
+
+Checked from 140 to 210 mm to the left. Nearer to the centre line more places hide the desk, and at 80 mm or less every place
+from 225 mm ahead does. Turned by 45 degrees to the left, 200 mm ahead is only ok from 190 mm. The remote of 28 December,
+250 mm ahead and 178 mm to the left, passes on the whole way: 6594 pictures, about 25 s.
+
+This is a model, not a measurement. Cables, the operator and the real behaviour of stereo depth at the edge of the hand are
+covered only by the margin. Because a hidden patch still cancels the move, a wrong model means a Stop with the arm raised,
+not a blind arm.
 
 ## Offline result with the desk low from the start
 
@@ -177,17 +243,20 @@ bound on tracking during motion.
 
 ## Offline checks run
 
+- `tests/test_air_faults.py`: the faults found in the review of the first low-desk version, each of which must refuse now:
+  remote places that hide the desk, a table moved by a camera run, a turned or shifted camera, a tilting desk, Stop or a
+  rising desk during captures and planning, a slow `/tf` sender. A setup from the future is in `tests/test_desk_session.py`.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
   leg, wrong desk height at the start (247, 196.6, 167.01, 152.1, 141.9, 125, NaN), desk
   moving or rising before and during the legs, missing or wrong saved setup, missing
-  confirmation, unconfirmed near edge, missing reading, reading just
+  confirmation, wrong or missing tape readings, hidden desk, unconfirmed near edge, missing reading, reading just
   outside 10 mm at home or approach, discontinuity and non-mirrored return, jaw and arm
   bounds, paired fixtures. Exact reverse and the
   predictions above.
 - Loopback Studio HTTP test: each air stage accepts only its typed answer and token;
-  Stop at desk, home, read_home, approach, read_approach and return leaves the phase
+  Stop at desk, place, home, read_home, approach, read_approach and return leaves the phase
   stopped and the pickup lock intact. Ordinary GO is refused in this mode.
 - With `OPENARM_NO_MOTION=1` the worker refuses before preflight. No real robot command
   was sent for any of these checks.
@@ -207,11 +276,15 @@ bound on tracking during motion.
   wrong calibration or a mixed model cause a refusal, not a retry. The guard proves
   frame freshness and calibration consistency, not per-frame exposure controls or
   physical lateral alignment; markers and a fixed reference are still needed.
+- While the camera takes the picture of the remote it sends no live picture. The desk is then checked on that picture itself
+  and on the first live picture after it, not in between. Stop works all the time. Both arms still hang.
+- Preflight listens for 6 s for a second sender of the robot's frames. A sender that repeats more slowly can be missed.
 - Finding the remote on the low desk was checked only by geometry: it stays well inside the camera picture. No picture of
   it exists yet.
 - **After a Stop with the arm raised, Lower the arm refuses.** It plans for the normal 247 mm desk height. With the edge
   at 100 mm it finds no way down from any raised pose of this check, and at the approach stop the hand is already below
-  that height. The arm keeps holding. The way out is by hand: one person supports the arm, then the arm power is switched
+  that height. **After the Stop nothing watches the desk height any more**, because Stop also ends the program that did. The
+  page says so. Nobody moves the desk while the arm is raised. The arm keeps holding. The way out is by hand: one person supports the arm, then the arm power is switched
   off (see "Stop, uncertainty and recovery"). A checked return for a low desk does not exist yet.
 - At the normal desk height the edge at 100 mm also refuses the unfold of pickup and bench runs. Nothing was relaxed.
 - A passing result is one measurement at two poses with the arm stationary. It does

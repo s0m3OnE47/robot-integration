@@ -43,7 +43,9 @@ rest-proof hold use the same live check while waiting. Once the low desk stop is
 confirmed, each live frame is also measured with the calibrated camera transform
 and both the fitted plane and central patch must stay inside the confirmed low
 window under the same 5 mm drift and observed-scatter rule as `gate_frames()`.
-The limit is not relaxed; a desk rising above that window cancels the active goal
+The tilt has the limits of the first look as well: at most 2 degrees, and at most 1
+degree away from the confirmed low desk. The limits are not relaxed; a desk that rises
+above that window or tilts cancels the active goal
 and blocks continuation. `SceneWatch.read()` is used by capture loops and returns
 `None` while no newer fresh publication exists.
 

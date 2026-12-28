@@ -64,6 +64,10 @@ found when the air check starts.
 - **The saved setup is not proof of where the desk is now.** The air check needs the desk at 846 mm before the
   robot software is started, and checks that height live from its first look until the arm hangs again. Move the desk only
   while the robot software is off and both arms hang, and watch both arms while it passes them.
+- **Measure the remote before you start the robot software.** The air check asks for two tape readings to the middle of the
+  remote: from the front edge of the desk, and from the robot's centre line to its left. Take them with the desk low and the
+  motors off. Do not reach in later. More than 10 mm away from what the camera sees ends the check before anything moves.
+- **After a Stop with the arm raised nobody watches the desk height.** The page says so. Do not move the desk.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
 

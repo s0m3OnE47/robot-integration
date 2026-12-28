@@ -358,6 +358,20 @@ def test_changed_evidence_is_refused(done):
         done.verified_profile()
 
 
+@pytest.mark.parametrize('days, ok', [(-365, True), (1/24, False), (365, False)])
+def test_no_age_limit_but_a_date_in_the_future_is_refused(done, days, ok):
+    path = DeskSession().root / 'profile.json'
+    payload = json.loads(path.read_text())
+    payload['created_ns'] = time.time_ns() + int(days * 86400e9)
+    reseal(payload)
+    path.write_text(json.dumps(payload))
+    if ok:
+        assert DeskSession().verified_profile()['created_ns'] == payload['created_ns']
+    else:
+        with pytest.raises(DeskError, match='dated in the future'):
+            DeskSession().verified_profile()
+
+
 def test_new_calibration_or_model_needs_a_new_session(cam, done, monkeypatch):
     e, T = cam.expected, cam.expected.T_body_cam.copy()
     T[0, 3] += .001

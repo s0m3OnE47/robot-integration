@@ -92,7 +92,7 @@
     <p id="weighInfo" hidden></p>
     <div id="pickOptions">
     <h3>Move</h3>
-    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, and the desk with the remote on it already at 846 mm. Lower the desk before you start the robot software, while the motors are off and both arms hang, and watch that it passes both arms. Do not move the desk again until the check is over, both arms hang and the robot software is stopped. Uses the saved desk setup. If the check stops with the arm raised, Lower the arm refuses here: one person must support the arm by hand before its power is switched off. No automatic start or elbow bend.</span></label>
+    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, and the desk with the remote on it already at 846 mm. Lower the desk before you start the robot software, while the motors are off and both arms hang, and watch that it passes both arms. With the motors still off, measure with a tape where the middle of the remote lies: from the front edge of the desk, and to the robot's left of its centre line, marked on the desk edge. Write both down. Best place: 100 to 190 mm from the edge and 170 to 200 mm to the left, with the long side pointing straight away from the robot. Then leave the remote alone. Do not move the desk again until the check is over, both arms hang and the robot software is stopped. Uses the saved desk setup. If the check stops with the arm raised, Lower the arm refuses here: one person must support the arm by hand before its power is switched off. No automatic start or elbow bend.</span></label>
     <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the <span data-object></span>. Locked pending verification</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the <span data-object></span>, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
@@ -116,6 +116,13 @@
   </div>
   <div id="rpAir" hidden>
     <div id="airRoom"></div>
+    <div id="airPlace" hidden>
+      <h3>Tape readings of the remote (mm)</h3>
+      <p>Only the readings you took before the robot software was started. Do not reach in now.</p>
+      <label>Front edge of the desk to the middle of the remote <input id="from_edge" type="number" min="0" max="1000" step="any"></label>
+      <label>Centre mark to the middle of the remote, to the robot's left <input id="left" type="number" min="0" max="1000" step="any"></label>
+      <label class="opt"><input id="tapeYes" type="checkbox"> <span>I measured after the desk was lowered and before the robot software was started. Nobody touched the remote, the desk or the camera since</span></label>
+    </div>
     <div id="airRuler" hidden>
       <h3>Ruler readings (mm)</h3>
       <label>Outer tip <input id="outer" type="number" min="0.1" max="1000" step="any"></label>

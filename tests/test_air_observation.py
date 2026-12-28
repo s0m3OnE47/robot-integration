@@ -9,7 +9,7 @@ from types import SimpleNamespace as NS
 import numpy as np
 import pytest
 
-from pipeline import air_observation as obs, air_path as air, hand_correction as hc, pickup_guard
+from pipeline import air_observation as obs, air_path as air, air_visibility, hand_correction as hc, pickup_guard
 from pipeline.table_guard import GuardError, StaticScene
 from scripts import observe_in_air as worker
 from scripts.check_air_approach import START
@@ -17,6 +17,7 @@ from studio import engine, real_pick
 
 corrected = pytest.mark.skipif(hc.require_whole() != hc.CORRECTED, reason="air check requires corrected arm")
 YES = dict.fromkeys(real_pick.CONFIRM, True)
+TAPE = dict(from_edge=150, left=178, measured_before_power=True)
 
 
 def frames(top):
@@ -52,12 +53,13 @@ def path():
 
 
 class StandIn:
-    def __init__(self, *, stop=None, miss=None, missing=None, low=147, desk="saved", answer=obs.LOW_ANSWER):
+    def __init__(self, *, stop=None, miss=None, missing=None, low=147, desk="saved", answer=obs.LOW_ANSWER,
+                 tape=(0., 0.)):
         self.here = START
         self.events = []
         self.stop, self.miss, self.missing, self.low = stop, miss, missing, low
         self.saved_desk = saved() if desk == "saved" else desk
-        self.answer = answer
+        self.answer, self.tape = answer, tape
         self.aborted = False
         self.count = 0
         self.data = {}
@@ -90,6 +92,12 @@ class StandIn:
         self.visit("plan")
         return target()
 
+    def watched(self, work):
+        return work()
+
+    def view(self):
+        return None, None
+
     def record(self, data):
         self.data = json.loads(json.dumps(data, allow_nan=False))
 
@@ -102,6 +110,10 @@ class StandIn:
         if stage == "desk":
             assert self.low_desk is not None and "846" in text and "before the motors" in text
             return self.answer
+        if stage == "place":                                     # the tape finds the remote a little off
+            assert not self.data["completed"] and "Do not reach in" in text
+            return dict({k: v + d for (k, v), d in zip(details["place_mm"].items(), self.tape)},
+                        measured_before_power=True)
         if stage in obs.MOTION:
             return {"go": True}
         values = details["prediction_mm"].copy()
@@ -123,18 +135,24 @@ def fast(monkeypatch, path):
     # The full verification has its own tests. Exercise the actual state machine at every interruption.
     monkeypatch.setattr(air, "plan", lambda *_: path)
     monkeypatch.setattr(air, "verify", lambda *a, **kw: {})
+    monkeypatch.setattr(air_visibility, "check", lambda *a, **kw: {})
 
 
 @corrected
-def test_orientation_join_metrology_and_exact_reverse(path):
+def test_orientation_join_metrology_and_exact_reverse(path, monkeypatch):
+    seen = []                                                    # the camera view has its own tests
+    monkeypatch.setattr(air_visibility, "check", lambda *a, **kw: seen.append(a) or {"poses": 1})
     fake = StandIn()
     result = obs.observe(fake)
     assert result["hanging"] and result["result"] == "within_tolerance" and pickup_guard.refusal()
     assert result["completed"] == list(air.NAMES + air.BACK)
     assert result["low"]["paired_states"] > 7500 and result["low"]["table_mm"] == 152
     assert "normal" not in result and result["saved_desk"]["normal"]["table_mm"]["median"] == 247
-    assert fake.events[:4] == ["camera1", "desk", "plan", "home"]      # low before anything else
+    assert fake.events[:5] == ["camera1", "desk", "plan", "place", "home"]      # low before anything else
     assert fake.low_desk is not None and fake.low_desk["table_mm"]["median"] == 147
+    assert len(seen) == 1 and seen[0][2] == fake.low_desk and [leg.name for leg in seen[0][4]] == list(air.NAMES + air.BACK)
+    assert result["view"] == {"poses": 1} and result["place"]["distance_mm"] == 0
+    assert result["place"]["prediction_mm"] == pytest.approx(dict(from_edge=149.7, left=177.8), abs=.1)
     legs = result["low"]["legs"].values()
     assert max(r["settled_j3_max"] for r in legs) < 1.533 and all(r["stress_margin_rad"] > .01 for r in legs)
     rooms = {k: min(v["room_mm"].values()) for k, v in result["low"]["legs"].items()}
@@ -150,7 +168,7 @@ def test_orientation_join_metrology_and_exact_reverse(path):
 
 
 @corrected
-@pytest.mark.parametrize("event", ["camera1", "desk", "plan", "home", "camera2", "camera3",
+@pytest.mark.parametrize("event", ["camera1", "desk", "plan", "place", "home", "camera2", "camera3",
                                     "read_home", "approach", "read_approach", "return",
                                     *["leg_"+k for k in air.NAMES+air.BACK]])
 def test_stop_latches_without_return_or_release(fast, event):
@@ -177,7 +195,7 @@ def test_no_prompt_ever_asks_to_move_the_desk(fast):
     ask = fake.ask
     fake.ask = lambda stage, text, details: (texts.append(text), ask(stage, text, details))[1]
     obs.observe(fake)
-    assert len(texts) == 6 and not any(w in t.lower() for t in texts for w in ("set the desk", "lower the desk", "100 mm"))
+    assert len(texts) == 7 and not any(w in t.lower() for t in texts for w in ("set the desk", "lower the desk", "100 mm"))
 
 
 @corrected
@@ -251,7 +269,7 @@ def test_unconfirmed_edge_refuses_before_the_first_go(confirmed, monkeypatch):
     fake = StandIn()
     with pytest.raises(GuardError, match="Need a measured table"):
         obs.observe(fake)
-    assert "plan" not in fake.events and "home" not in fake.events
+    assert "home" not in fake.events
 
 
 @corrected
@@ -279,6 +297,36 @@ def test_missing_reading_never_resumes_or_passes(fast, hold):
     with pytest.raises(GuardError, match="Three positive"):
         obs.observe(fake)
     assert fake.events[-1] == hold and fake.data["result"] == "incomplete"
+
+
+@corrected
+@pytest.mark.parametrize("tape", [(10.1, 0), (0, -10.1), (7.5, 7.5), (-60, 0)])
+def test_remote_not_where_the_camera_says_never_reaches_the_first_go(fast, tape):
+    fake = StandIn(tape=tape)
+    with pytest.raises(GuardError, match="not where the camera sees it.*Nothing has moved"):
+        obs.observe(fake)
+    assert fake.events == ["camera1", "desk", "plan", "place"] and not fake.data["completed"]
+
+
+def test_place_limit_is_combined_and_needs_both_readings_taken_before_power():
+    want = dict(from_edge=150., left=178.)
+    good = dict(from_edge=156, left=186, measured_before_power=True)
+    assert obs.compare_place(want, good)["distance_mm"] == pytest.approx(10)
+    for bad in (None, {}, want, {**good, "measured_before_power": False}, {**good, "measured_before_power": 1},
+                {**good, "left": True}, {**good, "left": "186"}, {**good, "left": float("nan")}, {**good, "left": 1e9}):
+        with pytest.raises(GuardError, match="both tape readings"):
+            obs.compare_place(want, bad)
+
+
+@corrected
+def test_hidden_desk_is_refused_before_the_first_go(fast, monkeypatch):
+    def hidden(*_a, **_k):
+        raise GuardError("The arm would hide the desk")
+    monkeypatch.setattr(air_visibility, "check", hidden)
+    fake = StandIn()
+    with pytest.raises(GuardError, match="hide the desk"):
+        obs.observe(fake)
+    assert fake.events[-1] == "place" and "home" not in fake.events
 
 
 def test_two_independent_height_estimates_and_drift():
@@ -362,7 +410,7 @@ def test_studio_never_activates_or_accepts_ordinary_go():
     rp.proc, rp.helper = NS(stdin=io.StringIO()), NS(poll=lambda: None)
     rp._helper_alive = lambda: True
     rp._verify_rest = lambda timeout=5.0: (rp._clear_latch(), True)[1]
-    for stage, data in (("desk", obs.LOW_ANSWER), ("home", {"go": True}),
+    for stage, data in (("desk", obs.LOW_ANSWER), ("place", TAPE), ("home", {"go": True}),
                         ("read_home", dict.fromkeys(obs.POINTS, 142)), ("approach", {"go": True}),
                         ("read_approach", dict.fromkeys(obs.POINTS, 172)), ("return", {"go": True})):
         rp._line("AIR " + json.dumps(dict(stage=stage, token=stage, text="question")))
@@ -370,11 +418,15 @@ def test_studio_never_activates_or_accepts_ordinary_go():
         if stage == "desk":                                      # also the answer of a page left open before the update
             for bad in ({"lowered": True}, {"low_before_power": 1}, {"go": True}, None):
                 assert "before the motors" in rp.go(air={"token": stage, "data": bad})
+        if stage == "place":
+            for bad in ({"go": True}, {**TAPE, "measured_before_power": False}, {**TAPE, "left": None},
+                        {"from_edge": 150, "left": 178}, {**TAPE, "extra": 1}):
+                assert "both tape readings" in rp.go(air={"token": stage, "data": bad})
         if stage.startswith("read"):
             assert rp.go(air={"token":stage, "data":{"outer":22}})
         assert rp.go(air={"token":stage, "data":data}) is None
         assert rp.go(air={"token":stage, "data":data})
-    assert len(rp.proc.stdin.getvalue().splitlines()) == 6
+    assert len(rp.proc.stdin.getvalue().splitlines()) == 7
     rp._clear_latch()
     rp = real_pick.RealPick(print, lambda: None, checks=lambda: [dict(ok=False, auto=True)])
     assert rp.refusal("air", YES, {}) == real_pick.NOT_HELD

@@ -325,8 +325,8 @@ def main(argv=None) -> int:
         log(f"dry run on capture {run_dir}")
     world = (load_world(args.world) if (args.world != DEFAULT_WORLD or not args.dry_run_plan)
              else world_from_capture(run_dir, live_for_world.get()))
-    # LiveScene: the configured table, with the height tracked from perception by
-    # publish_static_scene.py --watch --dynamic (outputs/table_live.json) when valid.
+    # LiveScene: the configured table. Only a session started by hand with
+    # publish_static_scene.py --watch --dynamic tracks the height (outputs/table_live.json).
     live = run_scene(args) or (LiveScene(args.scene) if args.scene else LiveScene())
     scene = live.get()
     problems = validate_regions(world, scene)

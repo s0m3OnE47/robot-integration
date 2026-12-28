@@ -633,13 +633,13 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
 
 
-@pytest.mark.parametrize("halt", [None, "desk", "home", "read_home", "approach", "read_approach", "return"])
+@pytest.mark.parametrize("halt", [None, "desk", "place", "home", "read_home", "approach", "read_approach", "return"])
 def test_air_http_stops_and_typed_answers(server, halt):
     """Loopback Studio on a random test port. Both worker and cancel server are inert pipes."""
     eng, ask = server
     body = """
 import json, sys
-for stage in ('desk', 'home', 'read_home', 'approach', 'read_approach', 'return'):
+for stage in ('desk', 'place', 'home', 'read_home', 'approach', 'read_approach', 'return'):
     print('AIR ' + json.dumps(dict(token=stage, stage=stage, text='question')), flush=True)
     a = json.loads(sys.stdin.readline())
     assert a['token'] == stage
@@ -654,7 +654,7 @@ print('AIR_END within_tolerance', flush=True)
     thread = threading.Thread(target=rp.run, args=("air",))
     thread.start()
     try:
-        for stage in ("desk", "home", "read_home", "approach", "read_approach", "return"):
+        for stage in ("desk", "place", "home", "read_home", "approach", "read_approach", "return"):
             until(lambda: (rp.state.get("air") or {}).get("stage") == stage)
             assert ask("POST", "/api/real/go", {})[0] == 409
             if halt == stage:
@@ -662,6 +662,9 @@ print('AIR_END within_tolerance', flush=True)
                 assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":{"go":True}}})[0] == 409
                 break
             data = {"low_before_power":True} if stage == "desk" else {"go":True}
+            if stage == "place":
+                assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 409
+                data = {"from_edge":150,"left":178,"measured_before_power":True}
             if stage.startswith("read_"):
                 data = {"outer":150,"inner":160,"motor":280}
             assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 200

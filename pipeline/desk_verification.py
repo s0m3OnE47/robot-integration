@@ -181,6 +181,8 @@ def check_low_frame(measured, low):
 
     A single frame has no sample radius, so for both the plane and the central
     patch the same rule is ``abs(value - low.median) + low.radius <= 5 mm``.
+    The tilt has the limits of the first look: 2 degrees, and 1 degree away from the
+    confirmed low desk.
     """
     if not isinstance(low, dict) or not all(k in low for k in ("table_mm", "local_mm")):
         raise DeskError("Low desk window is not confirmed")
@@ -196,6 +198,16 @@ def check_low_frame(measured, low):
             raise DeskError(
                 f"Desk height changed during low phase: {key} {value:.1f} mm is outside "
                 f"the confirmed low window ({median:.1f} +- {DESK_DRIFT_MM - radius:.1f} mm)")
+    try:
+        tilt = float(measured["tilt_deg"])
+        normal = np.r_[-np.asarray(measured["slope"], float), 1.]
+        ref = np.asarray(low["normal"], float)
+        change = float(np.degrees(np.arccos(np.clip(normal @ ref / np.linalg.norm(normal) / np.linalg.norm(ref), -1, 1))))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise DeskError("Incomplete low desk tilt") from exc
+    if not (tilt <= MAX_TILT_DEG and change <= MAX_NORMAL_CHANGE_DEG):      # also refuses NaN
+        raise DeskError(f"Desk tilt changed during low phase: {tilt:.1f} degrees, {change:.1f} away from the confirmed "
+                        "low desk")
     return measured
 
 

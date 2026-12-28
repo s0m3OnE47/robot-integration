@@ -116,9 +116,9 @@ for i in {1..90}; do
       echo "Controllers + MoveIt ready."
       # The measured table goes into the planning scene permanently, and is
       # re-added if move_group restarts. Without it MoveIt plans through the
-      # table (docs/TABLE_AND_CALIBRATION.md). --dynamic: its height follows
-      # each perception run, within +/-3 cm of the configured value.
-      python3 "$REPO_ROOT/scripts/publish_static_scene.py" --watch --dynamic &
+      # table (docs/TABLE_AND_CALIBRATION.md). Not --dynamic: a camera run must
+      # not move the table, or preflight refuses the next start.
+      python3 "$REPO_ROOT/scripts/publish_static_scene.py" --watch &
       scene_pid=$!
       break
     fi

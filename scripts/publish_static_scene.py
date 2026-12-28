@@ -21,6 +21,9 @@ table plane. Only planes within +/-3 cm of the CONFIGURED height are accepted
 (the camera cannot see it), and a bad or missing fit keeps the last good table.
 The result is written to outputs/table_live.json, which the guards in
 run_instruction.py read, so MoveIt and the guards use the same table.
+openarm_pick.zsh does not use it: a camera run then moves the table by a few
+tenths of a millimetre or more, and preflight refuses the next start. --watch
+without --dynamic removes a table_live.json left over from such a session.
 
 Edit config/static_scene.yaml first (measure the table; see the comments there).
 """
@@ -173,6 +176,8 @@ def main(argv=None) -> int:
         print(f"OK: {sorted(want)} in the planning scene")
         if not args.watch:
             return 0
+        if not args.dynamic and args.run_table is None:
+            LIVE_TABLE.unlink(missing_ok=True)      # the guards must use the table that MoveIt has now
         dyn = DynamicTable(scene) if args.dynamic else None
         last_run = newest_run(args.runs) if dyn else None   # only runs from now on
         print(f"watching every {args.period:.1f} s{' + following perception runs' if dyn else ''} "

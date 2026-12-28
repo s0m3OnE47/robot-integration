@@ -11,8 +11,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pipeline import air_path as air
-from pipeline.air_collision import paired
+from pipeline import air_path as air, air_visibility, scene_guard
+from pipeline.air_collision import packages, paired
 from pipeline.desk_verification import DESK_DRIFT_MM
 from pipeline.table_guard import GuardError, StaticScene, check_trajectory
 
@@ -35,6 +35,7 @@ def main():
     # Offline only: replay the configured edge although nobody has confirmed it. The worker never does this.
     config = replace(config, measured=True)
     normal = air.from_capture(ROOT / "outputs/grasp_runs/20261228_022056", 247., config)
+    camera, shape = scene_guard.load_expected_camera(), air_visibility.arm_shape(packages(args.workspace))
     edge = round(1000 * (config.table.center[0] - config.table.size[0] / 2), 1)
     for mm in (147., 142., 152.):
         # No capture with the desk low and the remote on it exists: the remote is moved down with the desk.
@@ -44,10 +45,12 @@ def main():
         path = air.plan(scene, START, target)
         world = air.table(scene, mm + DESK_DRIFT_MM)
         result = air.verify(world, START, path, check, air=True)
+        low = dict(table_mm=dict(median=mm, radius=0.), local_mm=dict(median=mm, radius=0.), normal=[0., 0., 1.])
+        view = air_visibility.check(camera, shape, low, START, path)
         still = {arm: round(1000 * check_trajectory(world, air.unfold.arm_model(arm), [q]).min_clearance_m, 2)
                  for arm, q in (("left", START.left), ("right", START.right))}
         print(json.dumps(dict(x_near_mm=edge, edge_confirmed=StaticScene.load().measured, desk_mm=mm,
-                              hanging_room_mm=still, **result), allow_nan=False), flush=True)
+                              hanging_room_mm=still, camera_view=view, **result), allow_nan=False), flush=True)
     try:
         air.desk_sweep(air.table(config, 247.), START, check)
         sweep = "passes"
