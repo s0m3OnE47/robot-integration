@@ -91,6 +91,7 @@ def perception_from_run(
     scene: Any = None,
     height_rule: Optional[str] = None,
     skip_grasp_labels: Sequence[str] = (),
+    grasp_source: Optional[str] = None,
 ) -> Perception:
     """Recorded/just-captured run directory -> :class:`autonomy.Perception`.
 
@@ -126,7 +127,8 @@ def perception_from_run(
             continue
         m = seg == sid
         sizes[str(sid)] = int(m.sum())
-        cands = sample_mask(depth, m, K, T_base_cam, cfg=cfg, stride=stride)
+        cands = sample_mask(depth, m, K, T_base_cam, cfg=cfg, stride=stride,
+                            **({"source": grasp_source} if grasp_source else {}))
         notes.append(f"seg {sid} ({lab or '?'}): {int(m.sum())} px -> {len(cands)} candidates")
         if cands:
             grasps["segments"][str(sid)] = to_cgn_json(cands, seg_id=str(sid), label=lab)["segments"][str(sid)]

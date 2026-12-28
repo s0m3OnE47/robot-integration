@@ -130,7 +130,7 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
         from pipeline.curobo_pick import moveit_bimanual_check
 
         executor = CuroboPickExecutor(executor, scene, arm=args.arm, guard=guard, log=log,
-                                      bimanual=moveit_bimanual_check(inner.client, args.arm),
+                                      bimanual=moveit_bimanual_check(inner.client, args.arm, gravity=guard.gravity),
                                       velocity_scale=args.speed, acceleration_scale=args.speed)
     perceiver = StereoPerceiver(load_T_body_cam(None), box=box, jetson=args.jetson, log=log,
                                 scene=scene, scan_prompt=args.prompt)

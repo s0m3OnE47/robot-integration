@@ -565,7 +565,7 @@ def end_demo(measuring, w):
 def hanging(measuring):
     w = finished(measuring)
     measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
-    measuring.arm.q[1] -= 3*guide.D
+    measuring.arm.q[1] -= 5*guide.D
     w.trial.click()                              # the checklist is still ticked: straight to the test
     assert w.reader is not None and w.pages.currentIndex() == 4 and w.testing == 1
     return w
@@ -581,7 +581,7 @@ def test_movement_test_drives_every_motor_on_the_button(measuring, mover):
     measuring.begin(w)
     assert w.pages.currentIndex() == 2 and len(w.data) == len(w.rows) and w.reader is None
     measuring.arm.q[:] = np.r_[w.model.guide_rest, 0.]
-    measuring.arm.q[1] -= 3*guide.D
+    measuring.arm.q[1] -= 5*guide.D
     w.trial.click()
     for j in range(1, 9):
         assert w.testing == j and w.test_motors[j-1].isChecked()

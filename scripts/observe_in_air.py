@@ -1,0 +1,245 @@
+#!/usr/bin/env python3
+"""Studio worker for one supervised measurement. No standalone GO, stored plans, gripper or pickup actions."""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import select
+import stat
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pipeline import air_observation as obs, air_path as air, desk_verification
+from pipeline.air_collision import paired
+from pipeline.table_guard import GuardError, StaticScene
+from scripts import preflight, verify_desk
+
+CHECKER = ROOT / "build/air/guide_check"
+LIVE = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio"))
+
+
+def trajectory(leg):
+    """Sample the checked quintic exactly, including velocities and accelerations for controller interpolation."""
+    from builtin_interfaces.msg import Duration
+    from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+
+    traj = JointTrajectory(joint_names=list(air.LEFT_JOINTS))
+    n = len(leg.q)-1
+    delta, period = leg.q[-1]-leg.q[0], n*leg.dt
+    for i, q in enumerate(leg.q):
+        t = i/n
+        v = delta * (30*t**2*(1-t)**2/period)
+        a = delta * (60*t*(1-t)*(1-2*t)/period**2)
+        sec, ns = divmod(round(i * leg.dt * 1e9), 10**9)
+        traj.points.append(JointTrajectoryPoint(positions=q.tolist(), velocities=v.tolist(),
+                                                accelerations=a.tolist(), time_from_start=Duration(sec=sec, nanosec=ns)))
+    return traj
+
+
+def pair(controllers, js, names):
+    """Extract simultaneous references, output, feedback and per-jaw travel. Reject partial data."""
+    positions = dict(zip(js.name, js.position))
+    arms = []
+    for side in ("left", "right"):
+        msg = controllers[side]
+        def vector(field):
+            p = dict(zip(msg.joint_names, getattr(msg, field).positions))
+            return np.array([p[j] for j in names[side]["joints"]])
+        held, measured = vector("reference"), vector("feedback")
+        if not np.allclose(held, vector("output"), rtol=0, atol=1e-7):
+            raise GuardError("Controller output and reference disagree")
+        if not np.allclose(measured, [positions[j] for j in names[side]["joints"]], rtol=0, atol=obs.STILL_RAD):
+            raise GuardError("Feedback and joint states disagree")
+        arms.extend((measured, held))
+    return air.Posture(*arms, *(2000*positions[names[a]["gripper_joint"]] for a in ("left", "right")))
+
+
+class StudioStation:
+    def __init__(self, executor):
+        from control_msgs.msg import JointTrajectoryControllerState
+        from sensor_msgs.msg import JointState
+        from pipeline.moveit_client import ARM_GROUPS
+
+        self.names = ARM_GROUPS
+        self.executor, self.session = executor, desk_verification.Session()
+        self.parent = os.getppid()
+        self.out = ROOT / "outputs/air_observations" / str(time.time_ns())
+        self.out.mkdir(parents=True)
+        print(f"Measurement record {self.out.name}", flush=True)
+        self.controllers, self.js, self.last = {}, None, None
+        for side in ("left", "right"):
+            executor.client.create_subscription(JointTrajectoryControllerState,
+                f"/{side}_joint_trajectory_controller/controller_state",
+                lambda m, s=side: self.controllers.update({s: m}), 1)
+        executor.client.create_subscription(JointState, "/joint_states", lambda m: setattr(self, "js", m), 1)
+        self.done = threading.Event()
+        threading.Thread(target=self.depth, daemon=True).start()
+
+    def depth(self):
+        while not self.done.is_set():
+            (LIVE / "want_depth").touch()
+            self.done.wait(.5)
+
+    def stopped(self):
+        return self.done.is_set() or self.parent == 1 or os.getppid() != self.parent
+
+    def record(self, data):
+        temp = self.out / "observation.tmp"
+        temp.write_text(json.dumps(dict(data, saved_ns=time.time_ns()), allow_nan=False, indent=2))
+        temp.replace(self.out / "observation.json")
+
+    def frames(self):
+        from pipeline.obstacles import load_T_body_cam
+        return [dict(row["B"], **{k: v for k, v in row.items() if k != "B"})
+                for row in verify_desk.capture(self.session, {"B": load_T_body_cam()}, (450, 0))]
+
+    def target(self, normal_mm):
+        from pipeline.perception_client import warm_capture_detail
+        from pipeline.calib import load_capture_depth
+        from pipeline.obstacles import load_T_body_cam
+        start = time.time()
+        payload = warm_capture_detail("remote control.", n=1, seg_once=True)
+        if not start < payload["frame_ts"] <= time.time():
+            raise GuardError("Stale remote capture")
+        run, = map(Path, payload["run_dirs"])
+        depth, params = load_capture_depth(run)
+        p = np.asarray(params["P1"]).reshape(3, 4)
+        plane = desk_verification.measure(depth, p, load_T_body_cam())
+        if abs(plane["table_mm"]-normal_mm) > obs.DESK_DRIFT_MM or not np.allclose(p, self.session.settings[2]):
+            raise GuardError("Target and desk captures disagree")
+        return air.from_capture(run, normal_mm)
+
+    def collisions(self, scene, rows):
+        return paired(scene, rows, workspace=None, installed=True, checker=CHECKER)
+
+    def ask(self, stage, text, details):
+        token = secrets.token_hex(16)
+        print("AIR " + json.dumps(dict(stage=stage, text=text, token=token, **details), allow_nan=False), flush=True)
+        if not select.select([sys.stdin], [], [], 120)[0]:
+            raise GuardError("Observation timed out")
+        answer = json.loads(sys.stdin.readline())
+        if answer.get("token") != token or self.stopped():
+            raise GuardError("Expired observation prompt")
+        return answer["data"]
+
+    def posture(self):
+        """A half-second stationary window, after settling. No reuse of a cached reading."""
+        def stamp(msg):
+            return msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        start, samples, last = time.time(), [], 0
+        while time.time() - start < 4:
+            self.executor._rclpy.spin_once(self.executor.client, timeout_sec=.05)
+            if self.stopped():
+                raise GuardError("Studio disconnected")
+            if len(self.controllers) != 2 or self.js is None:
+                continue
+            stamps = [stamp(m) for m in [*self.controllers.values(), self.js]]
+            if min(stamps) < max(start+.6, last+.03) or max(stamps)-min(stamps) > .05:
+                continue
+            if not 0 <= time.time()-min(stamps) <= .15:
+                raise GuardError("Stale joint feedback")
+            last = max(stamps)
+            p = pair(self.controllers, self.js, self.names)
+            p.validate(StaticScene.load())
+            samples.append((last, p))
+            if len(samples) >= 5 and last-samples[0][0] >= .5:
+                for _, previous in samples:
+                    obs.unchanged(previous, p, previous.held, previous.left)
+                self.last = p
+                return p
+        raise GuardError("No simultaneous resting feedback from both arms")
+
+    def monitor(self):
+        if self.stopped() or not 0 <= time.time() - (LIVE / "scene.npz").stat().st_mtime <= 1.5:
+            raise GuardError("Lost Studio or camera updates")
+        # These subscriptions run on the executor's spin loop during the leg.
+        for msg in [self.js, *self.controllers.values()]:
+            if not 0 <= time.time() - (msg.header.stamp.sec + msg.header.stamp.nanosec/1e9) <= .5:
+                raise GuardError("Lost joint updates")
+        pos = dict(zip(self.js.name, self.js.position))
+        right = [pos[j] for j in self.names["right"]["joints"]]
+        if not np.allclose(self.last.right, right, atol=obs.STILL_RAD, rtol=0):
+            raise GuardError("Right arm moved")
+        for side, width in (("left", self.last.jaw_mm), ("right", self.last.right_jaw_mm)):
+            if not abs(2000 * pos[self.names[side]["gripper_joint"]] - width) <= 1:
+                raise GuardError("Jaw opening changed")
+        q = np.array([pos[j] for j in self.names["left"]["joints"]])
+        if not np.all((q >= self.lo) & (q <= self.hi)):
+            raise GuardError("Feedback outside usable range")
+
+    def follow(self, leg):
+        from pipeline.curobo_reach import CUROBO_HOME
+        from pipeline.hand_correction import CORRECTED, require_whole
+
+        if os.environ.get("OPENARM_NO_MOTION") or require_whole(curobo=CUROBO_HOME) != CORRECTED:
+            raise GuardError("No motion or mismatched models")
+        self.lo, self.hi = air.unfold.arm_model().joint_limits()
+        limits = StaticScene.load().joint_limits
+        for i, j in enumerate(air.LEFT_JOINTS):
+            lo, hi = limits.get(j, (None, None))
+            if lo is not None:
+                self.lo[i] = max(lo, self.lo[i])
+            if hi is not None:
+                self.hi[i] = min(hi, self.hi[i])
+
+        def identical(name, joined):
+            if (name != leg.name or list(joined.joint_names) != list(air.LEFT_JOINTS) or
+                    len(joined.points) != len(leg.q) or
+                    not np.allclose([p.positions for p in joined.points], leg.q, rtol=0, atol=1e-9)):
+                raise GuardError("Held-command join differs from checked path")
+
+        def ready():
+            initial = self.last
+            obs.unchanged(initial, self.posture(), leg.q[0], initial.left)
+            self.monitor()
+
+        self.executor.validator = identical
+        self.executor._execute(leg.name, True, trajectory(leg), "", timeout_s=60, before_send=ready, monitor=self.monitor)
+
+
+def main():
+    if (os.environ.get("OPENARM_NO_MOTION") or len(sys.argv) != 1 or
+            not stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode) or
+            not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)):
+        raise GuardError("Only available in supervised Studio")
+    parent = Path("/proc") / str(os.getppid())
+    args = (parent / "cmdline").read_bytes().split(b"\0")
+    if b"studio.app" not in args and not any(x.endswith(b"studio/app.py") for x in args):
+        raise GuardError("Studio must own the Stop connection")
+    if not CHECKER.is_file() or CHECKER.stat().st_mtime < (ROOT / "scripts/zero_clearance/check.cpp").stat().st_mtime:
+        raise GuardError("Need a current two-arm collision checker")
+    preflight.check_can()
+    pos = preflight.check_joint_states()
+    for side in ("left", "right"):
+        preflight.check_joint_limits(pos, side)
+    preflight.check_robot_model()
+    preflight.check_hand_correction()
+    preflight.check_ros_nodes(True)
+    preflight.check_hand_eye()
+    preflight.check_collision_world()
+    if preflight.FAIL:
+        raise GuardError("Preflight refused. " + preflight.FAIL[0])
+    from pipeline.autonomy import MoveItExecutor
+    executor = MoveItExecutor(arm="left", velocity_scale=air.SPEED, acceleration_scale=air.SPEED)
+    try:
+        station = StudioStation(executor)
+        result = obs.observe(station)
+        station.done.set()
+        print("AIR_END " + result["result"], flush=True)
+    finally:
+        executor.shutdown()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"STOP: {exc}. Keep the desk low if the arm is raised. Pickup remains locked.", flush=True)
+        sys.exit(1)

@@ -351,7 +351,8 @@ def check_trajectory(
     if gravity is not None:
         # droop varies slowly along a path: evaluate it every few samples and
         # interpolate (6 ms per evaluation on the bimanual model)
-        stride = 5
+        # At a measured stop even a small interpolation error matters.
+        stride = 1 if getattr(model, "correction", None) is not None else 5
         keys = sorted(set(list(range(0, len(dense), stride)) + [len(dense) - 1]))
         dq_keys = np.asarray([gravity.predict(dense[k]).dq for k in keys])
         dq = np.stack([np.interp(np.arange(len(dense)), keys, dq_keys[:, j]) for j in range(7)], 1)

@@ -602,3 +602,43 @@ def test_page_can_start_and_stop_the_robot(server):
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+@pytest.mark.parametrize("halt", [None, "desk", "home", "read_home", "approach", "read_approach", "return"])
+def test_air_http_stops_and_typed_answers(server, halt):
+    """Loopback Studio on a random test port. Both worker and cancel server are inert pipes."""
+    eng, ask = server
+    body = """
+import json, sys
+for stage in ('desk', 'home', 'read_home', 'approach', 'read_approach', 'return'):
+    print('AIR ' + json.dumps(dict(token=stage, stage=stage, text='question')), flush=True)
+    a = json.loads(sys.stdin.readline())
+    assert a['token'] == stage
+print('AIR_END within_tolerance', flush=True)
+"""
+    helper = HELPER.replace("READY", repr(["/left_joint_trajectory_controller/x"]))
+    rp = real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: [row(True)],
+                            command=lambda argv: [sys.executable, "-c", helper if "stop_helper" in argv[0] else body])
+    eng.real, eng.robot, eng.run = rp, SimpleNamespace(status=lambda *_: {"state":"on"}), {}
+    assert ask("POST", "/api/real/start", {"mode":"air", "confirm":YES})[0] == 200
+    assert eng.jobs.get_nowait() == ("real", "air")
+    thread = threading.Thread(target=rp.run, args=("air",))
+    thread.start()
+    try:
+        for stage in ("desk", "home", "read_home", "approach", "read_approach", "return"):
+            until(lambda: (rp.state.get("air") or {}).get("stage") == stage)
+            assert ask("POST", "/api/real/go", {})[0] == 409
+            if halt == stage:
+                assert ask("POST", "/api/real/stop")[0] == 200
+                assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":{"go":True}}})[0] == 409
+                break
+            data = {"lowered":True} if stage == "desk" else {"go":True}
+            if stage.startswith("read_"):
+                data = {"outer":150,"inner":160,"motor":280}
+            assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 200
+        thread.join(5)
+        assert not thread.is_alive()
+        assert rp.state["phase"] == ("stopped" if halt else "done")
+        assert real_pick.pickup_guard.refusal()
+    finally:
+        rp.stop()

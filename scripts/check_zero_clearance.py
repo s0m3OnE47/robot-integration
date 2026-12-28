@@ -55,8 +55,16 @@ def samples():
                     if test.joint != 8:
                         p[test.joint-1] += leg
                     # Closed, and the widest start. J8 opens it a little further.
+                    x = p.clip(*bounds)
+                    versions = {"": x}
+                    power = model.movement_model
+                    if power.correction is not None:
+                        torque = power.gravity_torques(x)
+                        versions.update({"_"+fit.name: power._link_joints(x, fit, torque)
+                                         for fit in power.correction.fits})
                     for travel in (0., .016 if test.joint == 8 else .011):
-                        yield (arm, f"test{test.joint}", travel, *p.clip(*bounds))
+                        for suffix, angles in versions.items():
+                            yield (arm, f"test{test.joint}{suffix}", travel, *angles)
 
 
 def main():

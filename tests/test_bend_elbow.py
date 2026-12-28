@@ -9,7 +9,7 @@ from scripts import bend_elbow as be
 
 LIMITS = {n: (None, None) for n in be.NAMES} | {be.NAMES[3]: (.04, 2.416)}
 BOX = zero_guide.start_box(zero_guide.load_model("left"))
-HANG = [.889, -.033, .028, .0124, -.009, -.008, -.004]       # read from the arm on 2026-12-27
+HANG = [.889, -.085, .028, .0124, -.009, -.008, -.004]       # 27 Dec pose, J2 5 deg outward as the start box now needs
 
 
 class Arm:

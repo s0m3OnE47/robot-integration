@@ -51,18 +51,19 @@
 </main>
 <dialog id="rp" aria-labelledby="rpT">
   <h2 id="rpT">Pick up the remote for real</h2>
-  <p>One press on Start does it all: robot software, live dry run, a fresh measurement and the plan. The left arm moves at 5 % speed, and only after you press GO.</p>
+  <p>The left arm moves at 5% speed only after GO. Pickup stays locked during and after the height check.</p>
   <h3>Robot software</h3>
   <div class="row" id="rob"><span id="robT" role="status"></span><button type="button" id="robB"></button></div>
   <h3>Steps</h3>
   <ul id="req"></ul>
   <div id="rpForm">
     <h3>Move</h3>
-    <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the remote. Do this on the first real run</span></label>
+    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, clear desk travel and the remote at normal desk height. No automatic start or elbow bend.</span></label>
+    <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the remote. Locked pending verification</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the remote, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
     <label class="opt"><input type="radio" name="mode" value="marker"> <span><b>Measure the arm</b>, with the printed marker block. About 5 minutes, and it asks for GO four times. The result is only saved, not applied</span></label>
-    <p>If the left elbow rests on its stop, it first bends about 4° so a move can be planned. That has its own GO.</p>
+    <p>For marker collection, if the left elbow rests on its stop, it first bends about 4° so a move can be planned. That has its own GO.</p>
     <h3>Safety</h3>
     <label class="opt"><input type="checkbox" data-c="clear"> <span>Hands, cables and people are out of the arm's reach</span></label>
     <label class="opt"><input type="checkbox" data-c="beside"> <span>I am beside the arm and watching it</span></label>
@@ -72,6 +73,15 @@
     <h3><label for="gripN">Grip strength</label></h3>
     <div class="row"><span>Gentle</span><input type="range" id="gripN" min="10" max="35" step="5" value="20" aria-describedby="gripT"><span>Firm</span></div>
     <p id="gripT"></p>
+  </div>
+  <div id="rpAir" hidden>
+    <div id="airRoom"></div>
+    <div id="airRuler" hidden>
+      <h3>Ruler readings (mm)</h3>
+      <label>Outer tip <input id="outer" type="number" min="0.1" max="1000" step="any"></label>
+      <label>Inner tip <input id="inner" type="number" min="0.1" max="1000" step="any"></label>
+      <label>Motor centre <input id="motor" type="number" min="0.1" max="1000" step="any"></label>
+    </div>
   </div>
   <p id="rpMsg" role="status"></p>
   <pre id="rpLog" hidden></pre>

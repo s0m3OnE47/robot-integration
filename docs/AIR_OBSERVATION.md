@@ -1,0 +1,137 @@
+# First approach in the air (supervised height check)
+
+Studio mode **First approach in the air** (`studio/real_pick.py`, worker
+`scripts/observe_in_air.py`) is the physical check in condition 3 of
+`docs/PICKUP_LOCK.md`. It measures the open left hand at two stopped poses and asks a
+person for ruler readings. It never closes the gripper, never descends to the table
+and never releases the pickup lock. Same speed as today: 0.05 of the controller
+limits.
+
+## What has to be true before Start
+
+- The complete left-hand correction is installed and every part agrees
+  (`pipeline/hand_correction.py`, `scripts/preflight.py`: arm URDF, camera pose,
+  table, cuRobo files). A mix is refused before any motion.
+- Both arms are already powered and held; the left arm hangs and the left jaw is
+  already open between 84 and 88 mm (the observed open width is about 87.8 mm). The
+  right arm is watched to stay still and within 0.005 rad of its start pose.
+- The live Studio camera is already running. The mode does not start the robot
+  software, bend the elbow, run a dry pickup or restart a service.
+- Stop works from the first moment. Studio kills the worker and asks its stop helper
+  to cancel the active left-arm trajectory; the worker also watches Studio, the depth
+  updates and joint feedback, and cancels its own goal if they disappear.
+- The desk starts at the normal height, table top 247 mm (desk display 946), and must
+  be able to go down by 80 to 120 mm (100 mm requested, target top about 147 mm). At
+  the current desk setting, top 196.6 mm / display 896, the first camera check refuses
+  before the first GO; raise the desk to the normal height first. The low desk stays
+  low until the arm is confirmed hanging again.
+
+## Sequence
+
+1. **Normal-height look and plan, arm hanging.** Five camera frames measure the table
+   and a central patch; both must agree within 5 mm and with the 247 mm normal height
+   (allowing observed scatter), with tilt below 2°, plane rms below 4 mm and stable
+   slope. One visible remote is located from a fresh capture and a top-down
+   observation pose 75 mm above it is solved.
+2. **Whole path shown before moving.** Outbound legs `unfold`, `edge`, `above_home`,
+   `home`, `approach`; return legs `back_to_home`, `raise`, `back_over_edge`, `fold`,
+   `lower` are the exact reverse. Every leg is checked for speed and acceleration,
+   held-command continuity, both arms paired in MoveIt, command and settled encoder
+   limits (including the 1.533 rad J3 settled cap), every fit A, B and AB with the
+   observed start residual carried as a stress case, and the hanging arms clear the
+   whole volume swept by a 0 to 120 mm desk drop. A minimum predicted room of 40 mm
+   (the transit clearance) is required everywhere.
+3. **Lower the desk.** The operator lowers the desk; the camera must confirm a drop of
+   80 to 120 mm, including observed scatter, on both the plane and the central patch,
+   and the desk must stay still.
+4. **GO home.** The arm moves only to home and holds. Studio then waits at least
+   0.5 s and reads five simultaneous stationary samples of both arms' feedback, held
+   references and output, and both jaw openings. It saves the resting left encoder
+   angles, the jaw opening, the table measurement and the predicted heights above the
+   desk for three points: the outer fingertip front centre, the inner fingertip front
+   centre and the gripper motor centre (`[0, 0, -31] mm` in `openarm_left_hand`).
+   The operator reads all three with a ruler and enters them.
+5. **GO approach only if home passed.** All three home readings must be within 10 mm
+   of prediction (inclusive). If they are, a separate GO moves to the open-hand
+   observation pose about 75 mm above the remote, holds, records the same data and
+   asks for three more readings.
+6. **Return, separately.** Whether the readings passed or not, one more GO runs the
+   exact reverse path to hanging. A miss does not allow approach. Stop at any point
+   stops; there is no automatic return, and the desk must stay low.
+
+**Pass rule, fixed before the run:** all six readings (home and approach, three points
+each) within 10 mm of the corrected prediction. A pass saves `within_tolerance`; a
+miss saves `miss`; any interruption saves `incomplete`. Only a pass is evidence for
+opening Approach later; the pickup guard is unchanged.
+
+Evidence is written after every step to
+`outputs/air_observations/<timestamp>/observation.json`, including the stop
+postures, predictions, readings, errors, table summaries and completed legs. No room
+photos are stored by this worker.
+
+## Offline result on capture 20261228_022056
+
+The captured starting posture (simultaneous controller sample of 28 December) and the
+remote in that capture were planned at two desk heights with the corrected hand. Both
+are **reachable**, with the whole round trip and J3 below the 1.533 rad settled cap
+(largest settled J3: 1.3533 rad at a 247 mm desk, 1.3816 rad at a 196.6 mm desk;
+largest command J3 1.3119 / 1.3342 rad). The smallest predicted room per leg, in mm,
+lowest of fits A, B and AB (from `scripts/check_air_approach.py`):
+
+| leg | 247 mm desk top (normal) | 147 mm desk top (normal then lowered 100 mm) |
+|---|---:|---:|
+| unfold | 139.89 | 139.89 |
+| edge | 57.89 | 144.42 |
+| above_home | 98.11 | 198.11 |
+| home | 41.56 | 141.56 |
+| approach | 40.43 | 140.43 |
+| back_to_home | 40.43 | 140.43 |
+| raise | 41.56 | 141.56 |
+| back_over_edge | 98.11 | 198.11 |
+| fold | 57.89 | 144.42 |
+| lower | 139.89 | 139.89 |
+
+With the desk now at 196.6 mm the same route gives: unfold/lower 139.89, edge 100.78,
+above_home 148.51, home 91.96, approach and back_to_home 78.18, raise 91.96,
+back_over_edge 148.51, fold 100.78; lowered a further 100 mm, approach is 178.18 and
+the smallest leg is unfold/lower at 145.41. Paired MoveIt checks covered 8081 states
+at the 247 mm desk and 7864 at 196.6 mm (all three fits, both jaw states, both arms).
+
+Carrying the observed start residual (`[0.00537, -0.01515, -0.00751, 0.01321, 0.008,
+-0.00470, -0.01212] rad`) leaves at least 0.0266 rad joint margin and 42.14 mm room
+(smallest stress room) on the 247 mm round trip. These are sensitivity checks, not a
+bound on tracking during motion.
+
+## Offline checks run
+
+- `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
+  (by default uses the branch worktree's openarm_ros2 as the package root).
+- Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
+  leg, wrong desk height (247, 196.6, 167.01, 125, NaN), missing reading, reading just
+  outside 10 mm at home or approach, discontinuity and non-mirrored return, jaw and arm
+  bounds, paired fixtures. Exact reverse and synthetic saved predictions:
+  home outer 147.5, inner 147.5, motor 274.0 mm; approach outer 182.9, inner 182.9,
+  motor 309.4 mm at a 147 mm desk.
+- Loopback Studio HTTP test: each air stage accepts only its typed answer and token;
+  Stop at desk, home, read_home, approach, read_approach and return leaves the phase
+  stopped and the pickup lock intact. Ordinary GO is refused in this mode.
+- With `OPENARM_NO_MOTION=1` the worker refuses before preflight. No real robot command
+  was sent for any of these checks.
+
+## Limits and what is not verified yet
+
+- Not run on the real robot. All results are offline.
+- Motion-time tracking, stopping distance and the behaviour of the controller when
+  Stop cancels mid-leg are untested. The 0.005 rad stillness and 0.02 rad
+  predicted-vs-resting gates are acceptance gates for this observation, not measured
+  capabilities of the arm.
+- The 28 December raised-arm reading puts the motor centre up to 12 mm lower than the
+  correction predicts (see `docs/LEFT_HAND_CORRECTION.md`); the mode shows the motor
+  centre as a third reading so this can be seen directly.
+- Camera drop detection assumes the camera pose and table patch are valid and stable;
+  glare, mat movement or a person in the patch cause a refusal, not a retry.
+- Desk travel must reach 80 mm or more below the normal height. If the desk cannot,
+  the check refuses before GO. If the normal-height camera check does not confirm the
+  247 mm table within 5 mm, end the check with the arm hanging.
+- A passing result is one measurement at two poses with the arm stationary. It does
+  not validate grasps, descent, loaded hand deflection or any pickup.

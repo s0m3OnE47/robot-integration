@@ -144,7 +144,7 @@ def model_key() -> str:
     return h.hexdigest()[:16]
 
 
-def moveit_bimanual_check(client: Any, arm: str, *, stride: int = 4
+def moveit_bimanual_check(client: Any, arm: str, *, stride: int = 4, gravity=None
                           ) -> Callable[[str, Any], None]:
     """Bimanual collision check for a cuRobo leg, through MoveIt's ``/check_state_validity``.
 
@@ -159,7 +159,18 @@ def moveit_bimanual_check(client: Any, arm: str, *, stride: int = 4
         arr = np.asarray(qs, dtype=np.float64).reshape(-1, 7)
         if arr.size == 0:
             raise RuntimeError(f"{name}: empty joint path")
-        covered = sorted(set(list(range(0, len(arr), max(1, int(stride)))) + [len(arr) - 1]))
+        if gravity is not None and gravity.model.correction is not None:
+            from .table_guard import StaticScene, densify
+            dense, _ = densify(arr, StaticScene.load().clearance.max_step_rad)
+            for i, q in enumerate(dense):
+                read = q - gravity.predict(q).dq
+                for fit in gravity.model.correction.fits:
+                    if not client.state_valid(arm, gravity.model.link_joints(read, fit)):
+                        raise RuntimeError(f"{name} settled waypoint {i}/{len(dense)} collides in fit {fit.name}")
+            arr = dense
+            covered = range(len(arr))
+        else:
+            covered = sorted(set(list(range(0, len(arr), max(1, int(stride)))) + [len(arr) - 1]))
         for i in covered:
             if not client.state_valid(arm, arr[i]):
                 raise RuntimeError(

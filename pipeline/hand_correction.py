@@ -88,9 +88,13 @@ def _angle(A: np.ndarray, B: np.ndarray) -> float:
 def load(path: Path = DATA) -> Correction:
     raw = Path(path).read_bytes()
     d = json.loads(raw)
+    if d.get("arm") != "left" or d.get("aim") != "B" or set(d["fits"]) != {"B", "A", "AB"}:
+        raise ValueError("Need left fit B and both clearance cross-checks")
     names = [d["aim"]] + [n for n in d["fits"] if n != d["aim"]]
     fits = tuple(Fit(n, np.array(d["fits"][n]["delta_rad"], float), np.array(d["fits"][n]["bend_rad_Nm"], float))
                  for n in names)
+    if any(v.shape != (7,) or not np.isfinite(v).all() for f in fits for v in (f.delta, f.bend)):
+        raise ValueError("Incomplete or non-finite left correction")
     rpy = np.array(d["nominal_origin_rpy"], float).reshape(7, 3)
     # Every left origin turns about one of its own rpy axes only, so the offset is a change of that one number.
     turns = np.array([-np.array(axis, float) * off for axis, off in zip(AXES, fits[0].delta)])
@@ -168,6 +172,16 @@ def parts(root: Path = ROOT, *, curobo: Optional[Path] = None) -> Dict[str, str]
     look(calib / "hand_eye.yaml", lambda p: _camera_state(load_hand_eye(p)["T_base_cam"]))
     look(calib / "camera_mount.yaml", lambda p: _camera_state(body_to_camera_T(load_mount(p))))
     look(root / "config" / "static_scene.yaml", _table_state)
+    if curobo and CORRECTED in out.values():
+        import yaml
+        for suffix in ("", "_free"):
+            base = Path(curobo) / "robot" / ("openarm_left_v10" + suffix)
+            def configured(path):
+                urdf = Path(yaml.safe_load(path.read_text())["kinematics"]["urdf_path"])
+                if urdf.resolve() != path.with_suffix(".urdf").resolve():
+                    return UNKNOWN
+                return urdf_state(urdf.read_text())
+            look(base.with_suffix(".yml"), configured)
     for p in sorted((Path(curobo) / "robot").glob("openarm_left_v10*.urdf")) if curobo else []:
         look(p, lambda p: urdf_state(p.read_text()))
     return out

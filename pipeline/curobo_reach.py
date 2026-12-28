@@ -571,6 +571,13 @@ class CuroboReach:
         if idx:
             ta = time.perf_counter()
             sd, cd = self.collide(settled_q[idx])
+            if model.correction is not None:
+                # cuRobo knows B's constant origins. Test the other two
+                # bends as link configurations, never as controller angles.
+                for fit in model.correction.fits[1:]:
+                    alt = [model.link_joints(q_cmd[i] - gm.predict(q_cmd[i]).dq, fit) for i in idx]
+                    world, robot = self.collide(np.asarray(alt))
+                    sd, cd = np.maximum(sd, world), np.maximum(cd, robot)
             tm["collide_ms"] = (time.perf_counter() - ta) * 1e3
             for j, i in enumerate(idx):
                 free[i] = bool(sd[j] <= 0.0 and cd[j] <= 0.0)

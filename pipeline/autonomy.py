@@ -1484,7 +1484,8 @@ class MoveItExecutor(Executor):
         self.log(f"  moved {name} (joint goal)")
 
     def _execute(self, name: str, ok: bool, traj: Any, msg: str, *, timeout_s: float,
-                 before_send: Optional[Callable[[], None]] = None) -> None:
+                 before_send: Optional[Callable[[], None]] = None,
+                 monitor: Optional[Callable[[], None]] = None) -> None:
         """Join the plan to the held command, check the path that will really be sent, then send it."""
         import rclpy
         from action_msgs.msg import GoalStatus
@@ -1527,6 +1528,12 @@ class MoveItExecutor(Executor):
         self.last_leg_joints = []
         while not result_future.done():
             rclpy.spin_once(self.client, timeout_sec=0.05)
+            if monitor is not None:
+                try:
+                    monitor()
+                except Exception:
+                    handle.cancel_goal_async()
+                    raise
             q_now = self._read_joints()
             if q_now is not None:
                 self.last_leg_joints.append(q_now)

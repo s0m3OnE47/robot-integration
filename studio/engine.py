@@ -403,6 +403,14 @@ class Engine:
         Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
         real = self.real
         try:
+            if mode == "air":
+                # No automatic activation, elbow bend, dry pickup or service restart.
+                if self.services["camera"]["state"] != "ready":
+                    raise RuntimeError("First approach needs the live Studio camera already running")
+                if any(not row["ok"] for row in real.checks()):
+                    raise RuntimeError("Both arms must already be held")
+                real.run(mode)
+                return
             if mode not in ("lower", "marker"):
                 from pipeline.pickup_guard import require_pickup
                 require_pickup("left")
@@ -786,7 +794,8 @@ class Engine:
                     cmd="check", arm=ARM, home_left=self.home["left"], home_right=self.home["right"],
                     finger_open=FINGER_OPEN, table_top_z=self.table_z,
                     # the commanded path and the path the arm settles on, so both are collision-free
-                    legs=[{"name": n, "q": [*np.asarray(l.q, float), *(self.settled(ARM, q) for q in l.q)], "finger": ses.finger_q if n in ("lift", "return") else FINGER_OPEN}
+                    legs=[{"name": n, "q": [*np.asarray(l.q, float), *(self.models[ARM].link_joints(self.settled(ARM, q), fit) for q in l.q
+                          for fit in (self.models[ARM].correction.fits if self.models[ARM].correction else (None,)))], "finger": ses.finger_q if n in ("lift", "return") else FINGER_OPEN}
                           for n, l in legs.items()])
                 qa = np.asarray(legs["approach"].q, float)
                 om = self.moveit.call(cmd="plan", arm=ARM, start=qa[0], goal=qa[-1])

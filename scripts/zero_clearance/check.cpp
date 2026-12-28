@@ -10,7 +10,8 @@
 #include <string>
 
 int main(int argc, char** argv) {
-  if (argc != 3) return 2;
+  const bool paired = argc == 4 && std::string(argv[3]) == "--paired";
+  if (!paired && argc != 3) return 2;
   auto urdf = std::make_shared<urdf::Model>();
   auto srdf = std::make_shared<srdf::Model>();
   if (!urdf->initFile(argv[1]) || !srdf->initFile(*urdf, argv[2])) return 2;
@@ -44,15 +45,24 @@ int main(int argc, char** argv) {
   for (int i = 0; i < samples; ++i) {
     std::string name, arm;
     double grip;
-    if (!(std::cin >> arm >> name >> grip) || (arm != "left" && arm != "right")) return 2;
-    for (const std::string side : {"left", "right"}) {
-      if (!state.setToDefaultValues(side + "_arm", "hanging")) return 2;
-      state.setVariablePosition("openarm_" + side + "_finger_joint1", grip);
+    if (paired) {
+      // Both arms, their independently measured openings, and the bend already
+      // expressed in URDF coordinates. Encoder limits are checked separately.
+      arm = "both";
+      if (!(std::cin >> name)) return 2;
+    } else if (!(std::cin >> arm >> name >> grip) || (arm != "left" && arm != "right")) {
+      return 2;
     }
-    for (int j = 1; j <= 7; ++j) {
-      double angle;
-      if (!(std::cin >> angle)) return 2;
-      state.setVariablePosition("openarm_" + arm + "_joint" + std::to_string(j), angle);
+    for (const std::string side : {"left", "right"}) {
+      if (paired && !(std::cin >> grip)) return 2;
+      if (!paired && !state.setToDefaultValues(side + "_arm", "hanging")) return 2;
+      state.setVariablePosition("openarm_" + side + "_finger_joint1", grip);
+      if (!paired && side != arm) continue;
+      for (int j = 1; j <= 7; ++j) {
+        double angle;
+        if (!(std::cin >> angle)) return 2;
+        state.setVariablePosition("openarm_" + side + "_joint" + std::to_string(j), angle);
+      }
     }
     state.update();
     collision_detection::CollisionResult result;
@@ -60,7 +70,8 @@ int main(int argc, char** argv) {
     if (result.collision || !state.satisfiesBounds()) {
       ++failures;
       if (!reported.insert(arm + name).second) continue;
-      std::cerr << arm << " to " << name << ", finger travel " << 1000*grip << " mm";
+      std::cerr << arm << " to " << name;
+      if (!paired) std::cerr << ", finger travel " << 1000*grip << " mm";
       if (!state.satisfiesBounds()) std::cerr << " outside URDF limits";
       for (const auto& [pair, contacts] : result.contacts)
         std::cerr << " [" << pair.first << " / " << pair.second << "]";

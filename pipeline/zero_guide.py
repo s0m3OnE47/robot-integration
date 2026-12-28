@@ -90,6 +90,9 @@ def load_model(side):
         raise ValueError("URDF and reference disagree. Regenerate the kinematics chain first.")
     m = ChainModel(NOMINAL_URDF, arm=side)  # The encoder zeros are checked against the arm as designed.
     m.guide_hash = hashlib.sha256(NOMINAL_URDF.read_bytes()).hexdigest()
+    # Keep calibration on the design geometry. Screen permission to power a
+    # movement separately against the currently installed arm and stand.
+    m.movement_model = ChainModel(BIMANUAL_URDF, arm=side)
     m.guide_rest = jc.rest_pose(m)
     return m
 
@@ -501,6 +504,10 @@ def start_box(model):
     ends = []
     for j, (less, more) in enumerate(START_SLACK, 1):
         sign = 1
+        if j == 2 and getattr(getattr(model, "movement_model", None), "correction", None) is not None:
+            # The inward corner of the old start box can put the hand into
+            # the stand during J6/J7. A 3 degree minimum still fails fit A.
+            less = -4
         if j in (1, 2):
             sign = 1 if hand_direction(model, j, model.guide_rest, 1) in ("forward", "outward") else -1
         ends.append(sorted((model.guide_rest[j-1] - sign*less*D, model.guide_rest[j-1] + sign*more*D)))

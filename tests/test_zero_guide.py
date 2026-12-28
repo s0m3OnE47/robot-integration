@@ -443,7 +443,9 @@ def test_clearance_samples_cover_every_step_and_the_movement_test(model):
     assert np.allclose(poses["finish"], poses["centre5"])
     assert np.allclose(poses["finish"], poses["base"])
     cases = [(key, width) for arm, key, width, *_ in samples() if arm == model.arm]
-    assert {key for key, _ in cases} == {row.key for row in rows} | {f"test{j}" for j in range(1, 9)}
+    suffixes = ("", "_A", "_B", "_AB") if model.movement_model.correction else ("",)
+    assert {key for key, _ in cases} == {row.key for row in rows} | {
+        f"test{j}{suffix}" for j in range(1, 9) for suffix in suffixes}
     assert {width for key, width in cases if key == "open8"} == set(np.linspace(0., .044, 45))
     # The full sweeps are covered from stop to stop, and so is the way there from hanging.
     lo, hi = (np.array(v) for v in model.joint_limits())
@@ -723,8 +725,13 @@ def test_real_hanging_readings_of_the_left_arm():
     """2026-12-27: the arm hangs a little differently each time. Friction holds it there."""
     model = g.load_model("left")
     base = [.875, -.039, .007, .031, .02, -.008, -.008, -.008]
+    if model.movement_model.correction:
+        assert "Move J2 about 2° outward" in g.power_problem(model, base)
+        assert g.start_box(model)[1][1] == pytest.approx(model.guide_rest[1] - 4*g.D)
+        base[1] = -.08
     assert not g.power_problem(model, base)
     assert g.power_problem(model, [.825, *base[1:]]).startswith(
         "The arm must hang straight and clear first. Move J1 about 2° back")
-    assert "Move J2 about 1° outward" in g.power_problem(model, [base[0], -.02, *base[2:]])
+    expected = 3 if model.movement_model.correction else 1
+    assert f"Move J2 about {expected}° outward" in g.power_problem(model, [base[0], -.02, *base[2:]])
     assert "gripper" in g.power_problem(model, [*base[:7], -1.205])      # as the last step leaves it

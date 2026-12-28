@@ -33,6 +33,7 @@ AUTO = ["scripts/auto_session.py", "--instruction", f"pick up the {OBJECT}", "--
         "--llm", "none", "--speed", "0.05"]
 ELBOW = ["scripts/bend_elbow.py"]
 MODES = {
+    "air": ("First approach in the air", ["scripts/observe_in_air.py"]),
     "approach": ("Approach only", [*AUTO, "--stop-at", "pregrasp"]),
     "full": ("Full pickup", AUTO),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
@@ -186,7 +187,7 @@ class RealPick:
     def requirements(self, run: Dict[str, Any], mode: str = "full") -> List[Dict[str, Any]]:
         if time.time() - self._hw[0] > 1.5:
             self._hw = (time.time(), self.checks())
-        if mode in ("lower", "marker"):
+        if mode in ("lower", "marker", "air"):
             return self._hw[1]
         rows = self._hw[1] + [dry_run_ok(run)]
         if why := pickup_guard.refusal():
@@ -204,7 +205,7 @@ class RealPick:
             return "confirm all three safety points first"
         self._hw = (0.0, [])                                 # look again, not at the cached answer
         rows = self.requirements(run, mode)
-        if mode == "lower" and any(r.get("auto") and not r["ok"] for r in rows):
+        if mode in ("lower", "air") and any(r.get("auto") and not r["ok"] for r in rows):
             return NOT_HELD
         return next((r["fix"] for r in rows if not r["ok"] and not r.get("auto")), None)
 
@@ -234,7 +235,7 @@ class RealPick:
     def accept(self, mode: str) -> None:
         """Called when the request is accepted, so Stop works from the first moment."""
         self.stopped = self.touched = False
-        self.set(phase="starting", mode=mode, message="Starting", lines=[])
+        self.set(phase="starting", mode=mode, message="Starting", lines=[], air=None, result=None, again=False)
 
     def say(self, message: str) -> None:
         """What a step before the robot script does."""
@@ -268,6 +269,8 @@ class RealPick:
                 self.proc = subprocess.Popen(self.command(args or MODES[mode][1]), cwd=ROOT, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
+            if mode == "air":
+                self._watch_stop(self.proc, self.helper)
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
                      else "Checking the camera and planning the poses. The arm is not moving" if mode == "marker"
                      else "Checking, capturing and planning. The arm is not moving")
@@ -282,6 +285,16 @@ class RealPick:
                 self.stop("Studio was closed")
             if self.stopped:
                 pass                                          # stop() writes the result
+            elif code == 0 and mode == "air":
+                result = self.state.get("result")
+                if result in ("within_tolerance", "miss"):
+                    text = ("Six readings within 10 mm." if result == "within_tolerance" else
+                            "Measurement outside 10 mm. Check failed.")
+                    self.set(phase="done" if result == "within_tolerance" else "failed", raised=False,
+                             air=None, message=text + " Hanging confirmed. Pickup remains locked.")
+                else:
+                    code = 1
+                    self.fail("Incomplete observation. Keep the desk low")
             elif code == 0 and mode == "elbow":
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
@@ -306,7 +319,30 @@ class RealPick:
             self._close()
         return code == 0 and not self.stopped
 
+    def _watch_stop(self, proc, helper):
+        def watch():
+            while proc is self.proc and proc.poll() is None and not self.stopped:
+                if helper is None or helper.poll() is not None:
+                    self.stop("Lost Stop connection. Check the arm and keep the desk low")
+                    break
+                time.sleep(.1)
+        threading.Thread(target=watch, daemon=True).start()
+
     def _line(self, line: str) -> None:
+        if self.state["mode"] == "air":
+            if self.stopped:
+                return
+            if line.startswith("AIR "):
+                request = json.loads(line[4:])
+                self.set(phase="waiting_go", message=request["text"], air=request)
+                return
+            if line.startswith("AIR_END "):
+                self.set(result=line.split()[-1])
+                return
+            # No legacy free-text GO in this worker.
+            self.log(f"[arm] {line}")
+            self.set(lines=(self.state["lines"] + [line])[-300:])
+            return
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
         self.bump()
@@ -325,7 +361,29 @@ class RealPick:
             t.daemon = True
             t.start()
 
-    def go(self, grip: Any = None, again: bool = False) -> Optional[str]:
+    def _answer_air(self, answer):
+        from pipeline.air_observation import MOTION, valid_readings
+        request = self.state.get("air")
+        if not request or not isinstance(answer, dict) or answer.get("token") != request["token"]:
+            return "expired observation step"
+        stage, data = request["stage"], answer.get("data")
+        moving = stage in MOTION
+        if moving:
+            if not isinstance(data, dict) or set(data) != {"go"} or data["go"] is not True:
+                return "explicit GO required for this leg"
+        elif stage == "desk":
+            if not isinstance(data, dict) or set(data) != {"lowered"} or data["lowered"] is not True:
+                return "confirm the lowered desk first"
+        elif stage not in ("read_home", "read_approach") or not valid_readings(data):
+            return "enter all three ruler readings in mm"
+        self.touched |= moving
+        self.set(phase="moving" if moving else "checking", raised=self.state["raised"] or moving, air=None,
+                 message="Checking the desk and joints before moving" if moving else "Checking the measurement")
+        self.proc.stdin.write(json.dumps({"token": request["token"], "data": data}, allow_nan=False) + "\n")
+        self.proc.stdin.flush()
+        return None
+
+    def go(self, grip: Any = None, again: bool = False, *, air: Any = None) -> Optional[str]:
         """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper.
         ``again``: hold the block once more instead of going on, only where the script offers it."""
         with self.lock:
@@ -338,6 +396,10 @@ class RealPick:
                 return bad
             if self.helper is None or self.helper.poll() is not None:
                 return "the Stop button lost its connection to the arm. Start again"
+            if self.state["mode"] == "air":
+                return self._answer_air(air)
+            if air is not None:
+                return "observation is not active"
             close = "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
             self.touched = True                              # all of this before the answer: the next question can come at once
@@ -366,6 +428,7 @@ class RealPick:
             if not self.active() or self.stopped:
                 return {"ok": True, "idle": True}
             self.stopped, was, p = True, self.state["phase"], self.proc
+            self.state.update(phase="stopping", air=None)
             if p is not None:
                 for pid in descendants(p.pid):
                     try:

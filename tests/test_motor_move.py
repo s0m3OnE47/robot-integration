@@ -24,7 +24,7 @@ def model(request):
 def start(model):
     """Hanging as the real arm does: J2 a little outward, the elbow not quite straight."""
     q = np.r_[model.guide_rest, 0.]
-    q[1] += (-3 if model.arm == "left" else 3)*g.D
+    q[1] += (-5 if model.arm == "left" else 3)*g.D
     q[3] += 1*g.D
     return q
 
@@ -169,7 +169,7 @@ def program(monkeypatch, tmp_path):
         from sim_motors import SimBus
         model = g.load_model("left")
         q = np.r_[model.guide_rest, 0.]
-        q[1] -= 3*g.D
+        q[1] -= 5*g.D
         bus = SimBus(model, q, real_time=True)
         code = mm.main(bus=lambda iface: bus)
         json.dump([bool(bus.on.any()), bus.t], open({str(log)!r}, "w"))
