@@ -338,6 +338,7 @@ class SceneWatch:
         self.last_stat: Optional[Tuple[int, int]] = None
         self.used: set[str] = set()
         self.last_p1: Optional[np.ndarray] = None
+        self.last_depth: Optional[np.ndarray] = None
 
     def _validate(self, data: Any, stamp: int, now_ns: int) -> Tuple[np.ndarray, np.ndarray, Dict[str, Any]]:
         try:
@@ -475,6 +476,7 @@ class SceneWatch:
         self.last_stat = (int(st.st_ino), int(st.st_size))
         self.used.update((meta["depth_sha256"], meta["image_sha256"]))
         self.last_p1 = p1
+        self.last_depth = depth
         return depth, p1, meta
 
     def check(self, path: Path, *, now_ns: Optional[int] = None) -> Dict[str, Any]:
@@ -515,5 +517,5 @@ class SceneWatch:
         """Forget the previous session; callers must do this only when starting one."""
         self.last_mtime_ns = 0
         self.last_seq = self.last_frame_ts = None
-        self.last_path = self.last_meta = self.last_stat = self.last_p1 = None
+        self.last_path = self.last_meta = self.last_stat = self.last_p1 = self.last_depth = None
         self.used.clear()

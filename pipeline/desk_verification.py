@@ -176,6 +176,29 @@ def _checked_summary(frames, shift, initial=None) -> Dict[str, Any]:
     return d
 
 
+def check_low_frame(measured, low):
+    """One live frame must stay in the confirmed low window, using gate_frames scatter.
+
+    A single frame has no sample radius, so for both the plane and the central
+    patch the same rule is ``abs(value - low.median) + low.radius <= 5 mm``.
+    """
+    if not isinstance(low, dict) or not all(k in low for k in ("table_mm", "local_mm")):
+        raise DeskError("Low desk window is not confirmed")
+    for key in ("table_mm", "local_mm"):
+        try:
+            ref, value = low[key], float(measured[key])
+            median, radius = float(ref["median"]), float(ref["radius"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DeskError("Incomplete low desk measurement") from exc
+        if not all(math.isfinite(x) for x in (median, radius, value)) or radius < 0:
+            raise DeskError("Invalid low desk measurement")
+        if abs(value - median) + radius > DESK_DRIFT_MM:
+            raise DeskError(
+                f"Desk height changed during low phase: {key} {value:.1f} mm is outside "
+                f"the confirmed low window ({median:.1f} +- {DESK_DRIFT_MM - radius:.1f} mm)")
+    return measured
+
+
 def gate_frames(frames, initial=None, low=None):
     """Independent plane and central patch must each see the drop, including observed scatter."""
     d = _checked_summary(frames, -DROP_MM if initial else 0.0, initial)

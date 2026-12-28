@@ -31,7 +31,11 @@ limits.
   and `docs/AIR_CAMERA_CHECKS.md` for the camera/monitor interface. The worker
   checks `SceneWatch` and joint feedback during send and acceptance, during each
   leg, while waiting for the helper's rest proof after a leg, and while waiting
-  for operator answers.
+  for operator answers. Once the low desk stop is confirmed, every live check
+  also measures the current frame's desk plane and central patch and refuses a
+  height outside the confirmed low window, using the same 5 mm drift and observed
+  scatter rule as the stop gate. A rising desk cancels the active goal and blocks
+  continuation.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name.
@@ -264,7 +268,7 @@ confirming no motion is possible. Restart the services and verify
 
 ## Offline checks for this Stop and camera revision
 
-- `tests/test_stop_safety.py` (29 tests) and `tests/test_scene_guard.py` (13)
+- `tests/test_stop_safety.py` (29 tests) and `tests/test_scene_guard.py` (17)
   pass with fake processes and fake feedback. They cover every answer shape from
   the review (left only, zero or one cancelled, right only, empty, list, text,
   malformed JSON, no answer, timeout), the same case repeated while the first
@@ -272,8 +276,10 @@ confirming no motion is possible. Restart the services and verify
   controller reports a terminal result and both arms are still, helper kill and
   restart, durable latch across restart, browser-loss Stop over HTTP, a camera
   monitor failure during send/acceptance, a camera loss while waiting for the
-  helper's rest proof after a leg, the unchanged pickup lock, and the helper's
-  own scope refusal outside its systemd scope.
+  helper's rest proof after a leg, a rising desk during live monitoring, an
+  operator wait, a supervised send (which cancels the exact goal and blocks
+  continuation) and the rest-proof hold, the unchanged pickup lock, and the
+  helper's own scope refusal outside its systemd scope.
 - Isolated build check (throwaway copies, no live files): all six `openarm_ros2`
   packages build against a freshly built `openarm_can`; the regenerated five
   model artifacts are byte-identical to the branch; the native `guide_check`
