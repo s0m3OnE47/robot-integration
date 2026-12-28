@@ -379,7 +379,10 @@ def test_live_workflow_with_real_calibration_and_scene_files(monkeypatch, tmp_pa
         depth = plane_depth(z_mm, seq)
         ts = real_now()
         meta = scene_guard.scene_metadata(NS(sequence=seq, timestamp=ts), params, depth.shape)
-        np.savez(state['path'], depth=depth, bgr=bgr(seq), P1=P1, **meta)
+        tmp = state['path'].with_name(f"{state['path'].name}.{time.time_ns()}.tmp")
+        with tmp.open('wb') as fh:
+            np.savez(fh, depth=depth, bgr=bgr(seq), P1=P1, **meta)
+        tmp.replace(state['path'])
 
     monkeypatch.setattr('builtins.input', fake_input)
     monkeypatch.setattr(cli.sys, 'argv', ['verify_desk', '--live', str(directory)])
@@ -403,12 +406,17 @@ def test_live_workflow_with_real_calibration_and_scene_files(monkeypatch, tmp_pa
         real_sleep(.002)
         state['seq'] += 1
         if state['seq'] == 4:
-            state['path'].write_bytes(b'x')
+            tmp = state['path'].with_name(f"{state['path'].name}.{time.time_ns()}.tmp")
+            tmp.write_bytes(b'x')
+            tmp.replace(state['path'])
             return
         seq = state['seq']
         depth = plane_depth(247.0, seq)
         meta = scene_guard.scene_metadata(NS(sequence=seq, timestamp=real_now()), params, depth.shape)
-        np.savez(state['path'], depth=depth, bgr=bgr(seq), P1=P1, **meta)
+        tmp = state['path'].with_name(f"{state['path'].name}.{time.time_ns()}.tmp")
+        with tmp.open('wb') as fh:
+            np.savez(fh, depth=depth, bgr=bgr(seq), P1=P1, **meta)
+        tmp.replace(state['path'])
     monkeypatch.setattr(cli.time, 'sleep', corrupt_sleep)
     monkeypatch.setattr(cli.sys, 'argv', ['verify_desk', '--live', str(tmp_path / 'broken-check')])
     with pytest.raises(CameraError, match='corrupt|incomplete|unreadable'):

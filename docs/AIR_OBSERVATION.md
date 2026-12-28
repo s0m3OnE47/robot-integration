@@ -263,7 +263,7 @@ confirming no motion is possible. Restart the services and verify
 
 ## Offline checks for this Stop and camera revision
 
-- `tests/test_stop_safety.py` (27 tests) and `tests/test_scene_guard.py` (13)
+- `tests/test_stop_safety.py` (28 tests) and `tests/test_scene_guard.py` (13)
   pass with fake processes and fake feedback. They cover every answer shape from
   the review (left only, zero or one cancelled, right only, empty, list, text,
   malformed JSON, no answer, timeout), the same case repeated while the first

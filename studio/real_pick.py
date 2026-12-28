@@ -187,7 +187,7 @@ class RealPick:
         self._hw: Any = (0.0, [])
         self._worker_sock: Any = None
         self._stop_token: Optional[str] = None
-        self._stop_inflight = False
+        self._stop_inflight = 0
         self._page_lost = False
         self.watched_open: set[str] = set()
         self._helper_lock = threading.Lock()
@@ -430,7 +430,7 @@ class RealPick:
         if epoch != self._helper_epoch:
             return
         with self.lock:
-            if (not self.state.get("latch") or not self.stopped or getattr(self, "_stop_inflight", False)
+            if (not self.state.get("latch") or not self.stopped or getattr(self, "_stop_inflight", 0)
                     or not (self._helper_tripped and self._helper_proven)):
                 return
             self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep its power and bring-up on")
@@ -843,7 +843,7 @@ class RealPick:
             p = self.proc
             helper_ok = self._helper_alive()
             self.stopped = True
-            self._stop_inflight = True
+            self._stop_inflight += 1
             self._stop_token = token
             if was != "stopping":
                 self.state.update(phase="stopping", air=None, message="Stopping. Waiting for proof that the arm is still")
@@ -861,9 +861,13 @@ class RealPick:
             r = self._ask_stop()
         finally:
             with self.lock:
-                self._stop_inflight = False
+                self._stop_inflight = max(0, self._stop_inflight - 1)
         confirmed = (isinstance(r, dict) and r.get("kind") == "stop" and r.get("confirmed") is True and
                      r.get("answer") == token)
+        if not confirmed:
+            with self.lock:
+                if self._helper_tripped and self._helper_proven and not self.state.get("latch"):
+                    confirmed = True
         if confirmed:
             ended = r.get("ended") if isinstance(r.get("ended"), dict) else {}
             with self.lock:

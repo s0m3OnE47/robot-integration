@@ -85,6 +85,8 @@ def helper(tmp_path, monkeypatch):
     script.write_text(FAKE_HELPER)
     log = tmp_path / "helper.log"
 
+    made = []
+
     def make(mode="ok", health="", rest=True, command_tail=None):
         monkeypatch.setenv("FAKE_HELPER_MODE", mode)
         monkeypatch.setenv("FAKE_HELPER_HEALTH", health)
@@ -95,8 +97,15 @@ def helper(tmp_path, monkeypatch):
             if "stop_helper" in a[0]:
                 return [sys.executable, "-u", str(script)]
             return command_tail or [sys.executable, "-c", "print('Type GO and press Enter.', flush=True); import sys; sys.stdin.readline(); import time; time.sleep(60)"]
-        return real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: GREEN, command=command), log
-    return make
+        rp = real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: GREEN, command=command)
+        made.append(rp)
+        return rp, log
+    yield make
+    for rp in made:
+        try:
+            rp._discard_helper()
+        except Exception:
+            pass
 
 
 def armed(rp, phase="moving", raised=True):
