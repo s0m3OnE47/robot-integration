@@ -33,6 +33,18 @@ def live_depth(seq=0):
     return (0.54 + 0.10 * u / 640.0 + 0.06 * v / 400.0 + seq * 0.002).astype(np.float32)
 
 
+def live_desk_depth(height_mm, expected=None):
+    """Synthetic camera depth for a flat body-frame desk at the given height."""
+    expected = scene_guard.load_expected_camera() if expected is None else expected
+    P, T = expected.P1, expected.T_body_cam
+    R, c = T[:3, :3], T[:3, 3]
+    v, u = np.indices(expected.shape)
+    rays = np.stack([(u - P[0, 2]) / P[0, 0], (v - P[1, 2]) / P[1, 1],
+                     np.ones_like(u, dtype=float)], axis=-1)
+    t = (height_mm / 1000.0 - c[2]) / (rays @ R.T)[..., 2]
+    return t.astype(np.float32)
+
+
 def live_bgr(seq=0):
     v, u = np.indices((400, 640))
     return np.stack([(u + seq) % 256, (v + seq) % 256, ((u + v + seq) % 256)], axis=-1).astype(np.uint8)
@@ -361,6 +373,177 @@ def test_worker_monitor_uses_scene_guard_not_mtime(tmp_path, monkeypatch):
     path.unlink()
     with pytest.raises(GuardError, match="Lost Studio|missing|no fresh"):
         w2.monitor()
+
+
+def test_worker_live_monitor_enforces_confirmed_low_desk_window(tmp_path, monkeypatch):
+    expected = scene_guard.load_expected_camera()
+    params = live_params()
+    path = tmp_path / "scene.npz"
+    monkeypatch.setattr(worker, "LIVE", tmp_path)
+    low = {"table_mm": {"median": 147.0, "radius": 2.0},
+           "local_mm": {"median": 147.0, "radius": 2.0},
+           "normal": [0.0, 0.0, 1.0]}
+    write_live_scene(path, expected, params, 1, time.time(), depth=live_desk_depth(147.0, expected))
+    w = _fake_station(tmp_path, expected, params)
+    w.monitor()                                  # no low window armed yet
+    w.require_low_desk(low)
+    w.monitor()                                  # 147.0 within the confirmed window
+    write_live_scene(path, expected, params, 2, time.time(), depth=live_desk_depth(149.0, expected))
+    w.monitor()                                  # +2.0 mm plus 2 mm low scatter = 4 <= 5 mm
+    write_live_scene(path, expected, params, 3, time.time(), depth=live_desk_depth(150.1, expected))
+    with pytest.raises(GuardError, match="Desk height changed during low phase|low window"):
+        w.monitor()                              # 3.1 mm + 2 mm scatter > 5 mm
+    write_live_scene(path, expected, params, 4, time.time(), depth=live_desk_depth(247.0, expected))
+    with pytest.raises(GuardError, match="Desk height changed during low phase|low window"):
+        w.monitor()                              # desk rose back to normal height
+
+
+def test_worker_ask_refuses_desk_rising_during_operator_wait(tmp_path, monkeypatch):
+    expected = scene_guard.load_expected_camera()
+    params = live_params()
+    path = tmp_path / "scene.npz"
+    monkeypatch.setattr(worker, "LIVE", tmp_path)
+    write_live_scene(path, expected, params, 1, time.time(), depth=live_desk_depth(147.0, expected))
+    w = _fake_station(tmp_path, expected, params)
+    w.require_low_desk({"table_mm": {"median": 147.0, "radius": 0.0},
+                        "local_mm": {"median": 147.0, "radius": 0.0},
+                        "normal": [0.0, 0.0, 1.0]})
+    monkeypatch.setattr(worker.secrets, "token_hex", lambda n: "tok")
+    monkeypatch.setattr("builtins.print", lambda *a, **k: None)
+    monkeypatch.setattr(worker.sys, "stdin", io.StringIO('{"token": "tok", "data": {"go": true}}\n'))
+    waits = []
+    def select_then_rise(r, w_, x, timeout):
+        waits.append(1)
+        if len(waits) == 1:                      # the desk rises while the operator decides
+            write_live_scene(path, expected, params, 2, time.time(), depth=live_desk_depth(247.0, expected))
+        return ([], [], [])
+    monkeypatch.setattr(worker.select, "select", select_then_rise)
+    with pytest.raises(GuardError, match="Desk height changed during low phase|low window"):
+        w.ask("home", "question", {})
+    assert waits, "operator wait did not check the camera after the desk rose"
+
+
+def test_rising_desk_during_send_cancels_exact_goal_and_blocks_continuation(tmp_path, monkeypatch):
+    import sys
+    import types
+    from pipeline import supervised_goal
+    expected = scene_guard.load_expected_camera()
+    params = live_params()
+    path = tmp_path / "scene.npz"
+    monkeypatch.setattr(worker, "LIVE", tmp_path)
+    write_live_scene(path, expected, params, 1, time.time(), depth=live_desk_depth(147.0, expected))
+    w = _fake_station(tmp_path, expected, params)
+    w.require_low_desk({"table_mm": {"median": 147.0, "radius": 0.0},
+                        "local_mm": {"median": 147.0, "radius": 0.0},
+                        "normal": [0.0, 0.0, 1.0]})
+    os.environ.pop("OPENARM_SUPERVISOR_FD", None)
+    class Future:
+        def __init__(self, value=None): self.value, self.finished = value, False
+        def done(self): return self.finished
+        def result(self): return self.value
+    class CancelGoal:
+        class Request:
+            def __init__(self): self.goal_info = NS(goal_id=None)
+    class UUID:
+        def __init__(self, uuid=None): self.uuid = uuid
+    reqs = []
+    class Server:
+        def wait_for_service(self, timeout_sec=1.0): return True
+        def call_async(self, req):
+            reqs.append(list(req.goal_info.goal_id.uuid))
+            f = Future(NS(return_code=0, goals_canceling=[])); f.finished = True
+            return f
+    monkeypatch.setitem(sys.modules, "action_msgs", types.ModuleType("action_msgs"))
+    monkeypatch.setitem(sys.modules, "action_msgs.srv", NS(CancelGoal=CancelGoal))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs", types.ModuleType("unique_identifier_msgs"))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs.msg", NS(UUID=UUID))
+    clock = [0.0]
+    node = NS(create_client=lambda k, n: Server(), destroy_client=lambda s: None)
+    sent = Future()
+    action = NS(send_goal_async=lambda goal, goal_uuid=None: (setattr(sent, "uuid", goal_uuid.uuid), sent)[1])
+    calls = []
+    def monitor():
+        if len(calls) == 3:                      # 4th monitor call sees the desk risen
+            write_live_scene(path, expected, params, 2, time.time(), depth=live_desk_depth(247.0, expected))
+        calls.append(1)
+        w.monitor()
+    def spin(): clock[0] += .05
+    with pytest.raises(supervised_goal.Interrupted, match="Desk height changed during low phase") as err:
+        supervised_goal.run_goal(node, action, "left", object(), 60, spin, monitor, clock=lambda: clock[0])
+    assert "NOT confirmed" in str(err.value)
+    assert len(calls) == 4
+    assert reqs and all(u == sent.uuid for u in reqs)
+
+
+def test_rising_desk_during_rest_proof_hold_is_refused(tmp_path, monkeypatch):
+    import socket
+    import sys
+    import types
+    from pipeline import supervised_goal
+    expected = scene_guard.load_expected_camera()
+    params = live_params()
+    path = tmp_path / "scene.npz"
+    monkeypatch.setattr(worker, "LIVE", tmp_path)
+    write_live_scene(path, expected, params, 1, time.time(), depth=live_desk_depth(147.0, expected))
+    w = _fake_station(tmp_path, expected, params)
+    w.require_low_desk({"table_mm": {"median": 147.0, "radius": 0.0},
+                        "local_mm": {"median": 147.0, "radius": 0.0},
+                        "normal": [0.0, 0.0, 1.0]})
+    a, b = socket.socketpair()
+    monkeypatch.setenv(supervised_goal.FD, str(b.fileno()))
+    phase = {"rest": False}
+    def studio():
+        f = a.makefile("r")
+        first = f.readline().strip()
+        _, move = first.split()
+        a.sendall(f"OK {move}\n".encode())
+        second = f.readline().strip()
+        if second.startswith("rest "):
+            phase["rest"] = True
+            # The desk rises while the worker waits for the helper's rest proof.
+            write_live_scene(path, expected, params, 2, time.time(), depth=live_desk_depth(247.0, expected))
+            time.sleep(.4)
+            try:
+                a.sendall(f"OK {second.split()[1]}\n".encode())
+            except OSError:
+                pass
+    t = threading.Thread(target=studio, daemon=True)
+    t.start()
+    class Future:
+        def __init__(self, value=None): self.value, self.finished = value, True
+        def done(self): return self.finished
+        def result(self): return self.value
+    class CancelGoal:
+        class Request:
+            def __init__(self): self.goal_info = NS(goal_id=None)
+    class UUID:
+        def __init__(self, uuid=None): self.uuid = uuid
+    class Server:
+        def wait_for_service(self, timeout_sec=1.0): return True
+        def call_async(self, req):
+            raise AssertionError("no cancel expected after a successful trajectory result")
+    monkeypatch.setitem(sys.modules, "action_msgs", types.ModuleType("action_msgs"))
+    monkeypatch.setitem(sys.modules, "action_msgs.srv", NS(CancelGoal=CancelGoal))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs", types.ModuleType("unique_identifier_msgs"))
+    monkeypatch.setitem(sys.modules, "unique_identifier_msgs.msg", NS(UUID=UUID))
+    node = NS(create_client=lambda k, n: Server(), destroy_client=lambda s: None)
+    result = Future(NS(status=4, result=NS(error_code=0)))
+    handle = NS(accepted=True, get_result_async=lambda: result)
+    action = NS(send_goal_async=lambda goal, goal_uuid=None: Future(handle))
+    def monitor():
+        now = time.time()
+        stamp = NS(sec=int(now), nanosec=int((now % 1) * 1e9))
+        w.js.header = NS(stamp=stamp)
+        for msg in w.controllers.values():
+            msg.header = NS(stamp=stamp)
+        w.monitor()
+    try:
+        with pytest.raises(supervised_goal.Interrupted, match="Standstill not established") as err:
+            supervised_goal.run_goal(node, action, "left", object(), 60, lambda: None, monitor)
+        assert phase["rest"] and "Desk height changed during low phase" in str(err.value)
+    finally:
+        t.join(1)
+        a.close(); b.close()
 
 
 def test_worker_ask_keeps_checking_camera_while_waiting(tmp_path, monkeypatch):

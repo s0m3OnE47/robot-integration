@@ -38,9 +38,14 @@ time as proof of a fresh frame:
 
 `SceneWatch()` loads the expected local calibration and signed-off model by
 default. `SceneWatch.check(path)` is the interface for Stop/loss monitoring and
-for `StudioStation.monitor()`; `StudioStation.ask()` calls the same check while
-waiting up to the unchanged 120 s for an operator answer. `SceneWatch.read()` is
-used by capture loops and returns `None` while no newer fresh publication exists.
+for `StudioStation.monitor()`; `StudioStation.ask()`, `posture()` and the
+rest-proof hold use the same live check while waiting. Once the low desk stop is
+confirmed, each live frame is also measured with the calibrated camera transform
+and both the fitted plane and central patch must stay inside the confirmed low
+window under the same 5 mm drift and observed-scatter rule as `gate_frames()`.
+The limit is not relaxed; a desk rising above that window cancels the active goal
+and blocks continuation. `SceneWatch.read()` is used by capture loops and returns
+`None` while no newer fresh publication exists.
 
 **Deployment interface:** the camera worker, Studio worker and Stop must be
 restarted together. An old camera worker that does not write frame identity is

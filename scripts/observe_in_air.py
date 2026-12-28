@@ -70,6 +70,8 @@ class StudioStation:
 
         self.names = ARM_GROUPS
         self.scene_watch = scene_guard.SceneWatch()
+        self.low_desk = None
+        self._low_seq = None
         self.executor = executor
         self.session = desk_verification.Session(expected=self.scene_watch.expected)
         self.parent = os.getppid()
@@ -121,6 +123,26 @@ class StudioStation:
     def collisions(self, scene, rows):
         return paired(scene, rows, workspace=None, installed=True, checker=CHECKER)
 
+    def require_low_desk(self, low):
+        """Arm the confirmed low-desk window for every later live camera check."""
+        self.low_desk = low
+        self._low_seq = None
+
+    def check_scene(self):
+        """Scene freshness/identity, plus measured low-desk height when armed."""
+        meta = self.scene_watch.check(LIVE / "scene.npz")
+        low = getattr(self, "low_desk", None)
+        if low is not None and meta.get("frame_seq") != getattr(self, "_low_seq", None):
+            try:
+                measured = desk_verification.measure(
+                    self.scene_watch.last_depth, self.scene_watch.last_p1,
+                    self.scene_watch.expected.T_body_cam)
+            except (TypeError, ValueError) as exc:
+                raise GuardError(f"Desk height check failed: {exc}") from exc
+            desk_verification.check_low_frame(measured, low)
+            self._low_seq = meta.get("frame_seq")
+        return meta
+
     def ask(self, stage, text, details):
         token = secrets.token_hex(16)
         print("AIR " + json.dumps(dict(stage=stage, text=text, token=token, **details), allow_nan=False), flush=True)
@@ -130,7 +152,7 @@ class StudioStation:
                 raise GuardError("Studio disconnected")
             # Keep checking the live camera while waiting for the operator, not only
             # during a leg; the 120 s answer limit is unchanged.
-            self.scene_watch.check(LIVE / "scene.npz")
+            self.check_scene()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise GuardError("Observation timed out")
@@ -150,7 +172,7 @@ class StudioStation:
             self.executor._rclpy.spin_once(self.executor.client, timeout_sec=.05)
             if self.stopped():
                 raise GuardError("Studio disconnected")
-            self.scene_watch.check(LIVE / "scene.npz")
+            self.check_scene()
             if len(self.controllers) != 2 or self.js is None:
                 continue
             stamps = [stamp(m) for m in [*self.controllers.values(), self.js]]
@@ -172,7 +194,7 @@ class StudioStation:
     def monitor(self):
         if self.stopped():
             raise GuardError("Studio disconnected")
-        self.scene_watch.check(LIVE / "scene.npz")
+        self.check_scene()
         if set(self.controllers) != {"left", "right"} or self.js is None:
             raise GuardError("Missing joint feedback")
         # These subscriptions run on the executor's spin loop during the leg.

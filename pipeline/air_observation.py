@@ -31,6 +31,7 @@ class Station(Protocol):
     def collisions(self, scene, rows) -> int: ...
     def ask(self, stage: str, text: str, details: dict) -> dict: ...
     def follow(self, leg: air.Leg) -> None: ...
+    def require_low_desk(self, low: dict) -> None: ...
 
 
 def desk(frames, initial=None, low=None):
@@ -179,6 +180,9 @@ def observe(io: Station):
                evidence["normal"]) != {"lowered": True}:
             raise GuardError("Desk change not confirmed")
         low = sample(normal)
+        # Every later camera check must keep the measured plane and central patch
+        # inside this confirmed low window, not only the five-frame stops.
+        io.require_low_desk(low)
         unchanged(start, read(), start.held, start.left)
         # Guard the low desk at its upper observed height plus allowed drift.
         high = max(low[k]["median"]+low[k]["radius"] for k in ("table_mm", "local_mm")) + DESK_DRIFT_MM

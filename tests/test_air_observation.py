@@ -43,7 +43,11 @@ class StandIn:
         self.aborted = False
         self.count = 0
         self.data = {}
+        self.low_desk = None
         self.model = air.unfold.arm_model()
+
+    def require_low_desk(self, low):
+        self.low_desk = low
 
     def visit(self, event):
         if self.aborted:
@@ -110,6 +114,7 @@ def test_orientation_join_metrology_and_exact_reverse(path):
     assert result["completed"] == list(air.NAMES + air.BACK)
     assert result["normal"]["paired_states"] > 7500
     assert result["low"]["paired_states"] == result["normal"]["paired_states"]
+    assert fake.low_desk is not None and fake.low_desk["table_mm"]["median"] == 147
     for p in (result["normal"], result["low"]):
         assert max(r["settled_j3_max"] for r in p["legs"].values()) < 1.533
         assert all(r["stress_margin_rad"] > .01 for r in p["legs"].values())
