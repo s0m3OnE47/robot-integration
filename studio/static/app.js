@@ -221,6 +221,13 @@ $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
   else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
 };
+$('offClear').onclick = async () => {
+  const since = S.real.latch_since;
+  if (!confirm('1 of 2. Is the arm power physically switched off or unplugged? Press OK only if you checked it just now.')) return;
+  if (!confirm('2 of 2. Do both arms hang down freely, with nothing in either gripper? Press OK only if you see it now.')) return;
+  $('offClear').disabled = true;
+  try { await post('/api/real/power_off', { confirm: { power_off: true, both_hang_empty: true }, since }); } finally { $('offClear').disabled = false; }
+};
 const landmarks = ['outer', 'inner', 'motor'];
 $('rpGo').onclick = async () => {
   const a = S.real.air;
@@ -292,6 +299,7 @@ function real() {
   $('rpMsg').textContent = (r.name && ['approach','full'].includes(r.mode) ? r.name + ' · ' : '') + r.message; $('rpMsg').className = { failed: 'err', moving: 'warn', stopped: 'warn', done: 'ok' }[r.phase] || '';
   const b = S.robot, on = b.state === 'on';
   $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : b.limp ? 'Off, the arms are limp' : 'Off') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
+  $('offRow').hidden = !(r.latch && !r.active && b.state === 'off');
   $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
   const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
   $('weightOpen').disabled = r.active;

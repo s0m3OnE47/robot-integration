@@ -202,6 +202,9 @@ def make_handler(eng: Engine):
                 eng.real.accept(r["mode"], name, page=r.get("page"))
                 eng.jobs.put(("real", r["mode"]))
                 return self.js({"ok": True})
+            if self.path == "/api/real/power_off":           # clears an open Stop, touches no motor
+                why = eng.power_already_off(r.get("confirm"), r.get("since"))
+                return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
             if self.path in ("/api/robot/start", "/api/robot/stop"):
                 if eng.real.active():
                     return self.js({"error": "a real run is active. Stop it first"}, 409)

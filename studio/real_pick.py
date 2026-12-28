@@ -32,6 +32,7 @@ BLOCK_S = 900           # the same while measuring: the block has to be fetched 
 AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 CONFIRM = ("clear", "beside", "power")
+POWER_OFF = ("power_off", "both_hang_empty")            # the only two answers that recover an open Stop without the controller
 def pickup_args(mode: str, name: str) -> List[str]:
     name = object_name(name)
     return ["scripts/auto_session.py", "--studio-pick", "--instruction", f"pick up the {name}",
@@ -275,6 +276,33 @@ class RealPick:
                 self._clear_latch("Stop cleared: the robot software is off and both arms hang. "
                                   "Starting it again switches the motors on where they are")
                 self.state["phase"] = "idle"
+
+    def not_recoverable(self, since: Any) -> str:
+        """Why the open Stop named by ``since`` cannot be cleared by the operator's word on the arm power."""
+        with self.lock:
+            if not self.state.get("latch"):
+                return "There is no open Stop to clear"
+            if type(since) not in (int, float) or since != self.state.get("latch_since"):
+                return "This confirmation belongs to an older Stop. Look at the arms and confirm again"
+            if self.active() or self._stop_inflight:
+                return "A run or a Stop is still going on. Wait for its result"
+            if any(p is not None and p.poll() is None for p in (self.proc, self.helper)):
+                return "A robot job or the Stop helper of this Studio still runs"
+        return ""
+
+    def note_power_off(self, since: Any) -> str:
+        """Clear exactly that Stop. The caller has the operator's confirmations and saw all robot software off."""
+        with self.lock:                                      # a Stop pressed meanwhile renewed the record
+            if why := self.not_recoverable(since):
+                return why
+            try:
+                self._latch_file().unlink(missing_ok=True)
+            except OSError as e:
+                return f"The Stop record cannot be removed ({type(e).__name__}), so it stays"
+            self._clear_latch("Stop cleared: you confirmed that the arm power is off and that both arms hang empty. "
+                              "Nothing was sent to the motors and no other lock was opened")
+            self.set(phase="idle", raised=False)
+        return ""
 
     def note_page(self, page: Any = None) -> None:
         if isinstance(page, str) and 0 < len(page) <= 64:

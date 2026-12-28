@@ -66,6 +66,13 @@ stop and does not replace the E-stop. Without power or bring-up a raised arm fal
 an arm is raised or a robot job runs. Studio calls the arms limp only if the controller's own log says that it switched
 off both arms. After a crash or a kill it says "Motors not confirmed off". Its log is `outputs/studio/robot.log`.
 
+**Clear the open Stop** is the way out when somebody already switched the arm power off by hand, so no controller can
+prove anything any more. The button shows only while a Stop is open and the robot software is off. It asks two separate
+questions: is the arm power physically off, and do both arms hang freely with nothing in either gripper. Studio then
+only looks (user unit, processes, CAN packet counters) and keeps the Stop open if anything still runs, moves or cannot
+be read. It never starts, drives or asks a motor, and it opens no other lock: the pickup lock and an object that may
+still be held stay as they were. Do not use it while the arm power is on. Contract: `docs/AIR_OBSERVATION.md`.
+
 Tested offline with simulated controllers and fake feedback only (including the 28 review Stop cases and camera
 failure tests). Real stopping time, stopping distance and real controller late acceptance have not been measured:
 treat the Stop as unproven on the physical robot until the checks in `docs/AIR_OBSERVATION.md` are done.
