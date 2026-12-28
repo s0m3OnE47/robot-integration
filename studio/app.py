@@ -87,7 +87,7 @@ def make_handler(eng: Engine):
             try:
                 if p == "/api/state":
                     if hasattr(eng, "real") and hasattr(eng.real, "note_page"):
-                        eng.real.note_page()
+                        eng.real.note_page(q.get("page"))
                     return self.js(eng.snapshot())
                 if p == "/api/calibration":
                     return self.js(eng.calibration())

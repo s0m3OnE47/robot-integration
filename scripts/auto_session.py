@@ -81,8 +81,11 @@ class Session:
 
     def run(self, cmd: list, env=None, timeout=None) -> int:
         self.log(f"$ {' '.join(str(c) for c in cmd)}")
+        # Keep the Studio supervisor socket open for the child that talks to the arm.
+        fd = (env or os.environ).get("OPENARM_SUPERVISOR_FD", "")
+        extra = {"pass_fds": (int(fd),)} if fd.isdigit() else {}
         p = subprocess.Popen([str(c) for c in cmd], cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True, bufsize=1)
+                             stderr=subprocess.STDOUT, text=True, bufsize=1, **extra)
         t0 = time.time()
         for line in p.stdout:
             self.log("  " + line.rstrip())

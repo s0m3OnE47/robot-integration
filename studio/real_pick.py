@@ -267,7 +267,7 @@ class RealPick:
                 self.page_id = page
             if page == self.page_id:
                 self.last_page = time.time()
-        else:
+        elif self.page_id is None:
             self.last_page = time.time()
 
     def active(self) -> bool:
@@ -565,9 +565,8 @@ class RealPick:
         """Called when the request is accepted, so Stop works from the first moment."""
         self.stopped = self.touched = False
         self._stop_token = None
-        if page is not None:
-            self.page_id = page if isinstance(page, str) else None
-            self.last_page = time.time()
+        self.page_id = page if isinstance(page, str) and 0 < len(page) <= 64 else None
+        self.last_page = time.time()
         self.set(phase="starting", mode=mode, message="Starting", lines=[], air=None, result=None, again=False)
 
     def say(self, message: str) -> None:
@@ -586,7 +585,7 @@ class RealPick:
 
     def _watch_page(self, proc: Optional[subprocess.Popen], mode: str) -> None:
         while not self.stopped and self.active():
-            if self.page_id is not None and self.last_page and time.time() - self.last_page > self.PAGE_S:
+            if self.last_page and time.time() - self.last_page > self.PAGE_S:
                 with self.lock:
                     if (not self.stopped and not self._page_lost and self.active()
                             and time.time() - self.last_page > self.PAGE_S):

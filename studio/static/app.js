@@ -251,7 +251,7 @@ function real() {
 let ver = -1, failed = null;
 async function poll() {
   try {
-    const s = await get('/api/state'); S = s; real();
+    const s = await get('/api/state?page=' + pageId); S = s; real();
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
     const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span><span><span class="dot ${{ on: 'ready', off: '' }[s.robot.state] ?? 'loading'}"></span>Robot ${s.robot.state}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;
