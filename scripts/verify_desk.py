@@ -36,7 +36,8 @@ def controls():
     return data
 
 
-def capture(session, transforms, xy):
+def capture(session, transforms, xy, tick=None):
+    """Five fresh frames. ``tick`` runs on every poll and may raise to abandon the capture."""
     scene = Path(os.environ.get('OPENARM_STUDIO_LIVE', '/dev/shm/openarm_studio')) / 'scene.npz'
     settings = controls()
     after = time.time_ns()
@@ -44,6 +45,8 @@ def capture(session, transforms, xy):
     frames = []
     warmup = True  # discard first publication in case inference was in flight
     while len(frames) < 5:
+        if tick is not None:
+            tick()
         if time.monotonic() > deadline:
             raise TimeoutError('need five fresh Studio depth frames, keep live 3D visible')
         time.sleep(.35)
@@ -65,6 +68,29 @@ def capture(session, transforms, xy):
 def _transform_digest(T):
     raw = json.dumps(np.asarray(T, float).reshape(4, 4).tolist(), separators=(',', ':')).encode()
     return hashlib.sha256(raw).hexdigest()
+
+
+def stop_report(session, session_id, height_mm, reports, frames, transforms, xy, candidate_used=False):
+    """One hash-chained stop report; ``reports`` are the earlier stops of the same session."""
+    shift = height_mm - (reports[0]['height_mm'] if reports else height_mm)
+    start = reports[0]['summary'] if reports else {}
+    return dict(
+        session_id=session_id,
+        stop=len(reports) + 1,
+        timestamp_ns=time.time_ns(),
+        height_mm=height_mm,
+        physical_change_mm=shift,
+        xy_mm=list(xy),
+        frames=frames,
+        settings_shape_P1=session.settings,
+        summary={k: summarize([f[k] for f in frames], shift, start.get(k)) for k in transforms},
+        transforms={k: np.asarray(t).tolist() for k, t in transforms.items()},
+        calibration_sha256=session.expected.calib_sha256,
+        model_sha256=session.expected.model_sha256,
+        T_body_cam_sha256=_transform_digest(transforms['stored']),
+        candidate_used=candidate_used,
+        previous_report_sha256=report_digest(reports[-1]) if reports else None,
+    )
 
 
 def _load_reports(directory):
@@ -112,7 +138,6 @@ def main():
           'do not place a ruler, hand or other object under the arms or in the camera patch.', flush=True)
     session = Session(expected=expected)
     session_id = time.strftime('%Y%m%dT%H%M%S', time.localtime()) + '-' + secrets.token_hex(4)
-    start = {}
     heights = []
     reports = []
     while True:
@@ -123,32 +148,14 @@ def main():
         heights.append(h)
         shift = h - heights[0]
         frames = capture(session, transforms, args.xy)
-        stats = {k: summarize([f[k] for f in frames], shift, start.get(k)) for k in transforms}
-        report = dict(
-            session_id=session_id,
-            stop=len(heights),
-            timestamp_ns=time.time_ns(),
-            height_mm=h,
-            physical_change_mm=shift,
-            xy_mm=list(args.xy),
-            frames=frames,
-            settings_shape_P1=session.settings,
-            summary=stats,
-            transforms={k: t.tolist() for k, t in transforms.items()},
-            calibration_sha256=expected.calib_sha256,
-            model_sha256=expected.model_sha256,
-            T_body_cam_sha256=_transform_digest(stored),
-            candidate_used=args.candidate is not None,
-            previous_report_sha256=report_digest(reports[-1]) if reports else None,
-        )
+        report = stop_report(session, session_id, h, reports, frames, transforms, args.xy,
+                             candidate_used=args.candidate is not None)
         path = args.live / f'stop-{len(heights):02}.json'
         path.write_text(json.dumps(report, indent=2, allow_nan=False))
         reports.append(report)
-        print(json.dumps(stats, indent=2))
+        print(json.dumps(report['summary'], indent=2))
         if len(heights) > 1 and shift == 0:
             break
-        if not start:
-            start = stats
 
     verification = verify_session(reports, expected=expected)
     verification['candidate_diagnostic_only'] = bool(args.candidate)
