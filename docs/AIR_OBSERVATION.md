@@ -36,6 +36,10 @@ limits.
   height outside the confirmed low window, using the same 5 mm drift and observed
   scatter rule as the stop gate. A rising desk cancels the active goal and blocks
   continuation.
+- The desk was initialized once with **Initialize desk** in Studio (`studio/README.md`). Studio refuses Start without a
+  valid saved setup, and the worker checks it again, with the present camera settings. The live desk heights must also
+  agree with the saved ones within 5 mm, including scatter. This is an extra limit only: the saved setup never replaces a live
+  check, a GO or the lowering in this run.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name.
@@ -65,7 +69,7 @@ limits.
    observed start residual carried as a stress case, and the hanging arms clear the
    whole volume swept by a 0 to 120 mm desk drop. A minimum predicted room of 40 mm
    (the transit clearance) is required everywhere.
-3. **Lower the desk.** The operator lowers the desk; the camera must confirm a drop of
+3. **Lower the desk.** The operator sets the desk display to 846 mm (100 mm lower); the camera must confirm a drop of
    80 to 120 mm, including observed scatter, on both the plane and the central patch,
    and the desk must stay still. Each stop requires five new valid frames from the
    expected calibrated camera; an unobstructed local patch and calibration identity

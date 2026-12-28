@@ -8,7 +8,7 @@ import subprocess
 
 import pytest
 
-REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm_pick\.zsh|\bsystemd-run\b|\bsystemctl\b|openarm-can-|\bip link set\b|\bcan(send|gen|play)\b")
+REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm_pick\.zsh|\bsystemd-run\b|\bsystemctl\b|openarm-can-|\bip link set\b|\bcan(send|gen|play)\b|(^|/)ssh ")
 
 
 @pytest.fixture(autouse=True)

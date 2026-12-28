@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from studio.desk import BUSY as DESK_BUSY, DeskControl
 from studio.real_pick import RealPick, dry_run_ok, hardware
 from studio.robot import Robot
 
@@ -194,6 +195,7 @@ class Engine:
         self.version = 0
         self.real = RealPick(self.log, self._bump)
         self.robot = Robot(self.log, self._bump)
+        self.desk = DeskControl(self)
         self._reset("none", "")
         self._load_params(RUNS / RECORDED)                  # calibration only: no old scene is shown at start
 
@@ -256,6 +258,8 @@ class Engine:
         s["real"] = {**real.state, "lines": real.state["lines"][-40:], "active": real.active(),
                      "requirements": real.requirements(self.run)}
         s["robot"] = self.robot.status()
+        if hasattr(self, "desk"):
+            s["desk"] = jsonable(self.desk.view())
         try:
             s["live"] = json.loads((LIVE / "info.json").read_text())
         except (OSError, ValueError):
@@ -341,6 +345,8 @@ class Engine:
             self.service("planner", "error", f"{type(e).__name__}: {e}")
 
     def stop_services(self) -> None:
+        if hasattr(self, "desk"):
+            self.desk.cancel("The camera was switched off")
         for name in ("camera", "moveit"):
             c = getattr(self, name)
             if c is not None:
@@ -404,7 +410,10 @@ class Engine:
 
         Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
         real = self.real
+        desk = getattr(self, "desk", None)
         try:
+            if desk is not None and desk.active():
+                raise RuntimeError(DESK_BUSY)
             if mode == "weigh":
                 self.weight.run()
                 return
@@ -414,6 +423,8 @@ class Engine:
                     raise RuntimeError("First approach needs the live Studio camera already running")
                 if any(not row["ok"] for row in real.checks()):
                     raise RuntimeError("Both arms must already be held")
+                if desk is not None and (why := desk.require()):
+                    raise RuntimeError(why)
                 real.run(mode)
                 return
             if mode not in ("lower", "marker"):

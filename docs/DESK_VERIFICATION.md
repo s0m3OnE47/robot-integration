@@ -1,5 +1,8 @@
 # Measure standing desk travel with Studio
 
+For normal use press **Initialize desk** in Studio instead (`studio/README.md`, `docs/DESK_INITIALISATION.md`). It is done once and
+is what the air check needs. The command below is for diagnosis; its reports do not initialize the desk.
+
 Useful only if the camera and shoulder stay fixed while the desktop moves independently. If the robot rides the desk, measure shoulder-to-top distance at each stop instead. No relative change means no depth-scale test. Desk display changes alone test agreement with its readout. Check travel independently against a fixed reference and note instrument precision.
 
 Keep the robot stationary, pickup locked and the desk path clear of arms, cables and other obstacles throughout, including return. Do not proceed if clearance is uncertain. This script cannot check the path. It never commands motion, changes controls, starts services, touches want_depth, reads table_live.json or approves a pickup.

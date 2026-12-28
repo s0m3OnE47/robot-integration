@@ -7,6 +7,7 @@ import os
 import secrets
 import select
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -62,6 +63,24 @@ def pair(controllers, js, names):
     return air.Posture(*arms, *(2000*positions[names[a]["gripper_joint"]] for a in ("left", "right")))
 
 
+def saved_desk(expected):
+    """The one-time desk setup, checked again here. Only a reference: every live desk check still runs."""
+    from studio.desk_session import DeskSession
+    try:
+        session = DeskSession()
+        session.verified_profile()               # the file first: a missing setup needs no camera to say so
+        try:
+            now = verify_desk.controls()
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise GuardError(f"Camera settings cannot be checked against the desk setup: {exc}") from exc
+        profile = session.verified_profile(now)
+    except desk_verification.DeskError as exc:
+        raise GuardError(f"Desk setup: {exc}. Press Initialize desk in Studio once") from exc
+    if (profile["calibration_sha256"], profile["model_sha256"]) != (expected.calib_sha256, expected.model_sha256):
+        raise GuardError("Desk setup belongs to another camera calibration. Press Reinitialize desk in Studio")
+    return profile
+
+
 class StudioStation:
     def __init__(self, executor):
         from control_msgs.msg import JointTrajectoryControllerState
@@ -72,6 +91,7 @@ class StudioStation:
         self.scene_watch = scene_guard.SceneWatch()
         self.low_desk = None
         self._low_seq = None
+        self.saved_desk = saved_desk(self.scene_watch.expected)
         self.executor = executor
         self.session = desk_verification.Session(expected=self.scene_watch.expected)
         self.parent = os.getppid()

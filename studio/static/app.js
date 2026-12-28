@@ -180,7 +180,7 @@ let weighing = null;
 const pageId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 setInterval(() => { post('/api/real/beat', { page: pageId }); }, 500);
 const badStop = () => { const r = S?.real || {}; return !!(r.latch || (r.phase === 'failed' && /STOP WAS NOT CONFIRMED|Stop was not confirmed/i.test(r.message || ''))); };
-const needStop = () => !!(S?.real.active || S?.real.latch || badStop());
+const needStop = () => !!(S?.real.active || S?.real.latch || S?.desk?.active || badStop());
 const checks = () => [...document.querySelectorAll('#rp [data-c]')], mode = () => weighing ? 'weigh' : document.querySelector('#rp [name=mode]:checked').value;
 const stopArm = async () => {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), 8000);
@@ -241,8 +241,12 @@ $('rpAgain').onclick = () => { $('rpAgain').disabled = true; post('/api/real/go'
 const gripText = () => { const n = +$('gripN').value; $('gripT').textContent = `About ${n} N per finger, like the weight of ${num(n / 10, 1)} kg. Calculated, not measured. Used the next time the gripper closes.`; };
 $('gripN').value = localStorage.getItem('grip') || 20; $('gripN').oninput = () => { localStorage.setItem('grip', $('gripN').value); gripText(); }; gripText();
 $('rp').onchange = () => real();
+function deskRow() {                          // the air check uses the saved desk setup, the server checks it again
+  if (mode() !== 'air' || !S.desk) return [];
+  return [{ ok: S.desk.saved.state === 'valid', text: 'Desk initialized at 946 and 846 mm', fix: 'Do this once: close this window and press Initialize desk' }];
+}
 function real() {
-  const r = S.real, low = ['lower', 'weigh', 'air'].includes(mode()), req = r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const r = S.real, low = ['lower', 'weigh', 'air'].includes(mode()), req = [...r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), ...deskRow()], can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
   const isWeight = r.active ? r.mode === 'weigh' : !!weighing;
   ['pickTitle','pickOptions','pickInfo','robB'].forEach(id => $(id).hidden = isWeight);
   $('weighTitle').hidden = $('weighInfo').hidden = !isWeight;
@@ -262,7 +266,7 @@ function real() {
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   const bad = badStop(), stopOn = r.active || r.latch || bad;
   $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
-  $('stop').hidden = $('rpStop').hidden = !stopOn; $('rpForm').hidden = r.active || stopOn; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || !releaseOk || S.busy || r.latch || bad || !checks().every((c) => c.checked);
+  $('stop').hidden = !needStop(); $('rpStop').hidden = !stopOn; $('rpForm').hidden = r.active || stopOn; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.desk?.active || !releaseOk || S.busy || r.latch || bad || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
@@ -294,16 +298,16 @@ function real() {
   $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : 'Off, the arms are limp') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
   $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
   const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
-  $('weightOpen').disabled = r.active;
+  $('weightOpen').disabled = r.active; $('deskOpen').disabled = r.active;
   if (r.active && !$('rp').open) {
-    $('weight').close();
+    $('weight').close(); $('desk').close();
     $('rp').showModal();
   }
 }
 let ver = -1, failed = null;
 async function poll() {
   try {
-    const s = await get('/api/state?page=' + pageId); S = s; real();
+    const s = await get('/api/state?page=' + pageId); S = s; real(); dispatchEvent(new CustomEvent('studio-state', { detail: s }));
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
     const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span><span><span class="dot ${{ on: 'ready', off: '' }[s.robot.state] ?? 'loading'}"></span>Robot ${s.robot.state}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;
@@ -316,7 +320,7 @@ async function poll() {
       const tk = s.has_traj ? s.run.started + '-' + s.run.id : ''; if (tk !== trajKey) { trajKey = tk; wipe(G.path); traj = s.has_traj ? await get('/api/trajectory') : null; $('phases').innerHTML = ''; if (traj?.t?.length) { G.path.add(tube(traj.tcp.map((a) => [a[3], a[7], a[11]]), 0xff8f3a, .0024)); $('phases').innerHTML = traj.phases.map((p) => `<div style="flex:${p.t1 - p.t0} 0 0" title="${p.name}">${p.name}</div>`).join(''); t = 0; show(0); } else { $('clock').textContent = '0.0 s'; pose(await get('/api/pose')); const o = G.object.children[0]; if (o) o.matrix.identity(); } }
       marks(); render();
     }
-  } catch (e) { $('services').innerHTML = '<span><span class="dot error"></span>Studio is not running</span>'; console.error(e); }
+  } catch (e) { dispatchEvent(new CustomEvent('studio-state')); $('services').innerHTML = '<span><span class="dot error"></span>Studio is not running</span>'; console.error(e); }
   setTimeout(poll, S?.busy ? 300 : 800);
 }
 window.studio = { show, get state() { return S; }, get traj() { return traj; } };

@@ -29,6 +29,30 @@ in the MoveIt check.
 
 By hand, with the models loaded at once: `Grounded-SAM-2/.venv/bin/python -u -m studio.app` (stop the service first).
 
+## Initialize desk (once)
+
+The button **Initialize desk** at the top measures the desk with the camera and saves the result. It is needed only
+before **First approach in the air**. Nothing in it moves the arm or the desk: you move the desk with its own control.
+
+1. Load the models, so that the camera is live. The 3D tab does not have to be open.
+2. Tick the three boxes: the desk path is clear, both arms hang empty and still, no robot job runs. The heights show only then.
+3. Desk display **946 mm**, press **Measure**.
+4. Desk display **846 mm**, press **Measure**. Two separate measurements run by themselves. Do not move the desk.
+5. Back to **946 mm**, press **Measure**. The page shows "Desk is initialized".
+
+After that the button says **Reinitialize desk**. The setup stays saved after closing the page, restarting the Studio or
+restarting the computer. Do it again only when the page says the saved setup cannot be used (the camera calibration
+changed or the file is damaged), or when the camera, head, shoulder mount or desk was moved. A changed camera setting is
+found when the air check starts.
+
+- **Cancel setup** or **STOP ARM** ends it at once. So does a closed page, a stopped camera or a failed measurement: start again at 946 mm.
+  The first measurement of a new setup retires the old one, so an unfinished repeat leaves the desk not initialized.
+- While it runs, no robot job can start, and it cannot start while one runs or while a Stop is not confirmed.
+- **The saved setup is not proof of where the desk is now.** The air check still needs the desk at 946 mm, one lowering to
+  846 mm in that run and the live camera check at both heights. It only no longer asks for the setup or for typed heights.
+
+Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
+
 ## Pick up for real
 
 One press on **Start** runs the whole routine for the remote control, at 5 % speed. No terminal is needed. The motion
@@ -100,9 +124,10 @@ lines on both images to check the rectification. They are off by default and are
 - `camera_worker.py`: the existing perception server plus a live preview
 - `moveit_worker.py`, `moveit.zsh`: isolated MoveIt 2
 - `real_pick.py`: conditions, start, GO and stop of a real run
+- `desk.py`: the Initialize desk button: who may start it, when it must end. `desk_session.py`: the measurement and the saved file
 - `robot.py`: starts, watches and stops the robot software
 - `stop_helper.py`, `robot.zsh`: stay connected to the controllers and cancel all goals
 - `openarm-studio.service`: the user service
 - `static/`: the page. `static/vendor/` holds three.js (MIT licence, included)
 
-Logs are in `outputs/studio/`. Tests: `python3 -m pytest tests/test_studio.py -q`.
+Logs are in `outputs/studio/`. Tests: `python3 -m pytest tests/test_studio.py tests/test_studio_desk.py -q`.

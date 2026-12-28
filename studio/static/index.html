@@ -7,6 +7,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="weight.css">
+<link rel="stylesheet" href="desk.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -15,6 +16,7 @@
   <span class="safe" id="safe">Arm not moving</span>
   <div id="services"></div>
   <button type="button" id="weightOpen">Weight</button>
+  <button type="button" id="deskOpen">Initialize desk</button>
   <form id="run">
     <label for="prompt">Object</label>
     <input id="prompt" value="remote control" maxlength="80" autocomplete="off" spellcheck="false">
@@ -52,6 +54,32 @@
   </aside>
 </main>
 <dialog id="weight" aria-labelledby="wtTitle"></dialog>
+<dialog id="desk" aria-labelledby="dkT">
+  <h2 id="dkT">Initialize desk</h2>
+  <p>You move the desk with its own buttons, the camera checks each height. Studio moves neither the desk nor the arms.</p>
+  <div class="dkPair">
+    <section id="dkSaved"><h3>Saved setup</h3><b id="dkSavedT"></b><p id="dkSavedN"></p></section>
+    <section><h3>Desk now</h3><b id="dkNowT"></b><p id="dkNowN"></p></section>
+  </div>
+  <ol id="dkSteps" aria-label="Desk display heights"></ol>
+  <p id="dkEnd" role="status" hidden></p>
+  <div id="dkAsk">
+    <h3>Before you start</h3>
+    <label class="opt"><input type="checkbox" data-d="path"> <span>The whole way of the desk is clear, up and down: no arm, cable, person or object</span></label>
+    <label class="opt"><input type="checkbox" data-d="arms"> <span>Both arms hang still and both hands are empty</span></label>
+    <label class="opt"><input type="checkbox" data-d="idle"> <span>No robot job is running, also not in a terminal</span></label>
+  </div>
+  <div id="dkRun" role="status" hidden>
+    <span>Set the desk display to</span>
+    <strong id="dkGoal"></strong>
+    <p id="dkDo"></p>
+    <progress id="dkBar" aria-label="Camera is measuring" hidden></progress>
+  </div>
+  <p id="dkBlock" class="warn"></p>
+  <p id="dkFail" class="err" role="alert"></p>
+  <p id="dkLost" class="err" role="alert"></p>
+  <div class="row"><button type="button" id="dkClose">Close</button><button type="button" id="dkCancel" hidden>Cancel setup</button><button type="button" class="primary" id="dkStart">Start setup</button><button type="button" class="primary" id="dkGo" hidden></button><button type="button" id="dkStop" hidden>STOP ARM</button></div>
+</dialog>
 <dialog id="rp" aria-labelledby="rpT">
   <h2 id="rpT"><span id="pickTitle">Pick up the <span data-object></span> for real</span><span id="weighTitle" hidden></span></h2>
   <p id="pickInfo">The left arm moves at 5 % speed, and only after you press GO. Pickup stays locked during and after the height check. Once it is unlocked, one press on Start does it all: robot software, live dry run, a fresh measurement and the plan.</p>
@@ -63,7 +91,7 @@
     <p id="weighInfo" hidden></p>
     <div id="pickOptions">
     <h3>Move</h3>
-    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, clear desk travel and the remote at normal desk height. No automatic start or elbow bend.</span></label>
+    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, clear desk travel, and the desk with the remote on it at 946 mm. Uses the saved desk setup. During the check you set the desk to 846 mm once, and back to 946 mm after the arm hangs again. No automatic start or elbow bend.</span></label>
     <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the <span data-object></span>. Locked pending verification</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the <span data-object></span>, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
@@ -106,5 +134,6 @@
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 <script type="module" src="weight.js"></script>
+<script type="module" src="desk.js"></script>
 </body>
 </html>

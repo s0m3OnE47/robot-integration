@@ -21,12 +21,16 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from studio.desk import BUSY as DESK_BUSY
+from studio.desk_session import DeskError
 from studio.engine import LIVE, ROOT, STAGES, Engine, jsonable
 from studio.real_pick import CONFIRM, OBJECT, object_name
 
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
           "depth": "ffs/depth.png", "disp": "ffs/disp.png"}
+# Each of these checks that nothing else runs and then starts something. One at a time, so two requests cannot both pass.
+STARTS = ("/api/run", "/api/real/start", "/api/robot/start", "/api/release", "/api/start", "/api/desk/start")
 
 
 def robot_model() -> bytes:
@@ -53,6 +57,8 @@ def robot_model() -> bytes:
 
 def make_handler(eng: Engine):
     cache = {}
+    gate = threading.Lock()
+    desk = getattr(eng, "desk", None)
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -152,6 +158,27 @@ def make_handler(eng: Engine):
                     return self.js({"error": str(exc)}, 400)
             if getattr(getattr(eng, "weight", None), "demo", False):
                 return self.js({"error": "Offline weight demo only"}, 403)
+            if self.path.startswith("/api/desk/") and desk is None:
+                return self.js({"error": "not found"}, 404)
+            if self.path not in STARTS:                      # Stop and Cancel never wait for a start
+                return self.act(r)
+            seen = desk.epoch if desk else 0
+            with gate:
+                if desk and self.path != "/api/desk/start" and desk.active():
+                    return self.js({"error": DESK_BUSY}, 409)
+                return self.act(r, seen)
+
+        def act(self, r: dict, seen: int = 0) -> None:
+            if self.path == "/api/desk/cancel":
+                return self.js({"ok": True, "cancelled": desk.cancel()})
+            if self.path in ("/api/desk/start", "/api/desk/capture"):
+                try:
+                    if self.path.endswith("start"):
+                        return self.js({"ok": True, "token": desk.start(r.get("confirm"), seen)})
+                    desk.capture(r.get("token"), r.get("stage"), r.get("height_mm"))
+                    return self.js({"ok": True})
+                except DeskError as exc:
+                    return self.js({"error": str(exc)}, 409)
             if self.path == "/api/run":
                 prompt = " ".join(str(r.get("prompt") or "").split())[:80].strip(". ")
                 if not prompt or r.get("source") not in ("live", "recorded"):
@@ -167,11 +194,19 @@ def make_handler(eng: Engine):
             if self.path == "/api/real/stop":                # never refused: safe to press at any time
                 if hasattr(eng.real, "note_page"):
                     eng.real.note_page(r.get("page"))
+                ended = []
+                also = threading.Thread(target=lambda: ended.append(desk.cancel("STOP ARM was pressed")), daemon=True)
+                if desk:                                     # beside the arm Stop, never in front of it
+                    also.start()
                 try:
                     out = eng.real.stop()
                 except Exception as exc:  # noqa: BLE001 - a Stop request must answer, never crash the page
                     out = {"ok": False, "message": f"Stop not confirmed: {exc}"}
                 out = dict(out)
+                if desk:
+                    also.join(2)
+                    if any(ended) and out.get("idle"):
+                        out["message"] = "Desk setup cancelled. No arm run was active"
                 out.setdefault("message", eng.real.state.get("message", ""))
                 return self.js(out)
             if self.path == "/api/real/go":
@@ -187,6 +222,8 @@ def make_handler(eng: Engine):
                 if eng.robot.status(True)["state"] == "stopping":
                     return self.js({"error": "the robot software is stopping. Wait until it is off"}, 409)
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
+                if not why and desk and r["mode"] == "air":
+                    why = desk.require()
                 if why:
                     return self.js({"error": why}, 409)
                 if r["mode"] in ("full", "approach") and getattr(getattr(eng, "weight", None), "recovery", None):
@@ -208,6 +245,8 @@ def make_handler(eng: Engine):
                 if self.path.endswith("stop"):
                     if yes.get("held") is not True:
                         return self.js({"error": "confirm first that both arms hang or are held"}, 409)
+                    if desk:
+                        desk.cancel("The robot software was stopped")
                     threading.Thread(target=eng.stop_robot, daemon=True).start()    # its result is in the state
                     return self.js({"ok": True})
                 if not all(yes.get(k) is True for k in CONFIRM):
@@ -283,6 +322,7 @@ def main() -> None:
         pass
     finally:
         eng.real.stop("Studio was closed")
+        eng.desk.cancel("Studio was closed")
         eng.stop_services()
 
 

@@ -1,0 +1,26 @@
+#deskOpen{font-weight:650}
+#deskOpen[data-state=missing],#deskOpen[data-state=invalid]{border-color:var(--orange);color:var(--orange)}
+#deskOpen[data-state=running]{border-color:var(--yellow);color:var(--yellow)}
+#desk{width:min(640px,96vw)}
+#desk h3{margin-top:14px}
+.dkPair{display:grid;grid-template-columns:1fr 1fr;gap:18px;border-block:1px solid var(--line);padding:10px 0 4px;margin-top:10px}
+.dkPair h3{margin:0;color:var(--mute);font-weight:500}
+.dkPair b{font-size:15px}
+#dkSaved[data-state=valid] b{color:var(--teal)}
+#dkSaved[data-state=invalid] b{color:var(--red)}
+#dkSteps{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px;padding:0}
+#dkSteps li{border-top:3px solid var(--line);padding-top:6px;color:var(--mute)}
+#dkSteps b{display:block;font-size:14px;font-variant-numeric:tabular-nums}
+#dkSteps span{font-size:12px}
+#dkSteps .now{border-color:var(--yellow);color:var(--ink)}
+#dkSteps .done{border-color:var(--teal);color:var(--ink)}
+#dkSteps .done b::after{content:' \2713';color:var(--teal)}
+#dkRun{padding:14px 0 2px}
+#dkGoal{display:block;font-size:44px;line-height:1.15;font-variant-numeric:tabular-nums}
+#dkDo{color:var(--ink);min-height:2.9em}
+#dkBar{width:100%;accent-color:var(--yellow)}
+#dkEnd{font-weight:600}#dkEnd.ok{color:var(--teal)}
+#dkBlock:empty,#dkFail:empty,#dkLost:empty{display:none}
+#dkStop{background:#ff2b1c;border-color:#ff2b1c;color:#fff;font-weight:800;padding:8px 20px}
+#desk .row{flex-wrap:wrap}
+@media(max-width:560px){.dkPair{grid-template-columns:1fr;gap:8px}#dkSteps{grid-template-columns:1fr 1fr}}

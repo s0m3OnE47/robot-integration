@@ -39,6 +39,15 @@ def desk(frames, initial=None, low=None):
     return gate_frames(frames, initial, low)
 
 
+def matches_saved(live, saved, name):
+    """The desk seen now must also agree with the one-time setup. An extra limit, never a replacement."""
+    for key in ("table_mm", "local_mm"):
+        a, b = live[key], saved[key]
+        if not abs(a["median"] - b["median"]) + a["radius"] + b["radius"] <= DESK_DRIFT_MM:
+            raise GuardError(f"The {name} desk height differs from the saved desk setup. Check the desk display, "
+                             "or press Reinitialize desk in Studio")
+
+
 def predict(model, posture, d):
     """Vertical distances from the three ruler landmarks to the measured plane, using actual feedback."""
     q = posture.left
@@ -165,6 +174,9 @@ def observe(io: Station):
         start = read()
         evidence["start"] = snapshot(start)
         normal = sample()
+        setup = getattr(io, "saved_desk", None)
+        if setup:
+            matches_saved(normal, setup["normal"], "normal")
         top = normal["table_mm"]["median"]
         scene = air.table(original, top)
         target = io.target(top)
@@ -175,11 +187,13 @@ def observe(io: Station):
         check()
         air.desk_sweep(scene, start, io.collisions)
         unchanged(start, read(), start.held, start.left)
-        if ask("desk", "Arm hanging. Check desk travel and clear the sweep. Lower the desk by 100 mm. "
+        if ask("desk", "Arm hanging. Check desk travel and clear the sweep. Set the desk display to 846 mm (100 mm lower). "
                "Keep it low until hanging is confirmed. Verify with the camera when stationary.",
                evidence["normal"]) != {"lowered": True}:
             raise GuardError("Desk change not confirmed")
         low = sample(normal)
+        if setup:
+            matches_saved(low, setup["low"], "low")
         # Every later camera check must keep the measured plane and central patch
         # inside this confirmed low window, not only the five-frame stops.
         io.require_low_desk(low)
