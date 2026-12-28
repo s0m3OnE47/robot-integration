@@ -197,9 +197,11 @@ bound on tracking during motion.
   of a Stop wait does not clear a move that was sent but never seen: that move
   stays open for ever and the latch stays too, because acceptance may come later.
 - **Documented safe recovery.** If the controller stays silent, press **Stop
-  robot** only when both arms hang or are supported. After the robot software is
-  confirmed off and both arms hang, Studio clears the latch because no motor can
-  move the arms; starting the robot software again switches the motors on where
+  robot** only when both arms hang or are supported. Studio clears the latch only
+  if the controller ended in order and its own log says that it switched off both
+  arms. That log shows the command, not the motors' answer. Ended or killed
+  software is no proof: the latch stays, and the way out is to start the robot
+  software and stop it again with both arms hanging. Starting the robot software again switches the motors on where
   the arms are. Do not cut arm power while an arm is raised: it goes limp and falls.
 - **Fallback.** `scripts/estop.py` (and `scripts/stop.sh`) now always sends a
   cancel-all, uses the action-status QoS profile and waits for the same proof

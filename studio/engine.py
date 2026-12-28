@@ -387,10 +387,11 @@ class Engine:
 
     def stop_robot(self) -> None:
         try:
-            self.robot.stop()
+            proved = self.robot.stop()
         except RuntimeError:                                # the page shows robot.note
             return
-        if self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
+        # Ended software is no proof: an unconfirmed Stop stays open until the controller switched both arms off.
+        if proved is True and self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
             self.real.note_robot_off()
 
     def _mark_failed(self, e: Exception) -> None:

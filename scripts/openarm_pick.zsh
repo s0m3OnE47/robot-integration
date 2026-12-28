@@ -63,23 +63,38 @@ moveit_pid=$!
 
 scene_pid=""
 family() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; family "$c"; done }
+group=$(ps -o pgid= -p $$)
+mine() { kill -0 "$1" 2>/dev/null && (( $(ps -o pgid= -p "$1" 2>/dev/null || echo 0) == group )) }
+# The programs of both launches, noted while both run: a launch that dies leaves them behind without a parent.
+nodes=()
+note_nodes() {
+  local now=($(family "$bringup_pid") $(family "$moveit_pid"))
+  if kill -0 "$bringup_pid" 2>/dev/null && kill -0 "$moveit_pid" 2>/dev/null; then nodes=($now); fi
+}
 cleanup() {
   trap - EXIT
   trap '' INT TERM HUP
+  # Every step must run. With -e the kill of a scene watcher that had already ended also ended this clean-up, and
+  # systemd then killed the controller before it could switch the motors off (2026-12-28).
+  set +e
   local pid i left=()
-  local all=($(family "$bringup_pid") $(family "$moveit_pid"))
-  [[ -n "$scene_pid" ]] && kill "$scene_pid" 2>/dev/null
+  local led=($(family "$bringup_pid") $(family "$moveit_pid"))
+  local all=($led)
+  for pid in $nodes; do
+    (( ${led[(Ie)$pid]} )) || ! mine "$pid" || { all+=("$pid"); kill -INT "$pid" 2>/dev/null; }
+  done
   # INT, not TERM: on TERM `ros2 launch` quits at once and leaves its nodes running
   # (2026-12-25: three move_group processes after three bring-ups).
-  for pid in "$moveit_pid" "$bringup_pid"; do kill -INT "$pid" 2>/dev/null || true; done
+  for pid in "$moveit_pid" "$bringup_pid"; do kill -INT "$pid" 2>/dev/null; done
+  [[ -n "$scene_pid" ]] && kill "$scene_pid" 2>/dev/null
   # auto_session.py replaces our scene watcher with its own detached one.
   # Anchored: an unanchored pattern also matches any shell whose text mentions it.
-  pkill -f '^[^ ]*python3 [^ ]*scripts/publish_static_scene\.py' 2>/dev/null || true
+  pkill -f '^[^ ]*python3 [^ ]*scripts/publish_static_scene\.py' 2>/dev/null
   # Wait for the motors to be disabled, so a new bring-up cannot overlap this one.
   echo "Stopping bring-up..."
   for i in {1..20}; do
     left=()
-    for pid in "$moveit_pid" "$bringup_pid" $all; do kill -0 "$pid" 2>/dev/null && left+=("$pid"); done
+    for pid in "$moveit_pid" "$bringup_pid" $all; do mine "$pid" && left+=("$pid"); done
     (( ${#left} )) || break
     sleep 1
   done
@@ -115,6 +130,7 @@ for i in {1..90}; do
   fi
 done
 
+note_nodes
 if (( ! no_prompt )); then
 echo
 echo "Measure camera mount, then sync hand-eye:"
@@ -138,7 +154,7 @@ if [[ "$#" -gt 0 ]]; then
   read -r
 elif (( no_prompt )); then
   echo "Bringup running (bringup=$bringup_pid move_group=$moveit_pid)."
-  while kill -0 "$bringup_pid" 2>/dev/null && kill -0 "$moveit_pid" 2>/dev/null; do sleep 1; done
+  while kill -0 "$bringup_pid" 2>/dev/null && kill -0 "$moveit_pid" 2>/dev/null; do note_nodes; sleep 1; done
   echo "Part of the bring-up ended by itself. Stopping the rest." >&2
   exit 1
 else

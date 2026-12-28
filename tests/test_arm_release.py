@@ -13,7 +13,7 @@ HANG |= {"openarm_left_joint1": .90, "openarm_right_joint1": -.90, "openarm_left
 
 @pytest.fixture
 def rig(monkeypatch):
-    r = SimpleNamespace(stack=True, jobs=[], joints=HANG, can=["ok"], ran=[], said=[], sticks=False)
+    r = SimpleNamespace(stack=True, jobs=[], joints=HANG, can=["ok"], ran=[], said=[], sticks=False, proof=True)
 
     def processes(rx):
         return r.jobs if rx is ar.JOBS else [(1, "x")] if r.stack else []
@@ -29,6 +29,8 @@ def rig(monkeypatch):
 
     monkeypatch.setattr(ar, "processes", processes)
     monkeypatch.setattr(ar, "can_state", lambda iface: r.can[0])
+    monkeypatch.setattr(ar, "controllers", lambda: [(1, None)] if r.stack else [])
+    monkeypatch.setattr(ar, "motors_off", lambda before: r.proof)
     monkeypatch.setattr(ar, "last_joints", lambda: r.joints)
     monkeypatch.setattr(ar.subprocess, "run", run)
     monkeypatch.setattr(ar.time, "sleep", lambda s: None)
@@ -41,6 +43,13 @@ def test_stops_the_software_then_switches_the_bus_on(rig):
     assert ar.needs("can0") == ["stop", "can"]
     rig.go()
     assert rig.ran == ["teardown", "can0"] and ar.needs("can0") == []
+
+
+def test_stops_there_when_the_controller_did_not_report_the_motors_off(rig):
+    rig.can, rig.proof = ["off", "ok"], False
+    with pytest.raises(RuntimeError, match="Motors not confirmed off"):
+        rig.go()
+    assert rig.ran == ["teardown"]
 
 
 def test_nothing_to_do_runs_nothing(rig):

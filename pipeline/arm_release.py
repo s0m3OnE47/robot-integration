@@ -25,6 +25,10 @@ JOBS = re.compile(r"^\S*python\S* (?:-\S+ )*(?:\S*/)?(auto_session|run_instructi
 # Hanging, whatever the twist joints do: shoulder near its rest angle and elbow nearly straight.
 REST_J1 = {"left": .878, "right": -.878}
 HANG_SHOULDER, HANG_ELBOW = .30, .45
+SWITCHED = re.compile(r"Successful '(activate|deactivate)' of hardware 'openarm_(left|right)_hardware_interface'")
+UNCONFIRMED = ("Motors not confirmed off. The robot software ended, but its controller did not report that it switched "
+               "off both arms. They may still hold, or drop later. Stay clear and support a raised arm. To confirm: "
+               "start the robot software and stop it again with both arms hanging")
 
 
 def processes(rx: re.Pattern) -> list[tuple[int, str]]:
@@ -84,6 +88,35 @@ def last_joints() -> dict[str, float]:
         return {}
 
 
+def controllers() -> list[tuple[int, Path]]:
+    """The running motor controllers and the folder of their logs. Ask before stopping them."""
+    out = []
+    for pid, _ in processes(CONTROL):
+        try:
+            env = dict(x.split("=", 1) for x in Path(f"/proc/{pid}/environ").read_bytes().decode(errors="replace").split("\0")
+                       if "=" in x)
+        except OSError:
+            env = {}
+        out.append((pid, Path(env.get("ROS_LOG_DIR") or Path(env.get("ROS_HOME") or Path.home() / ".ros") / "log")))
+    return out
+
+
+def motors_off(before: list[tuple[int, Path]]) -> bool:
+    """True only if every controller in ``before`` ended and its own log says last that it switched off both arms.
+    The controller sends the command and does not wait for the motors' answer, so this proves an orderly end, no more."""
+    for pid, folder in before:
+        if any(p == pid for p, _ in processes(CONTROL)):
+            return False
+        try:
+            log = max(folder.glob(f"ros2_control_node_{pid}_*.log"), key=lambda f: f.stat().st_mtime)
+            last = {arm: word for word, arm in SWITCHED.findall(log.read_text(errors="replace"))}
+        except (OSError, ValueError):
+            return False
+        if last != {"left": "deactivate", "right": "deactivate"}:
+            return False
+    return bool(before)
+
+
 def no_job() -> None:
     jobs = processes(JOBS)
     if jobs:
@@ -119,7 +152,10 @@ def prepare(iface: str, allow_stop: bool, say=print) -> None:
         if not allow_stop:
             raise RuntimeError("The robot software started just now. Nothing was stopped. Check the arms and try again.")
         arms_hang(say)
+        before = controllers()
         teardown(say)
+        if before and not motors_off(before):
+            raise RuntimeError(UNCONFIRMED)
     state = can_state(iface)
     if state == "missing":
         raise RuntimeError(f"The USB-CAN adapter for {iface} is not found. Check its USB cable and the arm power.")

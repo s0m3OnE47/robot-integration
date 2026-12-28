@@ -510,9 +510,11 @@ def test_stop_ends_the_routine_between_steps(routine):
 # --------------------------------------------------------------------------- robot software on and off
 @pytest.fixture
 def box(monkeypatch, tmp_path):
-    b = SimpleNamespace(unit=False, stack=[], script=[], calib=[], jobs=[], joints={}, cmds=[], killed=[], can="off")
+    b = SimpleNamespace(unit=False, stack=[], script=[], calib=[], control=[], jobs=[], joints={}, cmds=[], killed=[],
+                        can="off")
     ar = robot.arm_release
-    kinds = {id(ar.STACK): "stack", id(robot.SCRIPT): "script", id(robot.CALIBRATION): "calib", id(ar.JOBS): "jobs"}
+    kinds = {id(ar.STACK): "stack", id(robot.SCRIPT): "script", id(robot.CALIBRATION): "calib", id(ar.JOBS): "jobs",
+             id(ar.CONTROL): "control"}
 
     def sh(*cmd, timeout=10):
         b.cmds.append(cmd)
@@ -580,7 +582,7 @@ def test_robot_stop_only_when_nothing_can_fall(box):
 
 def test_robot_stop_ends_a_terminal_bring_up_like_ctrl_c(box):
     box.stack, box.script = [(5, "x")], [(7, "zsh")]
-    assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": ""}
+    assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": "", "limp": False}
     box.r.stop()
     assert box.killed == [(7, robot.signal.SIGINT)]
 
