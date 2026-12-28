@@ -15,16 +15,29 @@ limits.
 - Both arms are already powered and held; the left arm hangs and the left jaw is
   already open between 84 and 88 mm (the observed open width is about 87.8 mm). The
   right arm is watched to stay still and within 0.005 rad of its start pose.
-- The live Studio camera is already running. The mode does not start the robot
-  software, bend the elbow, run a dry pickup or restart a service.
+- The live Studio camera is already running from the updated worker and publishes
+  frame identity and calibration fields in `scene.npz` (`pipeline/scene_guard.py`).
+  The camera worker, Studio worker and Stop must be restarted together; an old worker
+  without frame identity is refused. The mode does not start the robot software,
+  bend the elbow, run a dry pickup or restart a service.
 - Stop works from the first moment. Studio kills the worker and asks its stop helper
-  to cancel the active left-arm trajectory; the worker also watches Studio, the depth
-  updates and joint feedback, and cancels its own goal if they disappear.
+  to cancel the active left-arm trajectory; the worker checks the live scene through
+  `SceneWatch` during each leg and while waiting for operator answers, and checks
+  joint feedback. See `docs/AIR_CAMERA_CHECKS.md` for the Stop/monitor interface.
+  Movement-side send/acceptance monitoring is coordinated with Arjun.
+- The planning scene must contain the configured static boxes with the right frame,
+  position, orientation and dimensions; preflight now fails on a timeout, wrong
+  geometry or missing table instead of only checking the object name.
 - The desk starts at the normal height, table top 247 mm (desk display 946), and must
   be able to go down by 80 to 120 mm (100 mm requested, target top about 147 mm). At
   the current desk setting, top 196.6 mm / display 896, the first camera check refuses
-  before the first GO; raise the desk to the normal height first. The low desk stays
-  low until the arm is confirmed hanging again.
+  before the first GO; raise the desk to the normal height first. The static table
+  config must be the fitted 247 mm value; any unrelated table height is refused as an
+  unknown/mixed model. The low desk stays low until the arm is confirmed hanging again.
+  A camera-only normal-lower-return session can be recorded first with
+  `scripts/verify_desk.py --live` and checked with `--verify`; see
+  `docs/DESK_VERIFICATION.md` and the physical evidence still needed in
+  `docs/AIR_CAMERA_CHECKS.md`.
 
 ## Sequence
 
@@ -43,7 +56,9 @@ limits.
    (the transit clearance) is required everywhere.
 3. **Lower the desk.** The operator lowers the desk; the camera must confirm a drop of
    80 to 120 mm, including observed scatter, on both the plane and the central patch,
-   and the desk must stay still.
+   and the desk must stay still. Each stop requires five new valid frames from the
+   expected calibrated camera; an unobstructed local patch and calibration identity
+   are enforced before and during this check.
 4. **GO home.** The arm moves only to home and holds. Studio then waits at least
    0.5 s and reads five simultaneous stationary samples of both arms' feedback, held
    references and output, and both jaw openings. It saves the resting left encoder
@@ -129,9 +144,15 @@ bound on tracking during motion.
   correction predicts (see `docs/LEFT_HAND_CORRECTION.md`); the mode shows the motor
   centre as a third reading so this can be seen directly.
 - Camera drop detection assumes the camera pose and table patch are valid and stable;
-  glare, mat movement or a person in the patch cause a refusal, not a retry.
+  glare, mat movement, a person or object in the patch, stale or repeated frames,
+  wrong calibration or a mixed model cause a refusal, not a retry. The guard proves
+  frame freshness and calibration consistency, not per-frame exposure controls or
+  physical lateral alignment; markers and a fixed reference are still needed.
 - Desk travel must reach 80 mm or more below the normal height. If the desk cannot,
   the check refuses before GO. If the normal-height camera check does not confirm the
-  247 mm table within 5 mm, end the check with the arm hanging.
+  247 mm table within 5 mm, end the check with the arm hanging. The earlier recorded
+  896 to 846 to 896 session only shows 50 mm and is not a full-travel proof; a new
+  single-session normal-lower-return capture and independent fixed-reference check
+  are still required (`docs/DESK_VERIFICATION.md`).
 - A passing result is one measurement at two poses with the arm stationary. It does
   not validate grasps, descent, loaded hand deflection or any pickup.

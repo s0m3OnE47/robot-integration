@@ -138,14 +138,21 @@ def _camera_state(T: np.ndarray) -> str:
     return CORRECTED if float(D.max()) < TOL_CAMERA else PLAIN
 
 
-def _table_state(path: Path) -> Optional[str]:
-    """The height from before and the one from the tape are known. Any other height was measured later: no opinion."""
+def _table_state(path: Path) -> str:
+    """Only the fitted normal height and the old pre-correction height identify a state.
+
+    Any other configured table top is unknown and refuses the whole-model check: a
+    static table at a different height silently disagrees with the fitted camera
+    pose, table height and arm offsets, even if the arm and camera files agree.
+    """
     import yaml
 
     top, c = float(yaml.safe_load(path.read_text())["table"]["top_z"]), load()
     if abs(top - c.table_top_z) < TOL_TABLE_M:
         return CORRECTED
-    return PLAIN if abs(top - c.table_top_z_before) < TOL_TABLE_M else None
+    if abs(top - c.table_top_z_before) < TOL_TABLE_M:
+        return PLAIN
+    return f"{UNKNOWN} (static table top_z {top:.4f} m is neither fitted {c.table_top_z:.4f} m nor old {c.table_top_z_before:.4f} m)"
 
 
 def parts(root: Path = ROOT, *, curobo: Optional[Path] = None) -> Dict[str, str]:
