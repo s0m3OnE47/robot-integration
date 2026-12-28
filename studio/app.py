@@ -2,6 +2,7 @@
 
     Grounded-SAM-2/.venv/bin/python -m studio.app            # http://127.0.0.1:8765
     ... --idle                                               # page only; "Load models" loads the rest (the service)
+    ... --desk-only                                          # camera and desk setup only, no robot starts
     ... --no-services                                        # interface and recorded capture only
 
 Standard-library HTTP server, bound to this computer. See studio/README.md.
@@ -32,6 +33,8 @@ IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", 
           "depth": "ffs/depth.png", "disp": "ffs/disp.png"}
 # Each of these checks that nothing else runs and then starts something. One at a time, so two requests cannot both pass.
 STARTS = ("/api/run", "/api/real/start", "/api/robot/start", "/api/release", "/api/start", "/api/desk/start")
+DESK_POSTS = frozenset(("/api/start", "/api/release", "/api/desk/start", "/api/desk/capture", "/api/desk/cancel",
+                        "/api/real/beat", "/api/real/stop", "/api/real/power_off"))
 
 
 def robot_model() -> bytes:
@@ -60,6 +63,7 @@ def make_handler(eng: Engine):
     cache = {}
     gate = threading.Lock()
     desk = getattr(eng, "desk", None)
+    desk_only = getattr(eng, "desk_only", False)
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -134,7 +138,10 @@ def make_handler(eng: Engine):
                 if STATIC not in f.parents or not f.is_file():
                     return self.js({"error": "not found"}, 404)
                 ct = "text/javascript" if f.suffix == ".js" else mimetypes.guess_type(f.name)[0] or "text/plain"
-                return self.send(f.read_bytes(), ct)
+                data = f.read_bytes()
+                if desk_only and f == STATIC / "index.html":
+                    data = data.replace(b"<body>", b'<body class="desk-only">', 1)
+                return self.send(data, ct)
             except (KeyError, ValueError) as e:
                 return self.js({"error": str(e)}, 400)
             except (BrokenPipeError, ConnectionResetError):
@@ -151,6 +158,8 @@ def make_handler(eng: Engine):
                 return self.js({"error": "bad JSON"}, 400)
             if not isinstance(r, dict):
                 return self.js({"error": "expected an object"}, 400)
+            if desk_only and self.path not in DESK_POSTS:
+                return self.js({"error": "Camera only. Robot controls and planning are disabled."}, 403)
             if self.path == "/api/weight":
                 try:
                     eng.weight.change(r)
@@ -263,7 +272,8 @@ def make_handler(eng: Engine):
             if self.path in ("/api/release", "/api/start"):
                 if eng.busy:
                     return self.js({"error": "wait for the current run to finish"}, 409)
-                on = all(s["state"] in ("ready", "loading") for s in eng.services.values())
+                services = [eng.services["camera"]] if desk_only else eng.services.values()
+                on = all(s["state"] in ("ready", "loading") for s in services)
                 if self.path == "/api/start" and on:
                     return self.js({"error": "already running"}, 409)
                 eng.jobs.put((self.path[5:], None))
@@ -290,9 +300,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--idle", action="store_true", help="wait for 'Load models' before using the GPU or camera")
+    ap.add_argument("--desk-only", action="store_true", help="only the camera and desk setup, with robot starts disabled")
     ap.add_argument("--no-services", action="store_true", help="do not load the models, planners or camera")
     ap.add_argument("--weight-demo", action="store_true", help="isolated weight simulator without hardware or models")
     a = ap.parse_args()
+    if a.desk_only:
+        if a.weight_demo:
+            ap.error("--desk-only cannot run a weight demo")
+        os.environ["OPENARM_NO_MOTION"] = "1"
     if a.weight_demo:
         a.no_services = True
         os.environ["OPENARM_NO_MOTION"] = "1"
@@ -300,10 +315,11 @@ def main() -> None:
             os.environ["OPENARM_STUDIO_LIVE"] = tempfile.mkdtemp(prefix="openarm-weight-demo-")
         if "OPENARM_DESK_STATE" not in os.environ:               # nor the real saved desk setup
             os.environ["OPENARM_DESK_STATE"] = tempfile.mkdtemp(prefix="openarm-weight-demo-desk-")
-    if not a.no_services:
+    if not a.no_services and not a.desk_only:
         prefork_seed_pool()
     from studio.weight import Weights
     eng = Engine()
+    eng.desk_only = a.desk_only
     eng.weight = Weights(eng, a.weight_demo)
     if not a.weight_demo:
         eng.real.on_touch = eng.weight.note_go

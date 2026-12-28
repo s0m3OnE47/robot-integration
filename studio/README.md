@@ -31,11 +31,23 @@ By hand, with the models loaded at once: `Grounded-SAM-2/.venv/bin/python -u -m 
 
 ## Initialize desk (once)
 
+For a camera-only session run `Grounded-SAM-2/.venv/bin/python -m studio.app --desk-only`. Add `--idle` to start
+the camera later. In this mode the server accepts only camera controls, desk setup, the Stop button, the page
+heartbeat and the two-confirmation recovery for an existing Stop. It refuses motor starts, motion, weighing and
+planning requests, including from a page left open before a restart. It leaves the motion planners off.
+For the installed user service, `studio/desk-only.conf` is the matching optional drop-in at
+`~/.config/systemd/user/openarm-studio.service.d/desk-only.conf`. It stays in effect across restarts.
+
+Keep external arm power off and both arms hanging empty. Check the full desk path in both directions before
+starting. The camera cannot verify either physical condition. If an open Stop needs recovery, read the two
+prompts at the time you clear it. Keep Stop open if either answer is uncertain.
+
 The button **Initialize desk** at the top measures the desk with the camera and saves the result. It is needed only
 before **First approach in the air**. Nothing in it moves the arm or the desk: you move the desk with its own control.
 
-1. Load the models, so that the camera is live. The 3D tab does not have to be open.
-2. Tick the three boxes: the desk path is clear, both arms hang empty and still, no robot job runs. The heights show only then.
+1. Press **Start camera** in camera-only mode or **Load models** in full Studio. Wait for a live picture.
+2. Press **Initialize desk**. Check the path is clear, both arms hang empty and still, and no robot job is running.
+   Confirm all three conditions and press **Start setup**.
 3. Desk display **946 mm**, press the measure button.
 4. Desk display **846 mm**, press the measure button. Two separate measurements run by themselves. Do not move the desk.
 5. Back to **946 mm**, press the measure button. The page says "Done. The desk is initialized and saved."
@@ -45,7 +57,8 @@ restarting the computer. Do it again only when the page says the saved setup can
 changed or the file is damaged), or when the camera, head, shoulder mount or desk was moved. A changed camera setting is
 found when the air check starts.
 
-- **Cancel setup** or **STOP ARM** ends it at once. So does a closed page, a stopped camera or a failed measurement: start again at 946 mm.
+- **Cancel setup** or **STOP ARM** ends it at once. A stopped camera, a failed measurement or a ten-minute wait
+  between readings also ends the session. You can refresh the same tab without losing the current step.
   The first measurement of a new setup retires the old one, so an unfinished repeat leaves the desk not initialized.
 - While it runs, no robot job can start, and it cannot start while one runs or while a Stop is not confirmed.
 - **The saved setup is not proof of where the desk is now.** The air check still needs the desk at 946 mm, one lowering to

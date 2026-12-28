@@ -1,4 +1,12 @@
 #deskOpen{font-weight:650}
+.desk-only #weightOpen,.desk-only #run>:not(#gpu),.desk-only #player,.desk-only #stages,.desk-only main>aside,
+.desk-only #services>span:nth-child(2),.desk-only #services>span:nth-child(3),.desk-only #layers label:nth-child(n+5){display:none}
+.desk-only main{grid-template-columns:minmax(0,1fr)}
+.desk-only header{gap:12px}
+.desk-only #services{flex-wrap:wrap}
+.desk-only #offClear{color:var(--yellow);border-color:currentColor}
+.desk-only #deskOpen:not(:disabled){padding:7px 15px;background:var(--orange);color:#211405;border-color:var(--orange)}
+.desk-only #deskOpen[data-state=valid]{background:var(--raise);border-color:var(--teal);color:var(--teal)}
 #deskOpen[data-state=missing],#deskOpen[data-state=invalid]{border-color:var(--orange);color:var(--orange)}
 #deskOpen[data-state=running]{border-color:var(--yellow);color:var(--yellow)}
 #desk{width:min(640px,96vw)}

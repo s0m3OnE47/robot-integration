@@ -95,7 +95,7 @@ def studio(monkeypatch):
     monkeypatch.setattr(desk, "JOBS_S", .02)
     servers = []
 
-    def boot(make=FakeSession):
+    def boot(make=FakeSession, *, desk_only=False):
         eng = NS(busy=False, jobs=queue.Queue(), run_dir=None, run={}, traj={}, lines=[], age=.1, job=None,
                  services={k: {"state": "ready", "note": ""} for k in ("camera", "planner", "moveit")})
         eng.live_age = lambda: eng.age
@@ -108,6 +108,7 @@ def studio(monkeypatch):
         def no_job():
             if eng.job:
                 raise RuntimeError(eng.job)
+        eng.desk_only = desk_only
         eng.desk = desk.DeskControl(eng, make, no_job)
         eng.snapshot = lambda: {"desk": eng.desk.view()}
         srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(eng))
@@ -152,6 +153,42 @@ def measure(eng, token, height, answer=True):
 
 
 # ------------------------------------------------------------------ the guided setup
+
+def test_desk_only_blocks_stale_pages_but_keeps_setup_cancel_and_stop(studio, monkeypatch):
+    eng = studio(desk_only=True)
+    for path in ("/api/run", "/api/weight", "/api/real/start", "/api/real/go", "/api/robot/start",
+                 "/api/robot/stop", "/api/robot/start?force=1", "/api/new-control"):
+        assert eng.ask(path, {"confirm": SAFE, "mode": "air"})[0] == 403
+    assert eng.jobs.empty() and eng.robot.started == 0
+    assert eng.ask("/api/start")[0] == 409
+    eng.services["camera"]["state"] = "off"
+    assert eng.ask("/api/start")[0] == 200 and eng.jobs.get_nowait() == ("start", None)
+    eng.services["camera"]["state"] = "ready"
+    monkeypatch.setattr(desk.power_off, "look", lambda: "controller still running")
+    assert "controller" in eng.ask("/api/desk/start", {"confirm": OK})[1]["error"]
+    monkeypatch.setattr(desk.power_off, "look", lambda: "")
+    begin(eng)
+    assert eng.ask("/api/release")[0] == 409
+    assert eng.ask("/api/desk/cancel")[1]["cancelled"]
+    begin(eng)
+    assert eng.ask("/api/real/stop")[1]["idle"] and not view(eng)["active"]
+    begin(eng)
+    eng.robot.state = "on"
+    until(lambda: not eng.desk.active())
+    assert "must stay off" in view(eng)["error"]
+
+
+def test_desk_only_loads_only_camera():
+    eng = object.__new__(engine.Engine)
+    eng.desk_only, eng.jobs = True, queue.Queue()
+    eng.services = {k: {"state": "off"} for k in ("camera", "planner", "moveit")}
+    eng.service = lambda k, state, note: eng.services[k].update(state=state)
+    camera = threading.Event()
+    eng._start_camera = camera.set
+    eng.start_services()
+    assert camera.wait(1) and eng.jobs.empty()
+    assert {k for k, v in eng.services.items() if v["state"] != "off"} == {"camera"}
+
 
 def test_whole_setup_is_done_once_and_survives_reopen_and_restart(studio):
     eng = studio()

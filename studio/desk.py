@@ -12,6 +12,7 @@ import time
 from typing import Any, Callable, Dict, Optional
 
 from pipeline import arm_release
+from studio import power_off
 from studio.desk_session import DeskError, DeskSession
 
 CONFIRM = ("path", "arms", "idle")
@@ -78,13 +79,21 @@ class DeskControl:
         """Why a setup cannot start or go on now, with what to do. Empty if it can."""
         real = self.eng.real
         if real.state.get("latch"):
+            if getattr(self.eng, "desk_only", False):
+                return "Close setup. Use Clear the open Stop only after checking that arm power is off and both arms hang empty"
             return "The last Stop is not confirmed. Press STOP ARM and wait for the confirmation first"
         if real.active():
             return "The arm is in use. Wait until that run has ended"
+        if getattr(self.eng, "desk_only", False) and self.eng.robot.status()["state"] != "off":
+            return "The robot software must stay off for this camera check"
         if self.eng.services["camera"]["state"] != "ready":
+            if getattr(self.eng, "desk_only", False):
+                return "Start the camera and wait for a live picture before starting setup"
             return "The camera is not running. Press Load models and wait until Vision models is ready"
         age = self.eng.live_age()
         if age is None or age > 5.0:
+            if getattr(self.eng, "desk_only", False):
+                return "No live picture. Check the camera stream before starting setup"
             return "No live camera picture. Check that the Jetson is on, then press Load models"
         return ""
 
@@ -97,6 +106,8 @@ class DeskControl:
             return "An object may still be held. Support it and use Unload first"
         if self.eng.robot.status(True)["state"] in ("starting", "stopping"):
             return "The robot software is starting or stopping. Wait until it is done"
+        if getattr(self.eng, "desk_only", False) and (reason := power_off.look()):
+            return reason
         try:
             self.no_job()
         except RuntimeError as exc:

@@ -26,7 +26,7 @@ START = dict.fromkeys(real_pick.CONFIRM, True)
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch):
+def rig(tmp_path, monkeypatch, request):
     """A real Engine method, RealPick, Robot and HTTP handler around an outside world made of files."""
     live, proc, net = tmp_path / "live", tmp_path / "proc", tmp_path / "net"
     live.mkdir()
@@ -75,6 +75,7 @@ def rig(tmp_path, monkeypatch):
     eng.robot = robot.Robot()
     eng.robot.note = "Motors not confirmed off"
     monkeypatch.setattr(eng.real, "_start_helper", never)
+    eng.desk_only = bool(getattr(request, "param", False))
     w.eng = eng
     srv = ThreadingHTTPServer(("127.0.0.1", 0), app.make_handler(eng))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -90,6 +91,15 @@ def rig(tmp_path, monkeypatch):
     yield w
     srv.shutdown()
     srv.server_close()
+
+
+@pytest.mark.parametrize("rig", [True], indirect=True)
+def test_desk_only_recovery_still_requires_both_current_answers(rig):
+    assert rig.clear({"power_off": True})[0] == 409
+    assert rig.clear(since=0)[0] == 409
+    kept(rig)
+    assert rig.clear()[0] == 200 and not rig.eng.real.state["latch"]
+    assert rig.post("/api/robot/start", {"confirm": START})[0] == 403
 
 
 def still_open(w, why=""):

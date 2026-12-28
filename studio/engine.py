@@ -170,6 +170,8 @@ class MoveIt:
 
 # --------------------------------------------------------------------------- engine
 class Engine:
+    desk_only = False
+
     def __init__(self) -> None:
         from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
         from pipeline.obstacles import load_T_body_cam
@@ -258,6 +260,7 @@ class Engine:
                  "has_traj": bool(self.traj)}
             s = json.loads(json.dumps(jsonable(s)))
         s["live_age_s"] = self.live_age()
+        s["desk_only"] = self.desk_only
         real = self.real
         s["real"] = {**real.state, "lines": real.state["lines"][-40:], "active": real.active(),
                      "requirements": real.requirements(self.run)}
@@ -274,6 +277,8 @@ class Engine:
     def start_services(self) -> None:
         """Start whatever is not running yet (also the retry after an error)."""
         down = {k for k, v in self.services.items() if v["state"] not in ("ready", "loading")}
+        if self.desk_only:
+            down &= {"camera"}
         for name in down:
             self.service(name, "loading", "starting")
         if "camera" in down:

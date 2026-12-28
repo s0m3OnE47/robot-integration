@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 
 const $ = (id) => document.getElementById(id);
+const deskOnly = document.body.classList.contains('desk-only');
+if (deskOnly) {
+  $('offClear').hidden = true;
+  $('deskOpen').before($('offClear'));
+  $('gpu').textContent = 'Start camera';
+  $('gpu').disabled = true;
+  $('safe').textContent = 'Camera only';
+  $('offB').textContent = 'Start camera';
+}
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v, d = 2) => (v === null || v === undefined || Number.isNaN(+v) ? 'n/a' : (+v).toFixed(d));
 const get = async (u) => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
@@ -61,10 +70,12 @@ function camOn() { return S?.live_age_s != null && S.live_age_s < 3; }
 function label() {
   if (!S) return; const id = S.run.id, at = id && S.run.source !== 'none' ? `${id.slice(6, 8)}/${id.slice(4, 6)} ${id.slice(9, 11)}:${id.slice(11, 13)}` : '';
   const h = live ? (camOn() ? `<b>Live scene</b>${liveN ? '' : ', waiting for depth'}${at ? `, plan from ${at}` : ''}` : S.services.camera.state === 'loading' ? 'Camera is starting' : '<b>Camera off.</b> Press Load models for the live scene') : at ? `<b>${S.run.source === 'live' ? 'Captured' : 'Recorded'} scene</b> ${at}` : 'No capture yet';
-  if ($('source').innerHTML !== h) $('source').innerHTML = h;
+  const source = deskOnly && !camOn() ? 'Camera only' : h;
+  if ($('source').innerHTML !== source) $('source').innerHTML = source;
   const c = S.services.camera, load = c.state === 'loading', off = live && !camOn() && !S.real?.active; $('off').hidden = !off; $('offB').hidden = load;
   $('offT').textContent = load ? 'Starting the camera' : c.state === 'error' ? 'The camera did not start' : c.state === 'ready' ? 'No video from the camera' : 'The live scene is off';
   $('offN').textContent = load ? 'The first picture takes about a minute' : c.state === 'error' ? c.note : c.state === 'ready' ? 'Check the camera computer (Jetson)' : 'Loads the camera and the models, about a minute';
+  if (deskOnly && c.state === 'off') $('offN').textContent = 'Start the camera to check the desk height.';
   if (c.state === 'ready') $('offB').hidden = true;
 }
 $('offB').onclick = () => post('/api/start');
@@ -174,7 +185,8 @@ async function post(u, b) { const r = await fetch(u, { method: 'POST', headers: 
 async function start(source) { playing = false; $('play').textContent = 'Play'; if (await post('/api/run', { prompt: $('prompt').value, source })) { point = null; grasp = 0; traj = null; drawPoint(); sel = 'capture'; if (source === 'recorded') setLive(false); } }
 $('run').onsubmit = (e) => { e.preventDefault(); start('live'); };
 $('rec').onclick = () => start('recorded');
-$('gpu').onclick = () => post(Object.values(S.services).every((s) => s.state === 'ready') ? '/api/release' : '/api/start');
+const loaded = () => deskOnly ? S.services.camera.state === 'ready' : Object.values(S.services).every(s => s.state === 'ready');
+$('gpu').onclick = () => post(loaded() ? '/api/release' : '/api/start');
 /* real pickup: the server checks everything again, this only shows it */
 let weighing = null;
 const pageId = Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -304,6 +316,10 @@ function real() {
   const b = S.robot, on = b.state === 'on';
   $('robT').textContent = b.state === 'starting' ? 'Starting, up to 90 seconds' : b.state === 'stopping' ? b.note || 'Stopping' : (on ? `On, started ${b.where === 'studio' ? 'here' : 'in a terminal'}. The motors hold the arms` : b.limp ? 'Off, the arms are limp' : 'Off') + (b.note && !(b.state === 'off' && b.note.startsWith('The robot software is off')) ? `. ${b.note}` : '');
   $('offRow').hidden = !(r.latch && !r.active && b.state === 'off');
+  if (deskOnly) {
+    $('offClear').hidden = $('offRow').hidden;
+    if (!needStop() || (S.desk?.active && !badStop())) $('safe').textContent = 'Camera only · Arm controls locked';
+  }
   $('robB').textContent = b.state === 'off' ? 'Start robot' : 'Stop robot'; $('robB').disabled = r.active || b.state === 'stopping' || (b.state === 'off' && !req.slice(0, 3).every((x) => x.ok || x.auto));
   const own = b.state === 'starting' || b.state === 'stopping' || !r.lines.length, t = (own ? b.lines : r.lines).join('\n'), l = $('rpLog'); l.hidden = !t; if (l.textContent !== t) { l.textContent = t; l.scrollTop = l.scrollHeight; }
   $('weightOpen').disabled = r.active; $('deskOpen').disabled = r.active;
@@ -315,11 +331,18 @@ function real() {
 let ver = -1, failed = null;
 async function poll() {
   try {
-    const s = await get('/api/state?page=' + pageId); S = s; real(); dispatchEvent(new CustomEvent('studio-state', { detail: s }));
+    const s = await get('/api/state?page=' + pageId);
+    if (!!s.desk_only !== deskOnly) { location.reload(); return; }
+    S = s; real(); dispatchEvent(new CustomEvent('studio-state', { detail: s }));
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
     const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span><span><span class="dot ${{ on: 'ready', off: '' }[s.robot.state] ?? 'loading'}"></span>Robot ${s.robot.state}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;
     const pl = on.planner.state === 'ready'; $('go').disabled = s.busy || !pl || on.camera.state !== 'ready'; $('rec').disabled = s.busy || !pl; $('go').textContent = s.busy ? 'Running' : 'Run live'; $('gpu').disabled = s.busy || Object.values(on).some((x) => x.state === 'loading'); $('gpu').textContent = Object.values(on).every((x) => x.state === 'ready') ? 'Release GPU' : 'Load models';
+    if (deskOnly) {
+      $('gpu').textContent = loaded() ? 'Stop camera' : 'Start camera';
+      $('gpu').disabled ||= s.desk.active;
+      $('deskOpen').title = s.real.latch ? 'View setup. Resolve the open Stop before measuring.' : '';
+    }
     if (s.version !== ver) {
       ver = s.version; const st = s.run.stages, bad = Object.values(st).find((x) => x.status === 'failed'); if (!s.busy && bad && failed !== s.run.started) { failed = s.run.started; sel = bad.id; tab = 'stage'; } side(); const rk = `${s.run.id}-${s.run.started}-${st.segment.status}-${st.depth.status}`;
       if (rk !== runKey) { runKey = rk; cal = await get('/api/calibration'); drawFrames(); images(); await loadCloud(); }
@@ -332,4 +355,4 @@ async function poll() {
   setTimeout(poll, S?.busy ? 300 : 800);
 }
 window.studio = { show, get state() { return S; }, get traj() { return traj; } };
-loadRobot().then(poll);
+loadRobot().catch(() => toast('Robot preview unavailable')).then(poll);
