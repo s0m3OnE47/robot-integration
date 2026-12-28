@@ -124,7 +124,7 @@ def test_both_answers_with_everything_off_clear_only_the_stop(rig):
     st = eng.real.state
     assert not st["latch"] and st["phase"] == "idle" and not st["raised"] and not rig.record.exists()
     assert "you confirmed that the arm power is off" in st["message"] and not eng.robot.note
-    assert not eng.robot.status(True)["limp"]                 # the operator's word is not the controller's proof
+    assert not eng.robot.status(True)["off_sent"]             # the operator's word is not the controller's proof
     assert eng.weight.recovery and real_pick.pickup_guard.refusal("left")     # other locks stay
     assert "locked" in eng.real.refusal("full", START, {})
     assert {c[2] for c in rig.cmds} <= {"is-active", "show"}
@@ -160,7 +160,7 @@ def test_stop_robot_with_the_software_already_off_never_clears_it(rig, monkeypat
     rig.eng.stop_robot = lambda: (stop(), done.set())
     assert rig.post("/api/robot/stop", {"confirm": confirm})[0] == 200 and done.wait(5)
     s = rig.eng.robot.status(True)
-    assert not s["limp"] and s["note"] == robot.arm_release.UNCONFIRMED
+    assert not s["off_sent"] and s["note"] == robot.arm_release.UNCONFIRMED
     kept(rig)
 
 

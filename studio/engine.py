@@ -402,7 +402,8 @@ class Engine:
             proved = self.robot.stop()
         except RuntimeError:                                # the page shows robot.note
             return
-        # Ended software is no proof: an unconfirmed Stop stays open until the controller switched both arms off.
+        # Ended software is no proof: an unconfirmed Stop stays open until a controller's own log
+        # shows that this very shutdown sent the switch-off command to both arms.
         if proved is True and self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
             self.real.note_robot_off()
 

@@ -1,4 +1,4 @@
-"""Stopping the robot software: the controller gets its chance to switch the motors off, and only its own log proves it.
+"""Stopping the robot software: the controller gets its chance to switch the motors off, and only fresh log lines prove it.
 
 2026-12-28: the scene watcher had ended long before Stop. The clean-up's first kill failed on it, ``set -e`` ended the
 clean-up there, and systemd killed the controller at once. Studio still said that both arms were limp.
@@ -9,6 +9,7 @@ by name finds nothing and pkill only writes down that it was called, so no test 
 import os
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -138,72 +139,223 @@ def test_the_clean_up_reaches_nothing_outside_its_own_group(bringup, tmp_path):
 
 
 # -- what counts as proof ------------------------------------------------------
-def line(word, arm):
-    return f"[INFO] [1.0] [resource_manager]: Successful '{word}' of hardware 'openarm_{arm}_hardware_interface'\n"
+# Stands for the controller: holds its log open like ROS does and adds exactly the bytes it is given.
+HOLD = """import sys
+f = open(sys.argv[1].replace("PID", str(__import__("os").getpid())), "ab", buffering=0)
+print("up", flush=True)
+for x in sys.stdin: f.write(bytes.fromhex(x)); print("ok", flush=True)
+"""
 
 
-ON = line("activate", "right") + line("activate", "left")
-OFF = line("deactivate", "right") + line("deactivate", "left")
+def line(word, arm, at=None):
+    at = time.time_ns() if at is None else at
+    return (f"[INFO] [{at // 10**9}.{at % 10**9:09}] [resource_manager]: "
+            f"Successful '{word}' of hardware 'openarm_{arm}_hardware_interface'\n")
 
 
-@pytest.mark.parametrize("log,proof", [
-    (ON + OFF, True), (ON, False), ("", False), (None, False), (ON + line("deactivate", "right"), False),
-    (ON + OFF + line("activate", "left"), False),
-    (ON + "[OpenArm_v10HW]: Deactivating OpenArm V10...\n", False)])
-def test_only_the_controllers_own_log_proves_that_the_motors_were_switched_off(tmp_path, monkeypatch, log, proof):
-    monkeypatch.setattr(ar, "processes", lambda rx: [])
-    if log is not None:
-        (tmp_path / "ros2_control_node_77_1.log").write_text(log)
-    (tmp_path / "ros2_control_node_7_1.log").write_text(ON + OFF)                       # another controller's proof
-    assert ar.motors_off([(77, tmp_path)]) is proof
+def both(word, at=None):
+    return line(word, "right", at) + line(word, "left", at)
 
 
-def test_no_controller_or_a_running_one_is_no_proof(tmp_path, monkeypatch):
-    (tmp_path / "ros2_control_node_77_1.log").write_text(ON + OFF)
-    monkeypatch.setattr(ar, "processes", lambda rx: [(77, "x")])
-    assert ar.motors_off([]) is False and ar.motors_off([(77, tmp_path)]) is False
+DAY = 86400 * 10**9
+
+
+class Controller:
+    def __init__(self, folder, old):
+        self.p = subprocess.Popen([sys.executable, "-c", HOLD, f"{folder}/ros2_control_node_PID_1.log"], text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.p.stdout.readline()
+        self.pid, self.log = self.p.pid, folder / f"ros2_control_node_{self.p.pid}_1.log"
+        self.write(old)
+
+    def write(self, text):
+        self.p.stdin.write(text.encode().hex() + "\n")
+        self.p.stdin.flush()
+        self.p.stdout.readline()
+
+    def end(self):
+        if not self.p.stdin.closed:
+            self.p.stdin.close()
+        self.p.wait(10)
 
 
 @pytest.fixture
-def stop(tmp_path, monkeypatch):
-    """Engine.stop_robot with a pretend unit. ``log`` is what the controller had written when it ended."""
-    def run(log, running=True):
-        up, cleared = [running], []
+def node(tmp_path, monkeypatch):
+    """Dummy controllers; ``processes`` knows only these."""
+    up = []
+
+    def start(old=None):
+        up.append(Controller(tmp_path, both("activate", time.time_ns() - DAY) if old is None else old))
+        return up[-1]
+
+    monkeypatch.setattr(ar, "processes", lambda rx: [(c.pid, "x") for c in up if c.p.poll() is None]
+                        if rx in (ar.CONTROL, ar.STACK) else [])
+    start.up = up
+    yield start
+    for c in up:
+        c.end()
+
+
+@pytest.mark.parametrize("new,proof", [
+    (lambda: both("deactivate"), True),
+    (lambda: "[INFO] [1.000000001] [x]: other\n" + both("deactivate") + "[INFO] [1.000000001] [x]: end\n", True),
+    (lambda: "", False),
+    (lambda: line("deactivate", "right"), False),
+    (lambda: line("deactivate", "right") * 2, False),
+    (lambda: both("deactivate") + line("deactivate", "left"), False),
+    (lambda: both("deactivate") + line("activate", "left"), False),
+    (lambda: line("activate", "left") + both("deactivate"), False),
+    (lambda: both("deactivate")[:-1], False),                                  # the end of the log is missing
+    (lambda: both("deactivate", time.time_ns() - DAY), False),                 # old lines that ROS wrote out late
+    (lambda: line("deactivate", "right", time.time_ns() - DAY) + line("deactivate", "left"), False),
+    (lambda: both("deactivate", time.time_ns() + DAY), False),
+    (lambda: both("deactivate").replace("INFO", "WARN"), False),
+    (lambda: both("deactivate").replace("Successful", "Failed", 1), False),
+    (lambda: "[x]: said " + both("deactivate"), False),
+    (lambda: "[OpenArm_v10HW]: Deactivating OpenArm V10...\n", False)])
+def test_only_fresh_lines_for_both_arms_are_proof(node, new, proof):
+    c = node()
+    before = ar.before_stop()
+    assert before.log == c.log
+    time.sleep(.01)
+    c.write(new())
+    c.end()
+    assert ar.off_sent(before) is proof
+
+
+def test_old_switch_off_lines_are_no_proof(node):
+    """The fault that was found: yesterday's lines under the same process number and not one new byte."""
+    c = node(both("activate", time.time_ns() - DAY) + both("deactivate", time.time_ns() - DAY))
+    before = ar.before_stop()
+    c.end()
+    assert before and ar.off_sent(before) is False
+
+
+def test_an_old_log_under_a_reused_number_is_not_taken(node, tmp_path):
+    c = node()
+    (tmp_path / f"ros2_control_node_{c.pid}_9.log").write_text(both("activate") + both("deactivate"))   # newest file
+    before = ar.before_stop()
+    assert before.log == c.log
+    c.end()
+    assert ar.off_sent(before) is False
+
+
+def test_a_line_cut_in_half_at_the_start_does_not_hide_the_proof(node):
+    c = node("[INFO] [1.000000001] [resource_manager]: Successful 'activ")
+    before = ar.before_stop()
+    time.sleep(.01)
+    c.write("ate' of hardware 'openarm_left_hardware_interface'\n" + both("deactivate"))
+    c.end()
+    assert ar.off_sent(before)
+
+
+@pytest.mark.parametrize("harm", ["shorter", "rewritten", "replaced", "gone"])
+def test_a_changed_log_is_no_proof(node, harm):
+    c = node()
+    before = ar.before_stop()
+    time.sleep(.01)
+    c.write(both("deactivate"))
+    c.end()
+    good = c.log.read_bytes()
+    assert ar.off_sent(before)
+    if harm == "shorter":
+        c.log.write_text(both("deactivate"))
+    elif harm == "rewritten":
+        c.log.write_bytes(b"#" + good[1:])
+    else:
+        c.log.rename(c.log.with_name("kept"))
+        if harm == "replaced":
+            c.log.write_bytes(good)
+    assert ar.off_sent(before) is False
+
+
+def test_the_same_controller_still_running_is_no_proof(node, monkeypatch):
+    c = node()
+    before = ar.before_stop()
+    c.write(both("deactivate"))
+    assert ar.off_sent(before) is False
+    monkeypatch.setattr(ar, "processes", lambda rx: [])                      # even if the search misses it
+    assert ar.off_sent(before) is False
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_new_controller_is_no_proof(node, ended):
+    c = node()
+    before = ar.before_stop()
+    time.sleep(.01)
+    c.write(both("deactivate"))
+    c.end()
+    assert ar.off_sent(before)
+    new = node("")
+    if ended:
+        new.end()                                                            # it came and went; its log is left
+    assert ar.off_sent(before) is False
+
+
+def test_without_exactly_one_controller_and_log_there_is_nothing_to_prove(node, tmp_path, monkeypatch):
+    assert ar.before_stop() is None and ar.off_sent(None) is False
+    c = node()
+    assert ar.before_stop()
+    with (tmp_path / "ros2_control_node_1_1.log").open("w"):                 # another number, not its log
+        assert ar.before_stop()
+    node()
+    assert ar.before_stop() is None                                          # two controllers
+    node.up[-1].end()
+    assert ar.before_stop().pid == c.pid
+    born = iter(["1", "2"])
+    with monkeypatch.context() as m:
+        m.setattr(ar, "_born", lambda pid: next(born))                       # another process took the number meanwhile
+        assert ar.before_stop() is None
+    c.log.unlink()
+    assert ar.before_stop() is None
+
+
+@pytest.fixture
+def stop(tmp_path, monkeypatch, node):
+    """Engine.stop_robot with a pretend unit around a dummy controller. ``last`` is what it writes while it ends."""
+    def run(last, running=True, old=None):
+        cleared = []
+        c = node(old) if running else None
 
         def sh(*cmd, timeout=10):
             assert cmd[:2] == ("systemctl", "--user")
             if "stop" in cmd:
-                up[0] = False
-                (tmp_path / "ros2_control_node_77_1.log").write_text(log)
-            return SimpleNamespace(returncode=0, stdout="active" if up[0] else "inactive", stderr="")
+                time.sleep(.01)
+                c.write(last())
+                c.end()
+            up = c and c.p.poll() is None
+            return SimpleNamespace(returncode=0, stdout="active" if up else "inactive", stderr="")
 
         monkeypatch.setattr(robot, "sh", sh)
         monkeypatch.setattr(robot, "LOG", tmp_path / "robot.log")
-        monkeypatch.setattr(ar, "processes", lambda rx: [(77, "x")] if up[0] and rx in (ar.STACK, ar.CONTROL) else [])
         monkeypatch.setattr(ar, "last_joints", lambda: {})
-        monkeypatch.setattr(ar, "controllers", lambda: [(77, tmp_path)] if up[0] else [])
         eng = SimpleNamespace(robot=robot.Robot(), real=SimpleNamespace(note_robot_off=lambda: cleared.append(1)))
+        eng.robot.off_sent = True                                            # left from an earlier, proven stop
         Engine.stop_robot(eng)
         return eng.robot.status(True), cleared
     return run
 
 
-def test_an_orderly_stop_reports_limp_and_clears_the_open_stop(stop):
-    s, cleared = stop(ON + OFF)
-    assert s["state"] == "off" and s["limp"] and s["note"].endswith("Both arms are limp") and cleared == [1]
+def test_an_orderly_stop_clears_the_open_stop_and_promises_no_more_than_it_knows(stop):
+    s, cleared = stop(lambda: both("deactivate"))
+    assert s["state"] == "off" and s["off_sent"] and s["note"] == ar.OFF_SENT and cleared == [1]
+    assert "not checked" in ar.OFF_SENT and "nothing about the arm power" in ar.OFF_SENT and "limp" not in ar.OFF_SENT
 
 
-@pytest.mark.parametrize("log", [ON, ON + line("deactivate", "right"), ""])
-def test_a_killed_controller_is_not_reported_limp_and_keeps_the_open_stop(stop, log):
-    s, cleared = stop(log)
-    assert s["state"] == "off" and not s["limp"] and s["note"] == ar.UNCONFIRMED and not cleared
+@pytest.mark.parametrize("last", [lambda: "", lambda: line("deactivate", "right")])
+@pytest.mark.parametrize("yesterday", [False, True])
+def test_a_killed_controller_keeps_the_open_stop(stop, last, yesterday):
+    old = time.time_ns() - DAY
+    s, cleared = stop(last, old=both("activate", old) + (both("deactivate", old) if yesterday else ""))
+    assert s["state"] == "off" and not s["off_sent"] and s["note"] == ar.UNCONFIRMED and not cleared
 
 
 def test_stopping_software_that_is_already_off_proves_nothing(stop):
-    s, cleared = stop("", running=False)
-    assert not s["limp"] and s["note"] == ar.UNCONFIRMED and not cleared
+    s, cleared = stop(lambda: "", running=False)
+    assert not s["off_sent"] and s["note"] == ar.UNCONFIRMED and not cleared
 
 
-def test_the_page_says_limp_only_with_proof():
+def test_the_page_never_says_that_the_motors_or_the_power_are_off():
     js = (ROOT / "studio/static/app.js").read_text()
-    assert "b.limp ? 'Off, the arms are limp' : 'Off'" in js and js.count("the arms are limp") == 1
+    assert "b.off_sent ? 'Off. The switch-off command was sent to both arms, but not checked at the motors' : 'Off'" in js
+    assert "arms are limp" not in js

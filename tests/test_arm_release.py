@@ -29,8 +29,8 @@ def rig(monkeypatch):
 
     monkeypatch.setattr(ar, "processes", processes)
     monkeypatch.setattr(ar, "can_state", lambda iface: r.can[0])
-    monkeypatch.setattr(ar, "controllers", lambda: [(1, None)] if r.stack else [])
-    monkeypatch.setattr(ar, "motors_off", lambda before: r.proof)
+    monkeypatch.setattr(ar, "before_stop", lambda: "seen" if r.stack else None)
+    monkeypatch.setattr(ar, "off_sent", lambda before: before == "seen" and r.proof)
     monkeypatch.setattr(ar, "last_joints", lambda: r.joints)
     monkeypatch.setattr(ar.subprocess, "run", run)
     monkeypatch.setattr(ar.time, "sleep", lambda s: None)

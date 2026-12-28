@@ -202,8 +202,14 @@ bound on tracking during motion.
   stays open for ever and the latch stays too, because acceptance may come later.
 - **Documented safe recovery.** If the controller stays silent, press **Stop
   robot** only when both arms hang or are supported. Studio clears the latch only
-  if the controller ended in order and its own log says that it switched off both
-  arms. That log shows the command, not the motors' answer. Ended or killed
+  if the controller's own log proves that this shutdown switched off both arms.
+  Right before the stop Studio notes the one running controller (process number and
+  start tick), the log it holds open, that log's inode, size and checksum, and the
+  time. Afterwards that process must be gone with no other controller seen, the old
+  part of the log must be unchanged, and the new part must hold one switch-off line
+  for each arm, later than the noted time, and no switch-on. An older log, a reused
+  process number, a shortened, replaced or unclear log, or a new controller is no
+  proof. The log shows the command, not the motors' answer or the arm power. Ended or killed
   software is no proof: the latch stays, and the way out is to start the robot
   software and stop it again with both arms hanging. Starting the robot software again switches the motors on where
   the arms are. Do not cut arm power while an arm is raised: it goes limp and falls.

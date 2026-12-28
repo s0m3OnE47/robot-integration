@@ -270,10 +270,11 @@ class RealPick:
         self.bump()
 
     def note_robot_off(self) -> None:
-        """Documented recovery: motors off and both arms confirmed hanging, so nothing can move."""
+        """Documented recovery: this shutdown's switch-off commands are proven and the operator said both arms hang."""
         with self.lock:
             if self.state.get("latch") and not self.active():
-                self._clear_latch("Stop cleared: the robot software is off and both arms hang. "
+                self._clear_latch("Stop cleared: the robot software ended in order and sent the switch-off command to both "
+                                  "arms. The motors' answer was not checked. "
                                   "Starting it again switches the motors on where they are")
                 self.state["phase"] = "idle"
 

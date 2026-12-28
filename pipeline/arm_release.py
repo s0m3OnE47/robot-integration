@@ -6,12 +6,14 @@ when the last joint readings show a raised arm. It sends nothing on the CAN bus 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,10 +27,14 @@ JOBS = re.compile(r"^\S*python\S* (?:-\S+ )*(?:\S*/)?(auto_session|run_instructi
 # Hanging, whatever the twist joints do: shoulder near its rest angle and elbow nearly straight.
 REST_J1 = {"left": .878, "right": -.878}
 HANG_SHOULDER, HANG_ELBOW = .30, .45
-SWITCHED = re.compile(r"Successful '(activate|deactivate)' of hardware 'openarm_(left|right)_hardware_interface'")
-UNCONFIRMED = ("Motors not confirmed off. The robot software ended, but its controller did not report that it switched "
-               "off both arms. They may still hold, or drop later. Stay clear and support a raised arm. To confirm: "
-               "start the robot software and stop it again with both arms hanging")
+SWITCHED = re.compile(r"\[INFO\] \[(\d+)\.(\d{9})\] \[resource_manager\]: "
+                      r"Successful '(activate|deactivate)' of hardware 'openarm_(left|right)_hardware_interface'")
+OFF_SENT = ("The robot software is off. Its controller sent the switch-off command to both arms. Whether the motors "
+            "followed was not checked, and this says nothing about the arm power. Look before you reach in")
+UNCONFIRMED = ("Motors not confirmed off. The robot software ended, but there is no clear report from this shutdown that "
+               "its controller switched off both arms. They may still hold, or drop later. Stay clear and support a "
+               "raised arm. To clear this with the arm power on: start the robot software and stop it again with both "
+               "arms hanging. If the arm power is already cut by hand, leave it off and use Clear the open Stop")
 
 
 def processes(rx: re.Pattern) -> list[tuple[int, str]]:
@@ -88,33 +94,79 @@ def last_joints() -> dict[str, float]:
         return {}
 
 
-def controllers() -> list[tuple[int, Path]]:
-    """The running motor controllers and the folder of their logs. Ask before stopping them."""
-    out = []
-    for pid, _ in processes(CONTROL):
-        try:
-            env = dict(x.split("=", 1) for x in Path(f"/proc/{pid}/environ").read_bytes().decode(errors="replace").split("\0")
-                       if "=" in x)
-        except OSError:
-            env = {}
-        out.append((pid, Path(env.get("ROS_LOG_DIR") or Path(env.get("ROS_HOME") or Path.home() / ".ros") / "log")))
-    return out
+@dataclass(frozen=True)
+class Shutdown:
+    """One controller and its log just before it is stopped, so that nothing older can pass as proof."""
+    pid: int
+    born: str                                                # start tick: a reused process number has another one
+    at: int                                                  # ns since 1970, the clock of the log
+    log: Path
+    file: tuple[int, int]                                    # device and inode
+    size: int
+    sha: str                                                 # of everything written so far
+    others: frozenset[str]                                   # controller logs that were there already
 
 
-def motors_off(before: list[tuple[int, Path]]) -> bool:
-    """True only if every controller in ``before`` ended and its own log says last that it switched off both arms.
-    The controller sends the command and does not wait for the motors' answer, so this proves an orderly end, no more."""
-    for pid, folder in before:
-        if any(p == pid for p, _ in processes(CONTROL)):
-            return False
-        try:
-            log = max(folder.glob(f"ros2_control_node_{pid}_*.log"), key=lambda f: f.stat().st_mtime)
-            last = {arm: word for word, arm in SWITCHED.findall(log.read_text(errors="replace"))}
-        except (OSError, ValueError):
-            return False
-        if last != {"left": "deactivate", "right": "deactivate"}:
-            return False
-    return bool(before)
+def _born(pid: int) -> str:
+    """Start tick of a living process, else nothing."""
+    try:
+        f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return ""
+    return "" if f[0] in "ZX" else f[19]
+
+
+def _read(log: Path) -> tuple[tuple[int, int], bytes]:
+    with log.open("rb") as f:
+        st = os.fstat(f.fileno())
+        return (st.st_dev, st.st_ino), f.read()
+
+
+def _logs(folder: Path) -> frozenset[str]:
+    return frozenset(n for n in os.listdir(folder) if n.startswith("ros2_control_node_"))
+
+
+def before_stop() -> Shutdown | None:
+    """Ask right before the software is stopped. None, so no proof later, unless exactly one controller runs and
+    holds exactly one log of its own open. Read-only."""
+    try:
+        (pid, _), = processes(CONTROL)
+        born, at = _born(pid), time.time_ns()
+        own = re.compile(rf"ros2_control_node_{pid}_\d+\.log")
+        log, = {t for f in Path(f"/proc/{pid}/fd").iterdir() if own.fullmatch((t := Path(os.readlink(f))).name)}
+        file, text = _read(log)
+        got = Shutdown(pid, born, at, log, file, len(text), hashlib.sha256(text).hexdigest(), _logs(log.parent))
+        return got if born and born == _born(pid) else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def off_sent(before: Shutdown | None) -> bool:
+    """True only if exactly this controller ended and, in this shutdown, logged once for each arm that it switched the
+    arm off. ROS writes its log late and cuts lines in half, so both the place in the file and the time of a line count.
+
+    The controller does not wait for the motors' answer. So this proves an orderly end and a sent command. It does not
+    prove that a motor is off, and says nothing about the arm power."""
+    if before is None:
+        return False
+    try:
+        if _born(before.pid) or processes(CONTROL) or _logs(before.log.parent) != before.others:
+            return False                                     # still there, or another controller came meanwhile
+        file, text = _read(before.log)
+        old, new = text[:before.size], text[before.size:]
+        if file != before.file or len(old) != before.size or hashlib.sha256(old).hexdigest() != before.sha:
+            return False                                     # replaced, shortened or rewritten
+        if not new.endswith(b"\n"):
+            return False                                     # the end is missing
+        if old and not old.endswith(b"\n"):
+            new = new.partition(b"\n")[2]                    # the rest of a line from before
+        lines = [x for x in new.decode(errors="replace").splitlines() if "activate' of hardware" in x]
+        found = [SWITCHED.fullmatch(x.rstrip()) for x in lines]
+        now = time.time_ns()
+        return (all(m and before.at <= int(m[1]) * 10**9 + int(m[2]) <= now and m[3] == "deactivate" for m in found)
+                and sorted(m[4] for m in found) == ["left", "right"])
+    except (OSError, ValueError, IndexError):
+        return False
 
 
 def no_job() -> None:
@@ -152,9 +204,10 @@ def prepare(iface: str, allow_stop: bool, say=print) -> None:
         if not allow_stop:
             raise RuntimeError("The robot software started just now. Nothing was stopped. Check the arms and try again.")
         arms_hang(say)
-        before = controllers()
+        controller = bool(processes(CONTROL))
+        before = before_stop()
         teardown(say)
-        if before and not motors_off(before):
+        if (controller or before) and not off_sent(before):
             raise RuntimeError(UNCONFIRMED)
     state = can_state(iface)
     if state == "missing":
