@@ -34,9 +34,11 @@ parent_frame: openarm_body_link0
 child_frame: left_camera
 
 # openarm_body_link0 -> camera_mount (fitted vision frame), metres / radians.
-# The 56.17 degree fit is independent of the current roof slope.
-assembly_xyz: [-0.010709, -0.090, 0.752728]
-assembly_rpy: [-1.5707963, 0.590445, 3.1415927]
+# Marker fit of 2026-12-28 (series 20261228_024412, optical axis 58.24 degrees down). It replaces the 56.17
+# degree fit of 2026-11-01 above and is independent of the roof slope. The joint offsets in
+# config/arm/left_hand_correction.yaml come from the same fit: change both or none.
+assembly_xyz: [-0.025108, -0.077804, 0.769244]
+assembly_rpy: [-1.5865432, 0.5541931, 3.1196786]
 
 # camera_mount -> left_camera (OpenCV optical), metres / radians.
 optical_xyz: [-0.113, 0.069, -0.130]

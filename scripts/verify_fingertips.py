@@ -8,7 +8,8 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel, is_normal_branch
+from pipeline.droop import ChainModel, GravityModel, is_normal_branch
+from pipeline.hand_correction import NOMINAL_URDF
 from pipeline.table_guard import StaticScene
 
 STUDY = Path.home() / "OpenBot/Shared/table-clearance-analysis/candidate.json"
@@ -28,7 +29,7 @@ class Study:
             raise ValueError("expected offline left study")
         self.seed = vector(data["q_rad"], 7)
         self.table = float(data["tape_table_mm"])
-        self.chain = ChainModel(BIMANUAL_URDF, arm="left")
+        self.chain = ChainModel(NOMINAL_URDF, arm="left")   # gaps() adds the fits itself
         self.gravity = GravityModel(model=self.chain)
         self.low, self.high = self.chain.joint_limits()
         scene = StaticScene.load()

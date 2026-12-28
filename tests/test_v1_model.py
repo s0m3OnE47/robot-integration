@@ -11,6 +11,7 @@ import yaml
 
 from pipeline import curobo_reach
 from pipeline.droop import BIMANUAL_URDF, DEFAULT_URDF
+from pipeline.hand_correction import CORRECTED, urdf_state
 from pipeline.table_guard import StaticScene
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,3 +159,6 @@ def test_preflight_sees_a_bringup_started_from_another_model():
     head, tail = ours.split('name="openarm_left_joint7"', 1)
     old = head + 'name="openarm_left_joint7"' + tail.replace('<axis xyz="0 1 0"/>', '<axis xyz="0 -1 0"/>', 1)
     assert mod.model_differences(old, ours) == ["openarm_left_joint7"]
+    before = (ROOT / "pipeline/model/openarm_v10_nominal.urdf").read_text()
+    changed = [f"openarm_left_joint{i}" for i in range(1, 8)] + ["openarm_body_to_camera_mount"]
+    assert mod.model_differences(before, ours) == (sorted(changed) if urdf_state(ours) == CORRECTED else [])

@@ -15,6 +15,7 @@ is applied to the robot. The method is in pipeline/marker_calib.py.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import struct
@@ -31,6 +32,7 @@ sys.path[:0] = [p for p in (str(ROOT), str(ROOT / "scripts")) if p not in sys.pa
 
 from pipeline import marker_calib as mc  # noqa: E402
 from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel  # noqa: E402
+from pipeline.hand_correction import NOMINAL_URDF  # noqa: E402
 
 OUT = ROOT / "outputs" / "fiducial_calib"
 ARM = "left"
@@ -153,6 +155,15 @@ def named_poses(model: Any, cam: mc.StereoCamera, scene: Any, gravity: Any, q_lo
                           + [(f"check {i}", q) for i, q in enumerate(check, 1)])
 
 
+def before_correction(cam: mc.StereoCamera) -> Tuple[ChainModel, mc.StereoCamera]:
+    """The arm and the camera place before the left-hand correction.
+
+    The poses are chosen on them, so the correction does not change their joint values. How far the hand and the block
+    really are from the table is judged with the corrected arm: in ``plan`` below and by SeriesGuard in ``collect``."""
+    model = ChainModel(NOMINAL_URDF, arm=ARM)
+    return model, dataclasses.replace(cam, T_body_cam=model.fk(np.zeros(7))["left_camera"])
+
+
 def loading_pose(model: Any) -> np.ndarray:
     """Hand level in front of the robot, marker side up."""
     from pipeline.joint_calib import reference_work_pose
@@ -176,7 +187,7 @@ def cmd_plan(_a: argparse.Namespace) -> int:
     model = ChainModel(BIMANUAL_URDF, arm=ARM)
     gravity, scene, cam, q0 = GravityModel(model=model), StaticScene.load(), default_camera(), loading_pose(model)
     print("loading pose: marker " + ("seen" if mc.visible(cam, model, mc.settled(gravity, q0), max_deg=60) else "NOT seen"))
-    for name, q in named_poses(model, cam, scene, gravity, q0):
+    for name, q in named_poses(*before_correction(cam), scene, gravity, q0):
         s = mc.settled(gravity, q)
         print(f"{name:9s} {np.degrees(q).round().astype(int).tolist()}  table {mc.clearance(scene, model, s) * 1000:.0f} mm")
     return 0
@@ -235,7 +246,7 @@ def show(rep: Dict[str, Any], log: Any = print) -> None:
 def solve_file(path: Path, readings: Optional[Path] = None, log: Any = print,
                table_drop: float = mc.TABLE_DROP_M) -> int:
     d = json.loads(path.read_text())
-    model = ChainModel(BIMANUAL_URDF, arm=d["arm"])
+    model = ChainModel(NOMINAL_URDF, arm=d["arm"])         # the result replaces the correction, it does not add to it
     fit, check, rep = mc.split(d)
     if len(fit) < 6:
         log(f"RESULT: only {len(fit)} usable poses, too few to calculate anything.")
@@ -340,7 +351,7 @@ def cmd_collect(a: argparse.Namespace) -> int:
     with StereoSource(jetson=a.jetson) as source:
         source.wait_for_fresh(0.0, timeout=10.0)
         cam = mc.StereoCamera.from_params(source.params, load_T_body_cam(None))
-        poses = named_poses(model, cam, scene.get(), gravity, q_load,
+        poses = named_poses(*before_correction(cam), scene.get(), gravity, q_load,
                             accept=lambda q: inner.client.state_valid(ARM, q))
         s.log(f"{len(poses)} poses chosen")
         look, look_side = looker(source)

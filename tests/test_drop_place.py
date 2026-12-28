@@ -20,9 +20,10 @@ def test_analytic_gravity_and_jacobian_match_central_differences(arm):
     for _ in range(40):
         q = rng.uniform(lo, hi)
         assert np.allclose(m.gravity_torques(q), m.gravity_torques_fd(q), atol=1e-6)
-        T, J = m.tcp_jacobian6(q)
-        assert np.allclose(J, _fd_jacobian6(m, q), atol=1e-8)
-        assert np.allclose(T, m.tcp_pose(q))
+        for view in (m, m.rigid):             # the real hand, and the arm the planners see
+            T, J = view.tcp_jacobian6(q)
+            assert np.allclose(J, _fd_jacobian6(view, q), atol=1e-8)
+            assert np.allclose(T, view.tcp_pose(q))
 
 
 def _T(R=np.eye(3), z=0.1):

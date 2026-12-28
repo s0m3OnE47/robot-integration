@@ -146,7 +146,7 @@ class TestCompensation:
         T = m.tcp_pose(Q_TABLE)
         q_cmd, info = gm.compensate(T, q0=Q_TABLE)
         assert q_cmd is not None
-        settled = m.tcp_pose(q_cmd)[:3, 3] + gm.predict(q_cmd).tcp_error
+        settled = m.rigid.tcp_pose(q_cmd)[:3, 3] + gm.predict(q_cmd).tcp_error
         assert np.linalg.norm(settled - T[:3, 3]) < 1e-3
         assert info["residual_mm"] < 1.0
 
@@ -188,8 +188,8 @@ class TestFitting:
                 q_act = q_act + rng.normal(0.0, noise_m, size=7)
             rec = DroopRecord(q_cmd=q, q_actual=q_act)
             if with_tcp:
-                tcp_cmd = gm.model.tcp_pose(q)[:3, 3]
-                tcp_act = gm.model.tcp_pose(q_act)[:3, 3]
+                tcp_cmd = gm.model.rigid.tcp_pose(q)[:3, 3]
+                tcp_act = gm.model.rigid.tcp_pose(q_act)[:3, 3]
                 rec.tcp_cmd = tcp_cmd.tolist()
                 rec.tcp_actual = tcp_act.tolist()
             out.append(rec)

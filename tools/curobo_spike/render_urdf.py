@@ -31,6 +31,14 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "robot"
 BASE = "openarm_body_link0"
 TIP = "openarm_left_hand_tcp"
+MAPPINGS = {
+    "arm_type": "v10",
+    "bimanual": "true",
+    "use_fake_hardware": "true",
+    "ros2_control": "false",
+    "camera_head": "false",
+    "can_fd": "false",
+}
 
 
 def render() -> str:
@@ -41,17 +49,7 @@ def render() -> str:
     urdf = share / "assets/robot/openarm_v1.0/urdf/openarm_v10.urdf.xacro"
     if not urdf.is_file():
         raise SystemExit(f"URDF not found: {urdf}")
-    return xacro.process_file(
-        str(urdf),
-        mappings={
-            "arm_type": "v10",
-            "bimanual": "true",
-            "use_fake_hardware": "true",
-            "ros2_control": "false",
-            "camera_head": "false",
-            "can_fd": "false",
-        },
-    ).toxml()
+    return xacro.process_file(str(urdf), mappings=MAPPINGS).toxml()
 
 
 def chain_joint_names(root: ET.Element) -> list[str]:

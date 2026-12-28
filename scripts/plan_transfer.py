@@ -249,7 +249,7 @@ def compensate_stages(gm, stages, *, q_seed=None):
         info["reachable"] = True
         info["droop_mm"] = [round(float(v) * 1000.0, 1)
                             for v in gm.predict(q_cmd).tcp_error]
-        out.append((leg, sub, gm.model.tcp_pose(q_cmd), info))
+        out.append((leg, sub, gm.model.rigid.tcp_pose(q_cmd), info))
         q = q_cmd
     return out, q
 

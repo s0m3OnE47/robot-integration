@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -322,8 +323,13 @@ def _urdf_fk(by_child, tip: str, q: dict) -> np.ndarray:
 
 
 def test_chain_matches_urdf_forward_kinematics():
-    """The self-filter's chain must BE the URDF's, at any joint state."""
+    """The self-filter's chain must BE the URDF's, at any joint state.
+
+    With the left-hand correction the left arm also bends under its load, as ``ChainModel.link_joints`` says."""
+    from pipeline.droop import ChainModel
+
     assert FIXTURE.is_file(), f"missing {FIXTURE}; run scripts/gen_kinematics_chain.py"
+    left = ChainModel(FIXTURE, arm="left")
     by_child = _urdf_chain(FIXTURE)
     model = ob.RobotModel()
     chain = ob.default_chain()
@@ -344,8 +350,9 @@ def test_chain_matches_urdf_forward_kinematics():
 
     worst = 0.0
     for q in poses:
+        real = {**q, **dict(zip(left.joint_names, left.link_joints([q.get(n, 0.0) for n in left.joint_names])))}
         for tip in ("openarm_left_hand_tcp", "openarm_right_hand_tcp"):
-            want = _urdf_fk(by_child, tip, q)[:3, 3]
+            want = _urdf_fk(by_child, tip, real)[:3, 3]
             got = model.forward(q)[tip][:3, 3]
             err = float(np.linalg.norm(got - want)) * 1000.0
             worst = max(worst, err)
@@ -360,6 +367,8 @@ def test_chain_file_is_current():
         print("    (no fixture - skipped)")
         return
     source = Path(chain["source"])
+    if os.environ.get("OPENARM_ROS2"):          # another checkout under test, as in test_v1_model.py
+        source = Path(os.environ["OPENARM_ROS2"], *source.parts[source.parts.index("openarm_ros2") + 1:])
     joints = None
     try:
         import xacro  # type: ignore

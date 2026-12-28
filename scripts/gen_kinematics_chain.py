@@ -12,12 +12,20 @@ and writes:
 
     pipeline/calib/openarm_v10_chain.json    the chain the runtime loads
     tests/data/openarm_v10_bimanual.urdf     the rendered fixture (offline tests)
+    pipeline/model/openarm_v10_bimanual.urdf the same, for the guards and planners
+    pipeline/model/openarm_left_arm.urdf     its left arm only
+    pipeline/model/openarm_left_hand.json    outer points of the left hand, for the room above the table
+
+Not written here: pipeline/model/openarm_v10_nominal.urdf, the model from before the left-hand correction. The
+marker fit and the zero guide were made against it, so it stays as it is.
 
 Run it after any change to openarm_description, on a machine with ROS 2 sourced:
 
     source /opt/ros/lyrical/setup.zsh
     source ~/Projects/Work/openarm_ros2/install/setup.zsh
     python3 scripts/gen_kinematics_chain.py
+
+For another checkout, source its install folder and give its file with --xacro. The files written are the same.
 
 `tests/test_obstacles.py` fails if the committed JSON no longer matches a freshly
 rendered URDF, so the drift cannot come back silently.
@@ -36,6 +44,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 DEFAULT_XACRO = (
     Path.home()
     / "Projects/Work/openarm_ros2/openarm_description/assets/robot/openarm_v1.0/urdf/openarm_v10.urdf.xacro"
@@ -44,6 +53,8 @@ OUT_CHAIN = ROOT / "pipeline" / "calib" / "openarm_v10_chain.json"
 OUT_FIXTURE = ROOT / "tests" / "data" / "openarm_v10_bimanual.urdf"
 # Runtime copy used by pipeline.droop.BIMANUAL_URDF (right-arm model, guards, audits).
 OUT_MODEL = ROOT / "pipeline" / "model" / "openarm_v10_bimanual.urdf"
+OUT_LEFT = ROOT / "pipeline" / "model" / "openarm_left_arm.urdf"
+OUT_HAND = ROOT / "pipeline" / "model" / "openarm_left_hand.json"
 
 # Which links are part of the swept volume the self-filter must reject. Both
 # arms and the hands; the camera head and stand are handled as static boxes.
@@ -74,7 +85,14 @@ FIXED_EXTRA = 0.005     # on top of the mesh half-width
 def render_xacro(path: Path, mappings: dict) -> str:
     import xacro
 
-    return xacro.process_file(str(path), mappings=mappings).toxml()
+    # xacro writes the path of its input into a comment. Keep the files the same from every checkout.
+    return xacro.process_file(str(path), mappings=mappings).toxml().replace(str(path), str(DEFAULT_XACRO))
+
+
+def left_arm(path: Path) -> str:
+    from tools.curobo_spike.render_urdf import MAPPINGS, prune
+
+    return prune(render_xacro(path, MAPPINGS))
 
 
 def load_stl(path: Path) -> np.ndarray:
@@ -120,6 +138,60 @@ def load_mesh(path: Path) -> np.ndarray:
     return load_stl(path)
 
 
+def dae_bodies(path: Path) -> np.ndarray:
+    """The vertices of every body in a COLLADA file. load_dae takes the largest one only."""
+    root = ET.parse(path).getroot()
+    ns = {"c": root.tag.split("}")[0].strip("{")}
+    src = {"#" + s.get("id"): s for s in root.iterfind(".//c:source", ns)}
+    return np.vstack([np.array(src[i.get("source")].find("c:float_array", ns).text.split(), float).reshape(-1, 3)
+                      for i in root.iterfind(".//c:vertices/c:input", ns) if i.get("semantic") == "POSITION"])
+
+
+def outer_points(P: np.ndarray, directions: int = 2000) -> np.ndarray:
+    """The points of ``P`` that are the farthest ones in some direction: its convex hull, to about 0.2 mm."""
+    i = np.arange(directions) + 0.5
+    z, a = 1 - 2 * i / directions, np.pi * (1 + 5 ** 0.5) * i
+    D = np.c_[np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z]
+    return P[np.unique(np.concatenate([(P @ d.T).argmax(0) for d in np.array_split(D, 8)]))]
+
+
+def hand_shape(xml: str, desc_root: Path) -> dict:
+    """Outer points of the left fingers, palm and last link, in mm in the frame of openarm_left_hand, jaw closed.
+
+    Visual and collision meshes together: neither is the larger one everywhere."""
+    from pipeline.hand_correction import _rotation
+
+    root = ET.fromstring(xml)
+    links = {e.get("name"): e for e in root.findall("link")}
+    child = {e.find("child").get("link"): e for e in root.findall("joint")}
+
+    def T(e) -> np.ndarray:
+        M, o = np.eye(4), e.find("origin")
+        if o is not None:
+            M[:3, :3] = _rotation([float(v) for v in (o.get("rpy") or "0 0 0").split()])
+            M[:3, 3] = [float(v) for v in (o.get("xyz") or "0 0 0").split()]
+        return M
+
+    hand, parts = "openarm_left_hand", {}
+    for link in (hand, "openarm_left_left_finger", "openarm_left_right_finger", "openarm_left_link7"):
+        j = child[hand if link == "openarm_left_link7" else link]
+        base = np.eye(4) if link == hand else np.linalg.inv(T(j)) if link == "openarm_left_link7" else T(j)
+        P = []
+        for kind in ("visual", "collision"):
+            for e in links[link].findall(kind):
+                mesh = e.find("geometry").find("mesh")
+                path = desc_root / mesh.get("filename").split("/", 3)[3]
+                v = dae_bodies(path) if path.suffix == ".dae" else load_stl(path)
+                v = v * [float(s) for s in (mesh.get("scale") or "1 1 1").split()]
+                M = base @ T(e)
+                P.append(1000 * (v @ M[:3, :3].T + M[:3, 3]))
+        P = np.unique(np.round(np.vstack(P), 2), axis=0)
+        slide = [float(v) for v in j.find("axis").get("xyz").split()] if j.get("type") == "prismatic" else [0, 0, 0]
+        parts[link.replace("openarm_left_", "")] = {"slide": slide, "points": outer_points(P).tolist()}
+    return {"generated_by": "scripts/gen_kinematics_chain.py", "frame": hand, "unit": "mm", "jaw": "closed",
+            "slide": "direction each part moves in when the jaw opens", "parts": parts}
+
+
 def mesh_half_extent(mesh_uri: str, desc_root: Path) -> tuple:
     """Half-extents (m) of a link's visual mesh, in the link frame."""
     if not mesh_uri.startswith("package://"):
@@ -159,7 +231,8 @@ def main(argv=None) -> int:
             print(f"xacro not found: {args.xacro}", file=sys.stderr)
             return 2
         xml = render_xacro(args.xacro, {"bimanual": "true", "ros2_control": "false"})
-        source = str(args.xacro)
+        source = str(DEFAULT_XACRO)
+        OUT_LEFT.write_text(left_arm(args.xacro))
 
     root = ET.fromstring(xml)
     joints = []
@@ -236,9 +309,7 @@ def main(argv=None) -> int:
     payload = {
         "source": source,
         "expanded_sha256": hashlib.sha256(xml.encode()).hexdigest(),
-        "source_sha256": hashlib.sha256(
-            Path(source).read_bytes() if Path(source).is_file() else xml.encode()
-        ).hexdigest(),
+        "source_sha256": hashlib.sha256(xml.encode() if args.urdf else args.xacro.read_bytes()).hexdigest(),
         "generated_by": "scripts/gen_kinematics_chain.py",
         "mappings": {"bimanual": "true", "ros2_control": "false"},
         "frame": "openarm_body_link0",
@@ -252,6 +323,7 @@ def main(argv=None) -> int:
     args.fixture.parent.mkdir(parents=True, exist_ok=True)
     args.fixture.write_text(xml)
     OUT_MODEL.write_text(xml)
+    OUT_HAND.write_text(json.dumps(hand_shape(xml, desc_root)).replace('"points": ', '\n"points": ') + "\n")
     print(f"wrote {args.out} ({len(joints)} joints, {len(capsules)} capsules, "
           f"{len(boxes)} boxes)")
     print(f"wrote {args.fixture} ({len(xml)} bytes)")

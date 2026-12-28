@@ -43,6 +43,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .hand_correction import require_whole
+
 ROOT = Path(__file__).resolve().parents[1]
 CUROBO_HOME = Path(os.environ.get("OPENARM_CUROBO_HOME", Path.home() / "Projects/Work/grasp-candidates/curobo"))
 CUROBO_PY = Path(os.environ.get("OPENARM_CUROBO_PYTHON", CUROBO_HOME / ".venv" / "bin" / "python"))
@@ -252,6 +254,7 @@ class CuroboReach:
         yml = robot_yml(arm, variant)
         if not yml.exists():
             raise FileNotFoundError(f"{yml} missing: run python3 scripts/curobo_robot.py --arm {arm}")
+        require_whole(curobo=CUROBO_HOME)       # cuRobo's own copy of the arm must be the one the guard knows
         self.arm = arm
         self.variant = variant
         env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "LD_LIBRARY_PATH")}
@@ -498,7 +501,6 @@ class CuroboReach:
             ok_free[miss] = okf
             tm["ik_free_ms"] = self.last_ms
         model = gm.model
-        lo, hi = model.joint_limits()
         best_q = [None] * n
         best_res = np.full(n, np.inf)
         active = ok_w.copy()
@@ -514,7 +516,7 @@ class CuroboReach:
             for i in idx:
                 qi = cur[i]
                 pred = gm.predict(qi)
-                Tq = model.tcp_pose(qi)
+                Tq = model.rigid.tcp_pose(qi)          # the command as cuRobo sees it
                 settled = Tq[:3, 3] + pred.tcp_error
                 R_set = model.tcp_pose(qi - pred.dq)[:3, :3]
                 res = float(np.linalg.norm(settled - T[i][:3, 3]) * 1000.0)
@@ -559,11 +561,11 @@ class CuroboReach:
             if (self.variant == "branch" if normal_branch is None else normal_branch) and not is_normal_branch(qi, model.arm):
                 reason[i] = "off the normal branch"
                 continue
-            if float(np.min(np.minimum(qi - lo, hi - qi))) < min_margin:
+            if gm.joint_margin(qi) < min_margin:
                 reason[i] = f"within {min_margin:.2f} rad of a joint stop"
                 continue
             q_cmd[i] = qi
-            settled_q[i] = qi - gm.predict(qi).dq
+            settled_q[i] = gm.resting_links(qi)
         free = np.zeros(n, bool)
         idx = [i for i in range(n) if q_cmd[i] is not None]
         if idx:

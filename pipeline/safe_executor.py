@@ -167,7 +167,7 @@ class SafeExecutor(Executor):
                 entry["refused"] = info.get("reason", "compensation failed")
                 self.history.append(entry)
                 raise ExecutionError(f"{name}: droop compensation failed: {entry['refused']}")
-            T_cmd = np.array(self._gm.model.tcp_pose(q_cmd), dtype=np.float64)
+            T_cmd = np.array(self._gm.model.rigid.tcp_pose(q_cmd), dtype=np.float64)     # as MoveIt sees it
             shift = float(np.linalg.norm(T_cmd[:3, 3] - T[:3, 3]))
             if shift > MAX_COMPENSATION_M or (info.get("residual_mm") or 0.0) > 5.0:
                 entry["refused"] = (f"compensation implausible: shift {shift * 1000:.0f} mm, "

@@ -483,12 +483,17 @@ def settled(gravity: Any, q_cmd: Sequence[float]) -> np.ndarray:
 
 
 def clearance(scene: Any, model: Any, q: Sequence[float]) -> float:
-    """Smallest distance of the hand, forearm and block to the static boxes, at settled joints ``q``."""
-    pts, radii, _c, _l = arm_points(model, q)
-    T = model.fk(q)[f"openarm_{model.arm}_hand"]
-    B = block_points() @ T[:3, :3].T + T[:3, 3]
-    d = scene.min_sdf(np.vstack([pts, B]))[0]
-    return float((d - np.concatenate([radii, np.zeros(len(B))])).min())
+    """Smallest distance of the hand, forearm and block to the static boxes, at settled joints ``q``.
+
+    The lowest of all fits when the model has the left-hand correction (pipeline.hand_correction)."""
+    low = []
+    for frames in model.fk_fits(q).values():
+        pts, radii, _c, _l = arm_points(model, q, frames=frames)
+        T = frames[f"openarm_{model.arm}_hand"]
+        B = block_points() @ T[:3, :3].T + T[:3, 3]
+        d = scene.min_sdf(np.vstack([pts, B]))[0]
+        low.append(float((d - np.concatenate([radii, np.zeros(len(B))])).min()))
+    return min(low)
 
 
 def visible(cam: StereoCamera, model: Any, q: Sequence[float], *, border: float = 25.0, max_deg: float = 45.0,

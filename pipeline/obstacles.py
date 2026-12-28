@@ -48,6 +48,7 @@ captured in that pose.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import math
 import sys
@@ -60,6 +61,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from . import calib as calib_mod
+from . import hand_correction
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HAND_EYE = Path(__file__).resolve().parent / "calib" / "hand_eye.yaml"
@@ -170,8 +172,19 @@ def load_T_body_cam(
 
 
 # ------------------------------------------------------------------ robot FK
+@functools.lru_cache(maxsize=None)
+def _bending_arm():
+    """The left arm that knows how far it bends under load (pipeline.hand_correction)."""
+    from .droop import BIMANUAL_URDF, ChainModel
+
+    return ChainModel(BIMANUAL_URDF, arm="left")
+
+
 class RobotModel:
-    """Forward kinematics + swept-volume test for the OpenArm v10 bimanual."""
+    """Forward kinematics + swept-volume test for the OpenArm v10 bimanual.
+
+    With the left-hand correction in the chain, :meth:`forward` puts the left arm where it really is, like
+    ``pipeline.droop.ChainModel.fk``."""
 
     def __init__(
         self,
@@ -198,10 +211,16 @@ class RobotModel:
         for j in self.joints:
             self._by_parent.setdefault(j[1], []).append(j)
         self.movable = [j[0] for j in self.joints if j[3] in ("revolute", "prismatic")]
+        rpy = {j[0]: j[5] for j in self.joints}
+        left = [rpy_to_R(rpy[n]) for n in (f"openarm_left_joint{i}" for i in range(1, 8)) if n in rpy]
+        self._bends = len(left) == 7 and hand_correction.of_model(left) is not None
 
     def forward(self, q: Optional[Dict[str, float]] = None) -> Dict[str, np.ndarray]:
         """Link name -> 4x4 pose in openarm_body_link0 at joint state ``q``."""
         q = q or {}
+        if self._bends:
+            arm = _bending_arm()
+            q = {**q, **dict(zip(arm.joint_names, arm.link_joints([q.get(n, 0.0) for n in arm.joint_names])))}
         frames: Dict[str, np.ndarray] = {"openarm_body_link0": np.eye(4)}
         frontier = ["openarm_body_link0"]
         while frontier:

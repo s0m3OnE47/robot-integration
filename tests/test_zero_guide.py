@@ -14,6 +14,7 @@ from pipeline import dm_can
 from pipeline import zero_guide as g
 from pipeline import zero_reader as zr
 from pipeline.droop import BIMANUAL_URDF
+from pipeline.hand_correction import NOMINAL_URDF
 
 
 @pytest.fixture(scope="module", params=["left", "right"])
@@ -36,7 +37,7 @@ def analyse(model, data, practice=False, confirmed_endpoints=None):
 
 
 def test_model_match_and_new_zero(model):
-    assert model.guide_hash == hashlib.sha256(BIMANUAL_URDF.read_bytes()).hexdigest()
+    assert model.guide_hash == hashlib.sha256(NOMINAL_URDF.read_bytes()).hexdigest()
     with np.load(BIMANUAL_URDF.with_name("zero_guide.npz"), allow_pickle=False) as mesh:
         assert str(mesh["digest"]) == model.guide_hash
         for link in (f"openarm_{model.arm}_link7", f"openarm_{model.arm}_hand", "camera_head"):

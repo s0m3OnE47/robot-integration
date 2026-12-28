@@ -281,7 +281,12 @@ def test_dynamic_extents_grow_only_and_near_edge_is_fixed():
 
 @pytest.mark.skipif(not (Path(__file__).resolve().parents[1] / "outputs/grasp_runs/20261101_075536/depth.npy").is_file(),
                     reason="recorded run not present")
-def test_fit_on_recorded_run_picks_the_table_not_the_floor_or_lid():
+def test_fit_on_recorded_run_picks_the_table_not_the_floor_or_lid(monkeypatch):
+    from pipeline import hand_eye, obstacles
+
+    # the picture is of 2026-11-01, so it goes with the camera pose of that day
+    then = hand_eye.xyz_rpy_to_T([0.12157373, 0.04, 0.75832075], [-2.55114763, 0.0, -1.57079631])
+    monkeypatch.setattr(obstacles, "load_T_body_cam", lambda *_a, **_kw: then)
     root = Path(__file__).resolve().parents[1]
     f = fit_table_from_run(root / "outputs/grasp_runs/20261101_075536", TOP)
     assert f is not None and abs(f.top_z - TOP) < 0.005

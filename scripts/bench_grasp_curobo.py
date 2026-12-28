@@ -585,8 +585,7 @@ def step_reach() -> None:
                                "curobo_feasible": bool(rr.feasible[i]), "curobo_reason": rr.reason[i]}
                         if q_old is not None and rr.q_cmd[i] is not None:
                             def settled(q):
-                                p = gm.predict(q)
-                                return gm.model.tcp_pose(q)[:3, 3] + p.tcp_error
+                                return gm.model.tcp_pose(q - gm.predict(q).dq)[:3, 3]
                             row["settled_diff_mm"] = float(np.linalg.norm(settled(q_old) - settled(rr.q_cmd[i])) * 1e3)
                             row["q_diff_deg"] = float(np.degrees(np.abs(q_old - rr.q_cmd[i]).max()))
                         out["old_ik"].append(row)
@@ -769,8 +768,7 @@ def step_probe() -> None:
                "old_reason": (info or {}).get("reason", "")[:160]}
         if q_old is not None and rA.q_cmd[j] is not None:
             def settled(q):
-                p = gm.predict(q)
-                return gm.model.tcp_pose(q)[:3, 3] + p.tcp_error
+                return gm.model.tcp_pose(q - gm.predict(q).dq)[:3, 3]
             row["settled_diff_mm"] = float(np.linalg.norm(settled(q_old) - settled(rA.q_cmd[j])) * 1e3)
             row["q_diff_max_deg"] = float(np.degrees(np.abs(q_old - rA.q_cmd[j]).max()))
         out["agreement"].append(row)

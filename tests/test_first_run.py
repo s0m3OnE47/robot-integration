@@ -11,6 +11,7 @@ import json
 import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -68,6 +69,7 @@ class TestBetweenJawsSample:
         assert float(pts[centre[0]][2] - radii[centre[0]]) == pytest.approx(T[2, 3] - radius)
 
     def test_the_two_guards_agree_at_the_grasp_floor(self) -> None:
+        from pipeline.curobo_pick import CuroboPickExecutor
         from pipeline.perceive import GRASP_ABOVE_FLOOR_M
 
         scene = _scene()
@@ -77,6 +79,12 @@ class TestBetweenJawsSample:
         assert check_target(scene, T).ok
         q, info = gm.compensate(T, orient=True)
         assert q is not None, info.get("reason")
+        if model.correction:      # the path guard judges by the lowest fit, so the picker lifts the grasp by what that lacks
+            picker = SimpleNamespace(gm=gm, _scene=lambda: scene)
+            seen = SimpleNamespace(feasible=np.array([True]), q_cmd=q[None])
+            up = CuroboPickExecutor._raise_for_lowest_fit(picker, T[None], seen, TOP + 0.015)[0]
+            assert 0.001 < up[2, 3] - T[2, 3] < 0.006
+            q, info = gm.compensate(up, orient=True)
         rep = check_trajectory(scene, model, np.vstack([q, q]), gravity=gm)
         assert rep.ok, rep.reason
 
@@ -87,13 +95,18 @@ class TestBetweenJawsSample:
         # joint 7 is negated against the recorded value: the pose was described with the old,
         # reversed joint 7 model, and this keeps the hand where the test means it (DECISIONS D15)
         q = np.array([0.816, -0.215, 0.361, 0.527, -0.769, 0.295, -0.564])
+        if model.correction:      # the same for the left-hand correction
+            q = q + model.correction.aim.delta + model.correction.aim.bend * model.gravity_torques(q)
         pts, radii, cats, _labels = arm_points(model, q)
         clearance = scene.min_sdf(pts)[0] - radii
         assert min(c for c, k in zip(clearance, cats) if k == "tip") > scene.clearance.fingertip_m
         rep = check_trajectory(scene, model, np.vstack([q, q]))
         assert not rep.ok
-        assert rep.worst_point == "hand"
-        assert rep.required_m == pytest.approx(scene.clearance.palm_m)
+        # with the correction the guard knows the whole open finger: its outer face is in the table edge before the palm
+        part, need = (("real left_finger", scene.clearance.fingertip_m) if model.correction else
+                      ("hand", scene.clearance.palm_m))
+        assert rep.worst_point == part
+        assert rep.required_m == pytest.approx(need)
 
     def test_transit_clearance_is_unchanged(self) -> None:
         """Away from both ends of a move the sample still has to clear 40 mm."""

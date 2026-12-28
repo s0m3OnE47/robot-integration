@@ -61,7 +61,8 @@ def measured_sag_report(
     q_g = np.asarray(q_grasp_cmd, dtype=np.float64).reshape(7)
     T_t = np.asarray(T_target, dtype=np.float64).reshape(4, 4)
 
-    T_cmd = model.tcp_pose(q_c)
+    # The commanded pose is what the planners aim, the settled one is the real hand (pipeline.hand_correction).
+    T_cmd = model.rigid.tcp_pose(q_c)
     pred = gravity.predict(q_c)
     T_pred = model.tcp_pose(q_c - pred.dq)
     T_meas = model.tcp_pose(q_m)
@@ -70,7 +71,7 @@ def measured_sag_report(
 
     pred_g = gravity.predict(q_g)
     sag_g = np.asarray(pred_g.tcp_error, dtype=np.float64)
-    T_g_cmd = model.tcp_pose(q_g)
+    T_g_cmd = model.rigid.tcp_pose(q_g)
     T_g_model = model.tcp_pose(q_g - pred_g.dq)
 
     denom = float(sag_pred @ sag_pred)
@@ -120,8 +121,8 @@ def measured_sag_report(
         trace = np.asarray(leg_trace, dtype=np.float64)
         zs = [float(model.tcp_pose(q)[2, 3]) for q in trace]
         rep["leg_start_dip_mm"] = round((zs[0] - min(zs)) * 1000.0, 1)
-        start_sag = gravity.predict(trace[0])
-        rep["leg_start_dip_model_mm"] = round(-float(start_sag.tcp_error[2]) * 1000.0, 1)
+        dropped = model.tcp_pose(trace[0] - gravity.predict(trace[0]).dq)
+        rep["leg_start_dip_model_mm"] = round((zs[0] - float(dropped[2, 3])) * 1000.0, 1)
     return rep
 
 

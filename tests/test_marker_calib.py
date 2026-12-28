@@ -16,7 +16,7 @@ import fiducial_calib as script  # noqa: E402
 
 from pipeline import marker_calib as mc  # noqa: E402
 from pipeline.autonomy import ExecutionError, NotSent  # noqa: E402
-from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel  # noqa: E402
+from pipeline.droop import GravityModel  # noqa: E402
 from pipeline.obstacles import load_T_body_cam  # noqa: E402
 from pipeline.table_guard import GuardError, StaticScene  # noqa: E402
 
@@ -29,8 +29,8 @@ SLIP = mc.make_T(mc.rotvec_to_R([.05, .08, .1]), [.003, -.002, .004])
 
 @pytest.fixture(scope="module")
 def rig():
-    m = ChainModel(BIMANUAL_URDF, arm="left")
-    cam = mc.StereoCamera(np.array([[301, 0, 308], [0, 301, 196.8], [0, 0, 1.]]), .0792, load_T_body_cam(None))
+    m, cam = script.before_correction(
+        mc.StereoCamera(np.array([[301, 0, 308], [0, 301, 196.8], [0, 0, 1.]]), .0792, load_T_body_cam(None)))
     gm, scene = GravityModel(model=m), StaticScene.load()
     q0 = script.loading_pose(m)
     return NS(m=m, cam=cam, gm=gm, scene=scene, q0=q0, poses=script.named_poses(m, cam, scene, gm, q0),

@@ -260,7 +260,7 @@ class TestRealTable:
         assert plan.ok, plan.reason
         assert [l.name for l in plan.legs] == UNFOLD_LEGS
         for q_up in (l.q_to for l in plan.legs[-2:]):
-            fold = U.plan_fold_from(Line(), guard, U.settled(m, q_up), top_z=scene.table_top_z, model=m)
+            fold = U.plan_fold_from(Line(), guard, U.settled(m, q_up), top_z=scene.table_top_z, model=m, q_held=q_up)
             assert fold.ok, fold.reason
 
 
@@ -387,7 +387,8 @@ class TestCompensation:
         T = _top_down((0.30, 0.30, 0.30))
         q_all, info = gm.compensate(T, orient=True)
         lo, hi = m.joint_limits()
-        assert info["margin_rad"] == round(float(np.min(np.minimum(q_all - lo, hi - q_all))), 3)
+        reached = [q_all] if m.correction is None else [q_all, q_all - gm.predict(q_all).dq]     # the resting arm too
+        assert info["margin_rad"] == round(min(float(np.min(np.minimum(q - lo, hi - q))) for q in reached), 3)
         assert info["solver"] == "dls"
 
     def test_accept_can_veto(self) -> None:

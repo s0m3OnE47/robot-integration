@@ -28,7 +28,7 @@ for s in np.arange(u0+0.015,u1-0.0149,0.015):
             for pitch in range(-40,41,10):
                 t=math.radians(abs(pitch)); z=0.2385+0.0125+max(0,FINGERTIP_Z*(math.cos(t)-1)+PAD_HALF_X*math.sin(t))
                 q,_=gm.compensate(tilted_tool((p[0],p[1],z),yaw0+math.radians(flip+jo),0,math.radians(pitch)),orient=True)
-                if q is not None: qs.append(q-gm.predict(q).dq); meta.append((round(float(s),3),flip,jo,pitch))
+                if q is not None: qs.append(gm.resting_links(q)); meta.append((round(float(s),3),flip,jo,pitch))
 gm.seed_pool.close()
 print('droop-compensable level-jaw grasps:',len(qs),flush=True)
 r=CuroboReach('left',variant='branch')

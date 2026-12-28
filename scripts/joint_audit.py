@@ -69,7 +69,8 @@ if str(ROOT) not in sys.path:
 from pipeline import dm_can  # noqa: E402
 from pipeline.zero_reader import DEFAULT_IFACE, LimpReader, bus_is_owned  # noqa: E402
 from pipeline import joint_calib as jc  # noqa: E402
-from pipeline.droop import BIMANUAL_URDF, ChainModel  # noqa: E402
+from pipeline.droop import ChainModel  # noqa: E402
+from pipeline.hand_correction import NOMINAL_URDF  # noqa: E402
 
 OUT_ROOT = ROOT / "outputs" / "joint_audit"
 
@@ -108,7 +109,7 @@ class JointStatePublisher:
 
 
 def model_for(arm: str) -> ChainModel:
-    return ChainModel(BIMANUAL_URDF, arm=arm)
+    return ChainModel(NOMINAL_URDF, arm=arm)    # offsets from the arm as designed, not from the left-hand correction
 
 
 # ------------------------------------------------------------------ passive
@@ -386,7 +387,7 @@ def cmd_limp(args) -> int:
     print(f"reader: {reader.backend}")
     pub = JointStatePublisher() if args.publish else None
     session: Dict[str, object] = {"arm": arm, "iface": iface, "started": ts,
-                                  "reader": reader.backend, "urdf": str(BIMANUAL_URDF)}
+                                  "reader": reader.backend, "urdf": str(NOMINAL_URDF)}
     try:
         q0 = reader.read_avg(0.5)
         print("current encoder (deg): " + "  ".join(f"J{i + 1} {math.degrees(v):+7.2f}"
@@ -516,11 +517,8 @@ def _analyse_and_write(session: Dict, out: Path) -> int:
     md = jc.render_report(result)
     (out / f"report_{arm}.md").write_text(md)
     if result["urdf_corrections"]:
-        src = Path(session.get("urdf") or BIMANUAL_URDF)
-        if not src.is_file():
-            src = BIMANUAL_URDF
         corrected = out / "openarm_v10_bimanual.corrected.urdf"
-        base = corrected.read_text() if corrected.is_file() else src.read_text()
+        base = corrected.read_text() if corrected.is_file() else NOMINAL_URDF.read_text()
         corrected.write_text(jc.patch_urdf_text(base, result["urdf_corrections"]))
         print(f"corrected URDF (preview in RViz before editing openarm_description): {corrected}")
     print()

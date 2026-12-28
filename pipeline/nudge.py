@@ -454,7 +454,7 @@ def plan_nudge(reach: Any, gm: Any, scene: Any, box_geo: Any, depth: np.ndarray,
         return np.stack([q - gm.predict(q).dq for q in qs])
 
     def collide_ok(qs: np.ndarray) -> Tuple[bool, float]:
-        sd, cd = reach.collide(settled(qs), finger_q=CLOSED_FINGER_Q)
+        sd, cd = reach.collide(np.stack([gm.resting_links(q) for q in qs]), finger_q=CLOSED_FINGER_Q)
         return bool(np.all(sd <= 0.0) and np.all(cd <= 0.0)), float(max(np.max(sd), np.max(cd)))
 
     n_ik = 0
@@ -607,9 +607,10 @@ def plan_nudge(reach: Any, gm: Any, scene: Any, box_geo: Any, depth: np.ndarray,
                 p = gm.model.tcp_pose(q)[:3, 3]
                 v = p - line0
                 dev = max(dev, float(np.linalg.norm(v - (v @ u) * u)))
-                P, rad, cats, _lab = arm_points(gm.model, q, CLOSED_SPREAD_Y)
-                keep = np.array([cc != "tip" for cc in cats])
-                swept_min = min(swept_min, float(np.min(sw.sdf(P[keep]) - rad[keep])))
+                for frames in gm.model.fk_fits(q).values():                # the worst fit of the correction counts
+                    P, rad, cats, _lab = arm_points(gm.model, q, CLOSED_SPREAD_Y, frames)
+                    keep = np.array([cc != "tip" for cc in cats])
+                    swept_min = min(swept_min, float(np.min(sw.sdf(P[keep]) - rad[keep])))
             rec["push_line_dev_mm"] = round(dev * 1e3, 1)
             rec["hand_to_swept_object_mm"] = round(swept_min * 1e3, 1)
             if dev > STRAIGHT_TOL_M:

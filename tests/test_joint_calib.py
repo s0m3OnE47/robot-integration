@@ -12,12 +12,13 @@ import pytest
 
 from pipeline import dm_can
 from pipeline import joint_calib as jc
-from pipeline.droop import BIMANUAL_URDF, ChainModel
+from pipeline.droop import ChainModel
+from pipeline.hand_correction import NOMINAL_URDF
 
 
 @pytest.fixture(scope="module", params=["left", "right"])
 def model(request):
-    return ChainModel(BIMANUAL_URDF, arm=request.param)
+    return ChainModel(NOMINAL_URDF, arm=request.param)
 
 
 def test_rest_pose_hangs_below_the_shoulder(model):
@@ -142,7 +143,7 @@ def test_origin_correction_reproduces_true_kinematics(model, joint):
     rpy = jc.origin_rpy_correction(model, joint, delta)
     name = f"openarm_{model.arm}_joint{joint}"
     corr = {name: {"origin_rpy_new": list(rpy)}}
-    patched = jc.patch_urdf_text(BIMANUAL_URDF.read_text(), corr)
+    patched = jc.patch_urdf_text(NOMINAL_URDF.read_text(), corr)
     import tempfile, pathlib
     with tempfile.TemporaryDirectory() as d:
         p = pathlib.Path(d) / "x.urdf"
@@ -181,7 +182,7 @@ def test_measured_snapshot_2026_11_04_is_within_two_degrees():
 
     js = json.loads((Path(__file__).parent / "data" / "joints_20261104.json").read_text())
     for arm in ("left", "right"):
-        m = ChainModel(BIMANUAL_URDF, arm=arm)
+        m = ChainModel(NOMINAL_URDF, arm=arm)
         rest = jc.rest_pose(m)
         q1 = js[f"openarm_{arm}_joint1"]
         assert abs(math.degrees(q1 - rest[0])) < 2.5

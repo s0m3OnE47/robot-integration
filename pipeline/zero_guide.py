@@ -14,6 +14,7 @@ import numpy as np
 
 from . import joint_calib as jc
 from .droop import BIMANUAL_URDF, ChainModel, solve_ik
+from .hand_correction import NOMINAL_URDF
 from .table_guard import StaticScene
 
 D = np.pi / 180
@@ -84,12 +85,11 @@ _LEFT_PHYSICAL_STOPS = {
 def load_model(side):
     if side not in ("left", "right"):
         raise ValueError("Choose left or right.")
-    digest = hashlib.sha256(BIMANUAL_URDF.read_bytes()).hexdigest()
     manifest = BIMANUAL_URDF.parents[1] / "calib/openarm_v10_chain.json"
-    if json.loads(manifest.read_text()).get("expanded_sha256") != digest:
+    if json.loads(manifest.read_text()).get("expanded_sha256") != hashlib.sha256(BIMANUAL_URDF.read_bytes()).hexdigest():
         raise ValueError("URDF and reference disagree. Regenerate the kinematics chain first.")
-    m = ChainModel(BIMANUAL_URDF, arm=side)
-    m.guide_hash = digest
+    m = ChainModel(NOMINAL_URDF, arm=side)  # The encoder zeros are checked against the arm as designed.
+    m.guide_hash = hashlib.sha256(NOMINAL_URDF.read_bytes()).hexdigest()
     m.guide_rest = jc.rest_pose(m)
     return m
 

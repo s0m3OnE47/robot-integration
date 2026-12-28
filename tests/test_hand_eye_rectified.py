@@ -119,7 +119,7 @@ def _run_geometry():
 
 
 def test_recorded_points_shift_by_the_lever_arm() -> None:
-    """Composing R1 moves the recorded 20261127_190646 points by ~1 cm sideways."""
+    """Composing R1 moves the recorded 20261127_190646 points by ~1 cm sideways, whatever the camera pose."""
     params, K, depth, seg, u, v = _run_geometry()
     T_raw = he_mod.load_hand_eye(params=params)["T_base_cam"]
     T_rec = he_mod.load_hand_eye(params=params, rectified=True)["T_base_cam"]
@@ -130,14 +130,14 @@ def test_recorded_points_shift_by_the_lever_arm() -> None:
                       (v[mask] - K[1, 2]) / K[1, 1] * z, z], axis=1)
         return (P @ T[:3, :3].T + T[:3, 3]).mean(axis=0)
 
-    expected = {
-        1: np.array([-0.91, 11.15, 2.13]),   # remote
-        2: np.array([-0.60, 9.73, -1.67]),   # box
+    expected = {                             # in the camera frame
+        1: np.array([-11.15, -0.43, -2.28]),   # remote
+        2: np.array([-9.73, 1.43, 1.05]),      # box
     }
     for lab, want in expected.items():
         mask = (seg == lab) & (depth > 0)
         assert mask.sum() > 500, f"segment {lab} missing from the recorded run"
-        delta = (centroid(T_rec, mask) - centroid(T_raw, mask)) * 1000.0
+        delta = T_raw[:3, :3].T @ (centroid(T_rec, mask) - centroid(T_raw, mask)) * 1000.0
         print(f"    seg {lab}: shift {np.round(delta, 2)} mm")
         assert np.allclose(delta, want, atol=TOL_MM), (delta, want)
 

@@ -17,10 +17,10 @@
 frame: openarm_body_link0
 
 table:
-  top_z: 0.2385  # camera plane fit over 4 live captures 20261112_120645..120754, spread 0.6 mm,
-                 # operator approved 2026-11-12. Was 0.2518 (2026-11-10, horizontal fit over a plane
-                 # tilted 2-3 deg; arm zone x 0.25-0.30 read 0.238-0.243). Before that 0.2240.
-                 # A tape check at x~0.3 m (see docs/TABLE_AND_CALIBRATION.md) still stands.
+  top_z: 0.2470  # tape 2026-12-27: floor to desk 946 mm (the desk display shows the same), floor to the left
+                 # shoulder motor centre (z 0.697) 1396 mm. The camera pose of the left-hand correction sees this
+                 # plane at 0.2471, so arm, camera and table change together: scripts/left_hand_correction.py.
+                 # Was 0.2385 (2026-11-12, plane fit with the camera pose from before the correction).
   x_near: 0.161  # operator confirmed the edge at about 0.18 m (2026-11-05), minus 2 cm. x_far and y_* are not taped
                        # the arm can unfold from hanging without striking the edge.
   x_far: 1.00

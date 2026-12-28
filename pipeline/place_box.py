@@ -418,7 +418,8 @@ def check_held_object(scene: Any, model: Any, gravity: Any, held: HeldObject, qs
     """Clearance of the held object's corners and edge midpoints along the settled path.
 
     Same rule as ``table_guard.check_trajectory`` for the fingertips: near either end of the leg
-    (``approach_zone_m``) the requirement ramps down to ``fingertip_m``, elsewhere ``transit_m``."""
+    (``approach_zone_m``) the requirement ramps down to ``fingertip_m``, elsewhere ``transit_m``.
+    With the left-hand correction the worst of its fits decides."""
     from .table_guard import densify, resolve_scene
 
     sc = resolve_scene(scene)
@@ -436,22 +437,24 @@ def check_held_object(scene: Any, model: Any, gravity: Any, held: HeldObject, qs
     local = np.array([[sx * L / 2, sy * W / 2, sz * H / 2, 1.0] for sx in (-1, 0, 1) for sy in (-1, 0, 1)
                       for sz in (-1, 1) if (sx, sy) != (0, 0)])
     pts_tcp = (held.T_obj_tcp @ local.T).T[:, :3]
-    tcps = [model.tcp_pose(q) for q in settled]
-    end, start = tcps[-1][:3, 3], tcps[0][:3, 3]
+    states = [model.fk_fits(q) for q in settled]
     worst = (np.inf, 0.0, "", -1)
     worst_margin = np.inf
-    for i, T in enumerate(tcps):
-        P = (T[:3, :3] @ pts_tcp.T).T + T[:3, 3]
-        d, ids = sc.min_sdf(P)
-        dist = float(np.linalg.norm(T[:3, 3] - end))
-        if relax_at_start:
-            dist = min(dist, float(np.linalg.norm(T[:3, 3] - start)))
-        a = min(1.0, dist / max(c.approach_zone_m, 1e-6))
-        req = OBJECT_CLEARANCE_M + a * (c.transit_m - OBJECT_CLEARANCE_M)
-        k = int(np.argmin(d))
-        if d[k] - req < worst_margin:
-            worst_margin = float(d[k] - req)
-            worst = (float(d[k]), float(req), ids[k], int(src[i]))
+    for fit in states[0]:
+        tcps = [s[fit][f"openarm_{model.arm}_hand_tcp"] for s in states]
+        end, start = tcps[-1][:3, 3], tcps[0][:3, 3]
+        for i, T in enumerate(tcps):
+            P = (T[:3, :3] @ pts_tcp.T).T + T[:3, 3]
+            d, ids = sc.min_sdf(P)
+            dist = float(np.linalg.norm(T[:3, 3] - end))
+            if relax_at_start:
+                dist = min(dist, float(np.linalg.norm(T[:3, 3] - start)))
+            a = min(1.0, dist / max(c.approach_zone_m, 1e-6))
+            req = OBJECT_CLEARANCE_M + a * (c.transit_m - OBJECT_CLEARANCE_M)
+            k = int(np.argmin(d))
+            if d[k] - req < worst_margin:
+                worst_margin = float(d[k] - req)
+                worst = (float(d[k]), float(req), ids[k], int(src[i]))
     clr, req, box_id, idx = worst
     ok = bool(worst_margin >= 0.0)
     return {"ok": ok, "min_clearance_mm": round(clr * 1e3, 1), "required_mm": round(req * 1e3, 1),

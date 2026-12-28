@@ -10,7 +10,8 @@ Written after three failures that a check would have caught:
   * A plan was executed against a planning scene containing no obstacles.
 
 It also refuses when the running bring-up was started from another arm model than the one the
-planner and the table guard use, e.g. after a joint direction was corrected (2026-12-25).
+planner and the table guard use, e.g. after a joint direction was corrected (2026-12-25), and when only
+some parts carry the left-hand correction (docs/LEFT_HAND_CORRECTION.md).
 
 Exit code 0 = safe to proceed. Anything else = do not move the arm.
 
@@ -165,8 +166,11 @@ def check_ros_nodes(need_move_group: bool) -> None:
             fail(f"{dup} move_group nodes - duplicate /move_action servers, plans will be dropped")
 
 
+CAMERA_JOINTS = ("openarm_body_to_camera_mount", "camera_mount_to_left_camera")
+
+
 def model_differences(live_xml: str, ours_xml: str) -> list[str]:
-    """Arm joints whose axis or origin differ between two URDFs."""
+    """Arm joints, and joints that place the camera, whose axis or origin differ between two URDFs."""
     import xml.etree.ElementTree as ET
 
     def joints(xml: str) -> dict[str, tuple]:
@@ -177,7 +181,8 @@ def model_differences(live_xml: str, ours_xml: str) -> list[str]:
         return {j.get("name"): (nums(j.find("axis"), "xyz", "1 0 0"), nums(j.find("origin"), "xyz", "0 0 0"),
                                 nums(j.find("origin"), "rpy", "0 0 0"))
                 for j in ET.fromstring(xml).findall("joint")
-                if j.get("type") == "revolute" and j.get("name", "").startswith("openarm_")}
+                if (j.get("type") == "revolute" and j.get("name", "").startswith("openarm_"))
+                or j.get("name") in CAMERA_JOINTS}
 
     live, ours = joints(live_xml), joints(ours_xml)
     return sorted(n for n in live.keys() | ours.keys() if live.get(n) != ours.get(n))
@@ -251,6 +256,27 @@ def check_robot_model(timeout: float = 8.0) -> None:
              "lower the arm, then restart the bring-up")
     else:
         ok("bring-up and planner use the same arm model")
+
+
+def check_hand_correction() -> None:
+    """Arm model, camera pose, table height and cuRobo's arm files must all carry the correction, or none of them."""
+    print("left-hand correction")
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from pipeline import hand_correction as hc
+        from pipeline.curobo_reach import CUROBO_HOME
+
+        states = hc.parts(curobo=CUROBO_HOME)
+    except Exception as e:  # noqa: BLE001
+        fail(f"cannot check the left-hand correction: {e}")
+        return
+    problem = hc.mix(states)
+    if problem:
+        fail(problem)
+    elif hc.CORRECTED in states.values():
+        ok(f"in all {len(states)} parts")
+    else:
+        warn("not installed: the left hand is about 3 cm lower than the model says")
 
 
 def check_hand_eye() -> None:
@@ -342,6 +368,7 @@ def main() -> int:
     pos = check_joint_states()
     check_joint_limits(pos, args.arm)
     check_robot_model()
+    check_hand_correction()
     check_ros_nodes(args.for_plan)
     check_hand_eye()
     if not args.skip_scene:

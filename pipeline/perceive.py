@@ -154,10 +154,19 @@ def perception_from_run(
 GRASP_ABOVE_FLOOR_M = 0.0005
 
 
+MIN_OVERLAP_M = 0.003       # less finger than this on the object and it slips out
+
+
+def finger_overlap_m(T: np.ndarray, object_top_z: float) -> float:
+    """How far the fingers reach below the top of the object in grasp ``T``."""
+    pad_bottom = float(T[2, 3]) - 0.0085 * (-float(T[2, 2]))   # (FINGERTIP_Z + TIP_RADIUS) along the tool
+    return object_top_z - pad_bottom
+
+
 def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: WorkspaceBox,
                       seg_info: Dict[str, Dict[str, Any]], table_top_z: float, *,
                       min_object_height_m: float = 0.008, max_tilt_cos: float = 0.90,
-                      scene: Any = None, min_overlap_m: float = 0.003,
+                      scene: Any = None, min_overlap_m: float = MIN_OVERLAP_M,
                       thin_object_m: float = 0.030, max_jaw_pitch_deg: float = 0.0) -> tuple:
     """Rank grasps, lifting too-low straight-down grasps on thin objects to ``box.zmin``.
 
@@ -222,10 +231,9 @@ def raise_thin_grasps(grasps: Dict[str, Any], T_base_cam: np.ndarray, box: Works
                 if rep.ok:
                     break
                 T[2, 3] += (rep.required_m - rep.min_clearance_m) + 0.0005
-        top = table_top_z + height
-        pad_bottom = float(T[2, 3]) - 0.0085 * (-float(T[2, 2]))   # (FINGERTIP_Z + TIP_RADIUS) along the tool
-        if top - pad_bottom < min_overlap_m:
-            rejected.append({**entry, "reason": f"raised grasp leaves only {(top - pad_bottom) * 1000:.0f} mm "
+        overlap = finger_overlap_m(T, table_top_z + height)
+        if overlap < min_overlap_m:
+            rejected.append({**entry, "reason": f"raised grasp leaves only {overlap * 1000:.0f} mm "
                                                 f"of finger overlap on the object"})
             continue
         kept.append(dc_replace(c, T_base=T))

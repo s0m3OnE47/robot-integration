@@ -127,14 +127,14 @@ class Leg:
 
 @functools.lru_cache(maxsize=1)
 def model_key() -> str:
-    """Fingerprint of the robot model cuRobo planned on (URDF and robot yml bytes).
+    """Fingerprint of the robot model cuRobo planned on (URDF, robot yml and left-hand correction bytes).
 
     Cached pick/drop plans are reused only when this matches, so rebuilding the collision
     spheres or editing a joint limit invalidates them instead of replaying a stale model.
     """
     h = hashlib.sha1()
     model_dir = Path(__file__).resolve().parent / "model"
-    for path in [model_dir / "openarm_v10_bimanual.urdf",
+    for path in [model_dir / "openarm_v10_bimanual.urdf", model_dir.parent / "calib" / "left_hand_correction.json",
                  Path(__file__).resolve().parents[1] / "scripts" / "curobo_robot.py",
                  *sorted(model_dir.glob("openarm_*_v10.yml"))]:
         try:
@@ -424,8 +424,7 @@ class CuroboPickExecutor:
         self._world_for(run_dir, mask)
         for name, leg in (hit.get("legs") or {}).items():
             qs = np.asarray(leg.q, dtype=np.float64)
-            settled = np.stack([q - self.gm.predict(q).dq for q in qs])
-            sd, cd = self.reach().collide(settled)
+            sd, cd = self.reach().collide(np.stack([self.gm.resting_links(q) for q in qs]))
             if float(np.max(np.maximum(sd, cd))) > 0.0:
                 self.log(f"  grasp cache: {name} collides on the current capture; recomputing")
                 return False
@@ -434,6 +433,27 @@ class CuroboPickExecutor:
             self.log(f"  grasp cache: {why}; recomputing")
             return False
         return True
+
+    def _raise_for_lowest_fit(self, Tb: np.ndarray, rr: Any, object_top_z: float) -> np.ndarray:
+        """``Tb`` with each reachable grasp lifted until the lowest fit of the left hand clears the table as well.
+
+        The arm aims with one fit of the correction, the guard judges by the lowest one, and the distance between them
+        depends on the pose (2 mm in the middle of the table, up to 12 mm at its edges). A grasp that would keep too
+        little finger on the object stays where it is, and the guard refuses it. Without the correction there is one
+        fit and nothing to lift."""
+        from .perceive import MIN_OVERLAP_M, finger_overlap_m
+        from .table_guard import check_trajectory
+
+        Tb = Tb.copy()
+        if self.gm.model.correction is None:
+            return Tb
+        for i in np.flatnonzero(rr.feasible):
+            rep = check_trajectory(self._scene(), self.gm.model, np.asarray(rr.q_cmd[i])[None], gravity=self.gm)
+            T = Tb[i].copy()
+            T[2, 3] += rep.required_m - rep.min_clearance_m + 0.0005
+            if not rep.ok and finger_overlap_m(T, object_top_z) >= MIN_OVERLAP_M:
+                Tb[i] = T
+        return Tb
 
     def select_candidate(self, perception: Any, tried: Sequence[np.ndarray], *, plan_fn: Callable[[Any], Any],
                          box: Any, prompt: str = "") -> Tuple[Optional[Any], Optional[Any], Dict[str, Any]]:
@@ -494,11 +514,19 @@ class CuroboPickExecutor:
                     continue
                 Tb = np.stack([np.asarray(c.T_base, dtype=np.float64) for c in pool])
                 rr = self.reach().reach(Tb, self.gm, symmetric=True)
+                raised = self._raise_for_lowest_fit(Tb, rr, float((segs.get(sid) or {}).get("top_z", -np.inf))) - Tb
+                if raised.any():
+                    Tb = Tb + raised
+                    rr = self.reach().reach(Tb, self.gm, symmetric=True)
+                    self.log(f"  {int(raised.any((1, 2)).sum())} grasp(s) lifted by up to {raised.max() * 1000:.1f} mm: "
+                             "the lowest fit of the hand has to clear the table too")
                 feas = [i for i in range(len(pool)) if rr.feasible[i] and (rr.branch is None or rr.branch[i] == "normal")]
                 self.log(f"  cuRobo reach seg {sid}: {len(feas)}/{len(pool)} feasible on the normal branch "
                          f"({rr.timing_ms.get('total_ms', float('nan')):.0f} ms)")
                 for i in feas[:MAX_PLAN_TRIES]:
                     cand = pool[i]
+                    if raised[i].any():
+                        cand = replace(cand, T_base=Tb[i])
                     if rr.flipped is not None and rr.flipped[i]:
                         cand = replace(cand, T_base=Tb[i] @ np.diag([-1.0, -1.0, 1.0, 1.0]))
                     try:
@@ -846,7 +874,7 @@ class CuroboPickExecutor:
                     # multi-goal check: one trajectory through pre -> release -> pre -> exit -> home, same world
                     try:
                         r.attach(q0, (held.length, held.width, held.height), held.T_obj_tcp, finger_q=finger_q)
-                        T_home_t = self.gm.model.tcp_pose(q_home)
+                        T_home_t = self.gm.model.rigid.tcp_pose(q_home)
                         W = [tgt.T_pre, tgt.T_release, tgt.T_pre, T_exit, T_home_t]
                         res = self._timed("place_waypoints_ms", r.plan_waypoints, q0, W, attempts=10)
                         self.waypoint_result = {"ok": bool(res.get("success")), "ms": res.get("ms"),

@@ -49,6 +49,11 @@ def _settled(gm: Any, qs: np.ndarray) -> np.ndarray:
     return np.stack([q - gm.predict(q).dq for q in np.asarray(qs)])
 
 
+def _resting(gm: Any, qs: np.ndarray) -> np.ndarray:
+    """The settled arm as joint values for cuRobo, which knows only the URDF."""
+    return np.stack([gm.resting_links(q) for q in np.asarray(qs)])
+
+
 def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, box_cloud: np.ndarray,
                   q_home: np.ndarray, *, zone: Any, table_z: float, joint_names: Sequence[str],
                   push_m: float = 0.035, contact_x: float = 0.30, contact_z: float = 0.276,
@@ -144,20 +149,22 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
                         voxel=0.01)
 
     def coll(qs: np.ndarray) -> tuple:
-        sd, cd = reach.collide(_settled(gm, qs), finger_q=CLOSED_FINGER_Q)
+        sd, cd = reach.collide(_resting(gm, qs), finger_q=CLOSED_FINGER_Q)
         per = np.maximum(sd, cd)
         return bool(np.all(per <= 0.0)), float(np.max(per)), per, float(np.max(sd)), float(np.max(cd))
 
     def box_clear(qs: np.ndarray) -> float:
         """Min hand/arm clearance to the box's walls and flaps (the fingertips are excluded: they push)."""
-        P, rad, cats, lab = arm_points(gm.model, _settled(gm, qs)[0], CLOSED_SPREAD_Y)
-        keep = np.array([c != "tip" for c in cats])
+        fits = [arm_points(gm.model, None, CLOSED_SPREAD_Y, frames)
+                for frames in gm.model.fk_fits(_settled(gm, qs)[0]).values()]
         best = float("inf")
         for s in box.solids() + [__import__("pipeline.place_box", fromlist=["OrientedBox"]).OrientedBox(
                 str(c.get("name")), tuple(c["pose"][:3]), tuple(c["dims"]),
                 2 * math.atan2(c["pose"][6], c["pose"][3]))
                 for c in (box.collision_cuboids or []) if str(c.get("name", "")).startswith("box_flap")]:
-            best = min(best, float(np.min(s.sdf(P[keep]) - rad[keep])))
+            for P, rad, cats, _lab in fits:                                # the worst fit of the correction counts
+                keep = np.array([c != "tip" for c in cats])
+                best = min(best, float(np.min(s.sdf(P[keep]) - rad[keep])))
         return best
 
     legs_q: Dict[str, np.ndarray] = {}
@@ -226,7 +233,7 @@ def plan_box_push(reach: Any, gm: Any, scene: Any, box: Any, pts: np.ndarray, bo
                              "worst_tcp": [round(float(v), 4) for v in gm.model.tcp_pose(_settled(gm, qs)[j])[:3, 3]]}
         if not ok:
             # which world is it: the box points, the rest (remote/table), or the exact wall cuboids
-            qj = _settled(gm, qs[j:j + 1])
+            qj = _resting(gm, qs[j:j + 1])
             diag = {}
             for label, P_, cub_ in (
                     ("table_points", pts[np.abs(pts[:, 2] - table_z) < 0.008], []),

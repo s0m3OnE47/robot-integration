@@ -20,7 +20,8 @@ from vtkmodules.vtkFiltersCore import vtkPolyDataNormals, vtkQuadricDecimation
 from vtkmodules.vtkIOGeometry import vtkSTLReader
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pipeline.droop import BIMANUAL_URDF, _origin  # noqa: E402
+from pipeline.droop import _origin  # noqa: E402
+from pipeline.hand_correction import NOMINAL_URDF  # noqa: E402
 
 # Triangles kept per link after decimation. The arm links are sampled densely
 # enough that the curved shells read as CAD surfaces, not faceted blocks.
@@ -309,12 +310,12 @@ def _merge_pieces(pieces, budget):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--description", type=Path, default=BIMANUAL_URDF.parents[3] /
+    parser.add_argument("--description", type=Path, default=NOMINAL_URDF.parents[3] /
                         "openarm_ros2/openarm_description")
     args = parser.parse_args()
     meshes = {}
     summary = []
-    for link in ET.parse(BIMANUAL_URDF).findall("link"):
+    for link in ET.parse(NOMINAL_URDF).findall("link"):
         name = link.get("name")
         pieces = []
         for visual_index, visual in enumerate(link.findall("visual")):
@@ -395,13 +396,13 @@ def main():
                         nrm.astype(np.float32), col.astype(np.uint8))
         summary.append((name, len(conn)))
 
-    payload = {"digest": hashlib.sha256(BIMANUAL_URDF.read_bytes()).hexdigest()}
+    payload = {"digest": hashlib.sha256(NOMINAL_URDF.read_bytes()).hexdigest()}
     for name, (pts, conn, nrm, col) in meshes.items():
         payload[f"{name}__points"] = pts
         payload[f"{name}__polys"] = conn
         payload[f"{name}__normals"] = nrm
         payload[f"{name}__colors"] = col
-    target = BIMANUAL_URDF.with_name("zero_guide.npz")
+    target = NOMINAL_URDF.with_name("zero_guide.npz")
     np.savez_compressed(target, **payload)
     total = sum(n for _, n in summary)
     print(f"{len(meshes)} links, {total} display triangles, {target.stat().st_size / 1e6:.1f} MB")

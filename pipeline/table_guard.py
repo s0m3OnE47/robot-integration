@@ -208,15 +208,16 @@ ARM_SAMPLE_POINTS: Tuple[Tuple[str, Tuple[float, float, float], float, str], ...
 )
 
 
-def arm_points(model: Any, q: Sequence[float], finger_spread_y: Optional[float] = None
-               ) -> Tuple[np.ndarray, np.ndarray, List[str], List[str]]:
+def arm_points(model: Any, q: Sequence[float], finger_spread_y: Optional[float] = None,
+               frames: Optional[Dict[str, np.ndarray]] = None) -> Tuple[np.ndarray, np.ndarray, List[str], List[str]]:
     """Body-frame sample points on the hand/forearm at joint state ``q``.
 
     ``finger_spread_y``: where the fingertip samples sit across the jaws (default ``FINGER_SPREAD_Y``, the
     open hand). A leg the gripper makes CLOSED (the nudge) passes the closed fingers' outer faces.
+    ``frames``: the link poses when the caller already has them, for example of another fit of the correction.
     Returns (points (N,3), radii (N,), categories, labels).
     """
-    frames = model.fk(q)
+    frames = model.fk(q) if frames is None else frames
     pts, radii, cats, labels = [], [], [], []
     for suffix, off, r, cat in ARM_SAMPLE_POINTS:
         if finger_spread_y is not None and suffix == "hand_tcp" and abs(abs(off[1]) - FINGER_SPREAD_Y) < 1e-9:
@@ -261,8 +262,12 @@ class GuardReport:
     worst_index: int = -1
     samples: int = 0
     reason: str = ""
+    # Only with the left-hand correction: the fit that decided, and the smallest room of the real hand per fit.
+    fit: str = ""
+    room_m: Dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> Dict[str, Any]:
+        extra = {"fit": self.fit, "room_mm": {k: round(v * 1000.0, 1) for k, v in self.room_m.items()}} if self.fit else {}
         return {
             "ok": self.ok,
             "min_clearance_mm": round(self.min_clearance_m * 1000.0, 1),
@@ -272,6 +277,7 @@ class GuardReport:
             "worst_index": self.worst_index,
             "samples": self.samples,
             "reason": self.reason,
+            **extra,
         }
 
 
@@ -336,6 +342,9 @@ def check_trajectory(
     start TCP, so leaving a grasp/place pose is allowed. Neither ramp lets the hand
     dip in between: it may go at most ``MAX_SINK_M`` below the clearance that the
     start, or the goal, has itself.
+
+    With the left-hand correction the whole path is measured once per fit, with the outer points of the real
+    hand (``pipeline.hand_room``) next to the samples, and the worst fit decides.
     """
     c = scene.clearance
     dense, src = densify(np.asarray(qs), c.max_step_rad)
@@ -354,18 +363,34 @@ def check_trajectory(
         bad = check_joint_limits(scene, limit_arm, settled)
         if bad:
             raise GuardError(f"{name}: predicted settled path: {bad}")
-    tcp_end = model.tcp_pose(settled[-1])[:3, 3]
-    tcp_start = model.tcp_pose(settled[0])[:3, 3]
-    worst = (np.inf, 0.0, "", "", -1)
+    correction = getattr(model, "correction", None)
+    if correction is None:
+        states = [{"": model.fk(q)} for q in settled]
+        hand: Dict[str, np.ndarray] = {}
+    else:
+        from .hand_room import JAW_OPEN_M, distances, outer_points
+
+        states = [model.fk_fits(q) for q in settled]
+        hand = outer_points(JAW_OPEN_M if finger_spread_y is None else 0.0)
+    worst = (np.inf, 0.0, "", "", -1, "")
     worst_margin = np.inf
+    room = {fit: np.inf for fit in states[0]} if hand else {}
 
-    def clearances(q: np.ndarray) -> Tuple[np.ndarray, np.ndarray, List[str], List[str], List[str]]:
-        pts, radii, cats, labels = arm_points(model, q, finger_spread_y)
+    def clearances(i: int, fit: str) -> Tuple[np.ndarray, np.ndarray, List[str], List[str], List[str]]:
+        pts, radii, cats, labels = arm_points(model, settled[i], finger_spread_y, states[i][fit])
         d, ids = scene.min_sdf(pts)
-        return pts, d - radii, ids, labels, ["tip" if cat == "tip" else "palm" for cat in cats]
+        clr, kinds = d - radii, ["tip" if cat == "tip" else "palm" for cat in cats]
+        if hand:
+            real = distances(scene, states[i][fit]["openarm_left_hand"], hand)
+            room[fit] = min(room[fit], *(d for d, _box in real.values()))
+            clr = np.append(clr, [d for d, _box in real.values()])
+            ids = ids + [b for _d, b in real.values()]
+            labels = labels + [f"real {part}" for part in real]
+            kinds = kinds + ["tip" if part.endswith("finger") else "palm" for part in real]
+        return pts, clr, ids, labels, kinds
 
-    def lowest(q: np.ndarray) -> Dict[str, float]:
-        _p, clr, _i, _l, kinds = clearances(q)
+    def lowest(i: int, fit: str) -> Dict[str, float]:
+        _p, clr, _i, _l, kinds = clearances(i, fit)
         return {kd: min(float(v) for v, x in zip(clr, kinds) if x == kd) for kd in set(kinds)}
 
     def need_near(tcp: np.ndarray, ref: np.ndarray, own: Dict[str, float], kind: str) -> float:
@@ -374,27 +399,31 @@ def check_trajectory(
         a = min(1.0, float(np.linalg.norm(tcp - ref)) / max(c.approach_zone_m, 1e-6))
         return max(near + a * max(0.0, c.transit_m - near), min(c.transit_m, own[kind] - MAX_SINK_M))
 
-    own_start, own_end = lowest(settled[0]), lowest(settled[-1])
-    for i, q in enumerate(settled):
-        pts, clr, ids, labels, kinds = clearances(q)
-        tcp = pts[labels.index("hand_tcp")]
-        need = {}
-        for kd in own_start:
-            need[kd] = need_near(tcp, tcp_end, own_end, kd)
-            if relax_at_start:
-                need[kd] = min(need[kd], need_near(tcp, tcp_start, own_start, kd))
-        req = np.array([need[kd] for kd in kinds])
-        margin = clr - req
-        k = int(np.argmin(margin))
-        if margin[k] < worst_margin:
-            worst_margin = float(margin[k])
-            worst = (float(clr[k]), float(req[k]), labels[k], ids[k], int(src[i]))
-    clr_k, req_k, label, box, idx = worst
+    tcp_name = f"openarm_{model.arm}_hand_tcp"
+    for fit in states[0]:
+        tcp_end, tcp_start = states[-1][fit][tcp_name][:3, 3], states[0][fit][tcp_name][:3, 3]
+        own_start, own_end = lowest(0, fit), lowest(-1, fit)
+        for i in range(len(settled)):
+            pts, clr, ids, labels, kinds = clearances(i, fit)
+            tcp = pts[labels.index("hand_tcp")]
+            need = {}
+            for kd in own_start:
+                need[kd] = need_near(tcp, tcp_end, own_end, kd)
+                if relax_at_start:
+                    need[kd] = min(need[kd], need_near(tcp, tcp_start, own_start, kd))
+            req = np.array([need[kd] for kd in kinds])
+            margin = clr - req
+            k = int(np.argmin(margin))
+            if margin[k] < worst_margin:
+                worst_margin = float(margin[k])
+                worst = (float(clr[k]), float(req[k]), labels[k], ids[k], int(src[i]), fit)
+    clr_k, req_k, label, box, idx, fit = worst
     rep = GuardReport(worst_margin >= 0.0, clr_k, req_k, worst_point=label, worst_box=box,
-                      worst_index=idx, samples=len(dense))
+                      worst_index=idx, samples=len(dense), fit=fit, room_m=room)
     if not rep.ok:
         rep.reason = (f"{name}: {label} comes {clr_k * 1000:+.1f} mm from {box} near waypoint {idx} "
-                      f"(need >= {req_k * 1000:.0f} mm{', droop included' if gravity is not None else ''})")
+                      f"(need >= {req_k * 1000:.0f} mm{', droop included' if gravity is not None else ''}"
+                      f"{f', fit {fit}' if fit else ''})")
     return rep
 
 
@@ -440,7 +469,9 @@ class TrajectoryGuard:
     def __init__(self, scene: StaticScene, arm: str, *, droop: bool = True,
                  log: Callable[[str], None] = print) -> None:
         from .droop import BIMANUAL_URDF, ChainModel, GravityModel
+        from .hand_correction import require_whole
 
+        require_whole()
         self.scene = scene
         self.arm = arm
         self.model = ChainModel(BIMANUAL_URDF, arm=arm)
@@ -465,6 +496,9 @@ class TrajectoryGuard:
         self.reports.append({"name": name, **rep.to_dict()})
         self.log(f"  table guard {name}: min clearance {rep.min_clearance_m * 1000:+.1f} mm "
                  f"(need {rep.required_m * 1000:.0f}) at {rep.worst_point} -> {'ok' if rep.ok else 'REFUSED'}")
+        if rep.fit:
+            self.log(f"    real room of the hand: {min(rep.room_m.values()) * 1000:.0f} mm ("
+                     + ", ".join(f"{k} {v * 1000:.0f}" for k, v in rep.room_m.items()) + ")")
         if not rep.ok:
             raise GuardError(rep.reason)
         return rep

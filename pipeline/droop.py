@@ -54,6 +54,7 @@ No ROS is imported here. The model runs anywhere; only the sweep tool needs ROS.
 
 from __future__ import annotations
 
+import copy
 import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -61,6 +62,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from pipeline import hand_correction
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_URDF = Path(__file__).resolve().parent / "model" / "openarm_left_arm.urdf"
@@ -116,7 +119,11 @@ class Link:
 
 
 class ChainModel:
-    """Kinematics + inertials of one arm chain, straight from the URDF."""
+    """Kinematics + inertials of one arm chain, straight from the URDF.
+
+    ``q`` is always in encoder angles. When the URDF carries the left-hand correction (``pipeline.hand_correction``),
+    :meth:`fk` returns where the links really are, load-dependent bend included, and :attr:`rigid` is the same arm
+    without the bend: what MoveIt and cuRobo see. Without the correction both are the plain model."""
 
     def __init__(self, urdf: Optional[Path] = None, *, arm: str = "left") -> None:
         if arm not in ("left", "right"):
@@ -186,11 +193,49 @@ class ChainModel:
                         lo[k] = float(lim.get("lower", -np.pi))
                         hi[k] = float(lim.get("upper", np.pi))
         self._limits = (lo, hi)
+        self.correction = (hand_correction.of_model([self.joint_origin(j)[:3, :3] for j in range(7)])
+                           if arm == "left" else None)
+        # The motor sag and the bend were both fitted with the torques of the arm before the correction.
+        self._torque_shift = None if self.correction is None else self.correction.aim.delta
+        self._rigid: Optional["ChainModel"] = None
 
     # -- kinematics ----------------------------------------------------
 
+    @property
+    def rigid(self) -> "ChainModel":
+        """This arm as MoveIt and cuRobo see it: the URDF alone, without the bend under load."""
+        if self.correction is None:
+            return self
+        if self._rigid is None:
+            self._rigid = copy.copy(self)
+            self._rigid.correction = None
+        return self._rigid
+
+    def link_joints(self, q: Sequence[float], fit: Optional[hand_correction.Fit] = None) -> np.ndarray:
+        """Joint values at which the URDF alone puts the links where they really are at encoder angles ``q``.
+
+        Hand these to a checker that knows only the URDF. ``fit`` picks another fit than the one the arm aims with."""
+        qv = np.asarray(q, dtype=np.float64).reshape(7)
+        if self.correction is None:
+            return qv
+        return self._link_joints(qv, fit or self.correction.aim, self.gravity_torques(qv))
+
+    def _link_joints(self, q: np.ndarray, fit: hand_correction.Fit, tau: np.ndarray) -> np.ndarray:
+        return q + (self.correction.aim.delta - fit.delta) - fit.bend * tau
+
     def fk(self, q: Sequence[float]) -> Dict[str, np.ndarray]:
-        """Link name -> 4x4 pose in openarm_body_link0, for 7 joint values."""
+        """Link name -> 4x4 pose in openarm_body_link0, for 7 encoder angles."""
+        return self._fk(q if self.correction is None else self.link_joints(q))
+
+    def fk_fits(self, q: Sequence[float]) -> Dict[str, Dict[str, np.ndarray]]:
+        """{fit name: link poses} for every fit of the correction, or {"": poses} without one. For clearances."""
+        if self.correction is None:
+            return {"": self._fk(q)}
+        qv = np.asarray(q, dtype=np.float64).reshape(7)
+        tau = self.gravity_torques(qv)
+        return {f.name: self._fk(self._link_joints(qv, f, tau)) for f in self.correction.fits}
+
+    def _fk(self, q: Sequence[float]) -> Dict[str, np.ndarray]:
         if self._fk_static is None:
             self._build_fk_plan()
         qv = np.asarray(q, dtype=np.float64).reshape(7)
@@ -254,9 +299,10 @@ class ChainModel:
     def joint_axis(self, j: int) -> np.ndarray:
         return self.links[self._joint_to_link[self.joint_names[j]]].axis.copy()
 
-    def com_points(self, q: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
+    def com_points(self, q: Sequence[float], frames: Optional[Dict[str, np.ndarray]] = None
+                   ) -> Tuple[np.ndarray, np.ndarray]:
         """World-frame CoM per link and the matching masses."""
-        frames = self.fk(q)
+        frames = self.fk(q) if frames is None else frames
         pts, masses = [], []
         for name, link in self.links.items():
             if link.mass <= 0.0 or name not in frames:
@@ -310,7 +356,7 @@ class ChainModel:
         difference this replaced, 14 FK evaluations) to ~1e-7 N m, about 20x faster."""
         if any(self.links[self._joint_to_link[jn]].kind != "revolute" for jn in self.joint_names):
             return self.gravity_torques_fd(q, eps=eps)
-        frames = self.fk(q)
+        frames = self._fk_torque(q)
         A, O = self.joint_axes_world(q, frames)
         tau = np.zeros(7)
         for name, com, mass, above in self._gravity_plan():
@@ -320,6 +366,10 @@ class ChainModel:
             rise = A[:, 0] * d[:, 1] - A[:, 1] * d[:, 0]          # z of a_j x (c - o_j)
             tau += np.where(above, mass * G * rise, 0.0)
         return tau
+
+    def _fk_torque(self, q: Sequence[float]) -> Dict[str, np.ndarray]:
+        """Link poses the torques are taken at: the arm before the correction, at the same encoder angles."""
+        return self._fk(q if self._torque_shift is None else np.asarray(q, dtype=np.float64) + self._torque_shift)
 
     def gravity_torques_fd(self, q: Sequence[float], *, eps: float = 1e-4) -> np.ndarray:
         """tau_g = dU/dq per joint, by central differences on the CoM heights (reference).
@@ -337,11 +387,13 @@ class ChainModel:
         return tau
 
     def _potential(self, q: np.ndarray) -> Tuple[float, np.ndarray]:
-        pts, masses = self.com_points(q)
+        pts, masses = self.com_points(q, self._fk_torque(q))
         return float(np.sum(masses * G * pts[:, 2])), pts
 
     def tcp_jacobian6(self, q: Sequence[float]) -> Tuple[np.ndarray, np.ndarray]:
         """(TCP pose, 6x7 geometric Jacobian [linear; angular], world frame) from one FK."""
+        if self.correction is not None:   # the bend changes with the joints too, so no single FK holds the answer
+            return self.tcp_pose(q), _fd_jacobian6(self, np.asarray(q, dtype=np.float64))
         frames = self.fk(q)
         A, O = self.joint_axes_world(q, frames)
         T = frames[self.tcp_link]
@@ -404,7 +456,7 @@ class DroopPrediction:
 
     q_cmd: np.ndarray
     dq: np.ndarray                 # q_cmd - q_actual (positive = lagging up)
-    tcp_error: np.ndarray          # actual - commanded, metres, body frame
+    tcp_error: np.ndarray          # actual - commanded (as the planners see the command), metres, body frame
     gravity_torque: np.ndarray     # Nm per joint
     kp: np.ndarray
 
@@ -448,8 +500,25 @@ class GravityModel:
         # By convention dq = q_cmd - q_actual, so the arm hangs *below* the
         # command: q_actual = q_cmd - dq.
         q_actual = q - dq
-        tcp_err = self.model.tcp_pose(q_actual)[:3, 3] - self.model.tcp_pose(q)[:3, 3]
+        # The command is the pose the planners aim (no bend), the actual one is the real hand.
+        tcp_err = self.model.tcp_pose(q_actual)[:3, 3] - self.model.rigid.tcp_pose(q)[:3, 3]
         return DroopPrediction(q_cmd=q, dq=dq, tcp_error=tcp_err, gravity_torque=tau, kp=self.kp)
+
+    def resting_links(self, q_cmd: Sequence[float]) -> np.ndarray:
+        """The arm at rest under command ``q_cmd``, as joint values for a checker that knows only the URDF."""
+        q = np.asarray(q_cmd, dtype=np.float64).reshape(7)
+        return self.model.link_joints(q - self.predict(q).dq)
+
+    def joint_margin(self, q_cmd: Sequence[float]) -> float:
+        """Smallest distance to a joint limit, radians. With the correction the resting arm counts too, not only the
+        command: the sag can carry a joint onto a stop that the command keeps clear of."""
+        lo, hi = self.model.joint_limits()
+        q = np.asarray(q_cmd, dtype=np.float64).reshape(7)
+        margin = float(np.min(np.minimum(q - lo, hi - q)))
+        if self.model.correction is not None:
+            rest = q - self.predict(q).dq
+            margin = min(margin, float(np.min(np.minimum(rest - lo, hi - rest))))
+        return margin
 
     def compensate(
         self,
@@ -492,14 +561,13 @@ class GravityModel:
         solvers and seeds ran and why each result was thrown away.
         """
         T_des = np.asarray(target_tcp, dtype=np.float64).reshape(4, 4)
-        lo, hi = self.model.joint_limits()
         q_near = None if q0 is None else np.asarray(q0, dtype=np.float64).reshape(7)
         seeds = normal_seeds(self.model.arm)
         if q_near is not None:
             seeds = [q_near] + seeds
 
         def dls(T: np.ndarray, seed: np.ndarray) -> Optional[np.ndarray]:
-            return solve_ik(self.model, T, q0=seed)
+            return solve_ik(self.model.rigid, T, q0=seed)
 
         solvers: Dict[str, Callable[..., Optional[Sequence[float]]]] = {}
         if ik is None:
@@ -536,7 +604,7 @@ class GravityModel:
                 if not is_normal_branch(q_s, self.model.arm):
                     row["off_branch"] += 1
                     continue
-                margin = float(np.min(np.minimum(q_s - lo, hi - q_s)))
+                margin = self.joint_margin(q_s)
                 if margin < min_margin_rad:
                     row["stop_riding"] += 1
                     continue
@@ -599,7 +667,7 @@ class GravityModel:
         best_q, best_res = q, float("inf")
         for _ in range(max_iters):
             pred = self.predict(q)
-            settled = self.model.tcp_pose(q)[:3, 3] + pred.tcp_error
+            settled = self.model.rigid.tcp_pose(q)[:3, 3] + pred.tcp_error
             residual = float(np.linalg.norm(settled - T_des[:3, 3]) * 1000.0)
             if orient:
                 # 1 deg of tool tilt moves the tips about as much as 1 mm of TCP
@@ -612,7 +680,7 @@ class GravityModel:
             T_aim = T_des.copy()
             T_aim[:3, 3] = T_des[:3, 3] - pred.tcp_error
             if orient:
-                R_cmd = self.model.tcp_pose(q)[:3, :3]
+                R_cmd = self.model.rigid.tcp_pose(q)[:3, :3]
                 R_settled = self.model.tcp_pose(q - pred.dq)[:3, :3]
                 T_aim[:3, :3] = (R_settled @ R_cmd.T).T @ T_des[:3, :3]
             q_next = solve(T_aim, q)
@@ -667,22 +735,26 @@ class GravityModel:
         return kp
 
     def fit_report(self, records: Sequence["DroopRecord"]) -> Dict[str, Any]:
-        """Model vs measurement, per record and overall."""
+        """Model vs measurement, per record and overall.
+
+        The records hold the hand as TF gives it, from the joint readings, so the bend under load is left out here too."""
         rows = []
         errs = []
+        tcp = self.model.rigid.tcp_pose
         for i, rec in enumerate(records):
             pred = self.predict(rec.q_cmd)
+            sag = tcp(pred.q_cmd - pred.dq)[:3, 3] - tcp(pred.q_cmd)[:3, 3]
             meas = np.asarray(rec.tcp_error, dtype=np.float64).reshape(3) \
                 if rec.tcp_error is not None else None
             row = {
                 "index": i,
                 "q_cmd": [round(float(v), 4) for v in np.asarray(rec.q_cmd).reshape(7)],
-                "predicted_mm": [round(float(v) * 1000.0, 1) for v in pred.tcp_error],
+                "predicted_mm": [round(float(v) * 1000.0, 1) for v in sag],
                 "measured_mm": None if meas is None else [round(float(v) * 1000.0, 1) for v in meas],
             }
             if meas is not None:
-                row["residual_mm"] = round(float(np.linalg.norm(pred.tcp_error - meas) * 1000.0), 1)
-                errs.append(float(np.linalg.norm(pred.tcp_error - meas)))
+                row["residual_mm"] = round(float(np.linalg.norm(sag - meas) * 1000.0), 1)
+                errs.append(float(np.linalg.norm(sag - meas)))
             rows.append(row)
         return {
             "kp": [round(float(v), 2) for v in self.kp],
@@ -826,7 +898,7 @@ def _pool_init(gm: "GravityModel") -> None:
 def _pool_fixed_point(job: Tuple[np.ndarray, np.ndarray, int, float, bool]) -> Tuple[Optional[np.ndarray], float]:
     T_des, seed, max_iters, tol_m, orient = job
     gm = _POOL_GM
-    return gm._fixed_point(T_des, lambda T, s: solve_ik(gm.model, T, q0=s), seed, max_iters, tol_m, orient=orient)
+    return gm._fixed_point(T_des, lambda T, s: solve_ik(gm.model.rigid, T, q0=s), seed, max_iters, tol_m, orient=orient)
 
 
 class SeedPool:

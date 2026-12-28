@@ -82,7 +82,7 @@ def main() -> int:
         q0 = joints()
         rec("finger encoder readable", True, f"q_finger={ex.finger_position():.4f} m")
 
-        T_now = model.tcp_pose(q0)
+        T_now = model.rigid.tcp_pose(q0)       # the pose MoveIt has for these joints
         T_up = T_now.copy()
         T_up[2, 3] += 0.04                     # 4 cm up: small, unambiguous
         t0 = time.monotonic()
