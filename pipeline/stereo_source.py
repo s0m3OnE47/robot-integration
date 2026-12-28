@@ -77,6 +77,7 @@ class StereoFrame:
     right_bgr: np.ndarray
     sbs_bgr: np.ndarray
     timestamp: float
+    sequence: int = 0
 
 
 class StereoSource:
@@ -113,6 +114,12 @@ class StereoSource:
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._last_seq = -1
+        self._frame_sequence = 0
+
+    def _make_frame(self, left: np.ndarray, right: np.ndarray, frame: np.ndarray) -> StereoFrame:
+        """One delivered frame with a monotonically increasing sequence number."""
+        self._frame_sequence += 1
+        return StereoFrame(left, right, frame, time.time(), self._frame_sequence)
 
     def load_params(self) -> Dict[str, Any]:
         if not self._skip_tcp:
@@ -197,7 +204,7 @@ class StereoSource:
                 left, right = split_sbs(frame)
                 self._maybe_rescale_params(left)
                 with self._lock:
-                    self._latest = StereoFrame(left, right, frame, time.time())
+                    self._latest = self._make_frame(left, right, frame)
                 return True
             time.sleep(0.05)
         cap.release()
@@ -243,7 +250,7 @@ class StereoSource:
                 left, right = split_sbs(frame)
                 self._maybe_rescale_params(left)
                 with self._lock:
-                    self._latest = StereoFrame(left, right, frame, time.time())
+                    self._latest = self._make_frame(left, right, frame)
                 return
             time.sleep(0.05)
         raise TimeoutError("gst_worker produced no frames within 10s")
@@ -320,7 +327,7 @@ class StereoSource:
                     if not self._running:
                         return
                     self._maybe_rescale_params(left)
-                    self._latest = StereoFrame(left, right, frame, time.time())
+                    self._latest = self._make_frame(left, right, frame)
         finally:
             # Only the reader releases a capture that could still be inside read().
             if cap is not None:

@@ -385,7 +385,9 @@ class Engine:
         try:
             self.robot.stop()
         except RuntimeError:                                # the page shows robot.note
-            pass
+            return
+        if self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
+            self.real.note_robot_off()
 
     def _mark_failed(self, e: Exception) -> None:
         with self.lock:

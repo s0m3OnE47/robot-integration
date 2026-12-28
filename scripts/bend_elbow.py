@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -129,12 +130,12 @@ def run(arm: Any, limits: Dict[str, Any], box: Any, clear: Callable[[Any], Any],
         arm.cancel()
         why = "interrupted"
     if why:
-        log(f"STOPPED: {why}. The arm holds where it is.")
+        log(f"STOP requested: {why}. Check for standstill.")
         return FAILED
     end = arm.read()
     if end is None or problem(end[0], limits, box) is not None:
         at = "unknown" if end is None else f"{end[0][J4] / D:.1f} deg"
-        log(f"FAILED: the elbow did not reach its usable range (now {at}). The arm holds where it is.")
+        log(f"FAILED: the elbow did not reach its usable range (now {at}). Check for standstill.")
         return FAILED
     log(f"Done: the {ARM} elbow is at {end[0][J4] / D:.1f} deg.")
     return OK
@@ -149,14 +150,17 @@ class Arm:
         from control_msgs.msg import JointTrajectoryControllerState
         from rclpy.action import ActionClient
 
+        if os.environ.get("OPENARM_NO_MOTION"):
+            raise RuntimeError("Motion disabled")
         self.rclpy, self.Action = rclpy, FollowJointTrajectory
         rclpy.init()
-        self.node, self.msg, self.goal = rclpy.create_node("openarm_bend_elbow"), None, None
+        self.node, self.msg, self.last = rclpy.create_node("openarm_bend_elbow"), None, 0.
         self.node.create_subscription(JointTrajectoryControllerState, STATE, self._state, 10)
         self.client = ActionClient(self.node, FollowJointTrajectory, ACTION)
 
     def _state(self, m: Any) -> None:
         i = [list(m.joint_names).index(n) for n in NAMES]
+        self.last = time.monotonic()
         self.msg = ([m.feedback.positions[k] for k in i], [m.reference.positions[k] for k in i])
 
     def _spin(self, done: Callable[[], bool], timeout: float) -> bool:
@@ -173,9 +177,8 @@ class Arm:
         return self.msg
 
     def cancel(self) -> None:
-        if self.goal is not None:
-            f = self.goal.cancel_goal_async()
-            self._spin(f.done, 2.0)
+        # run_goal owns cancellation on interruption, including KeyboardInterrupt.
+        self.last = 0.
 
     def move(self, points: List[tuple], watch: Callable[[Sequence[float]], str]) -> str:
         from builtin_interfaces.msg import Duration
@@ -189,26 +192,19 @@ class Arm:
             g.trajectory.points.append(JointTrajectoryPoint(
                 positions=[float(x) for x in q], velocities=[float(x) for x in v],
                 time_from_start=Duration(sec=int(t), nanosec=int(t % 1 * 1e9))))
-        f = self.client.send_goal_async(g)
-        if not self._spin(f.done, 5.0):
-            f.add_done_callback(lambda x: x.result().accepted and x.result().cancel_goal_async())
-            self._spin(f.done, 2.0)
-            return "the arm controller did not confirm the movement"
-        self.goal = f.result()
-        if not self.goal.accepted:
-            return "the arm controller refused the movement"
-        res = self.goal.get_result_async()
-        end = time.monotonic() + points[-1][0] + 5
-        while not res.done():
-            self.msg = None
-            fresh = self._spin(lambda: self.msg is not None or res.done(), 0.5)
-            why = "no joint positions during the movement" if not fresh else watch(self.msg[0]) if self.msg else ""
-            if not why and time.monotonic() > end:
-                why = "the movement took too long"
-            if why:
-                self.cancel()
-                return why
-        r = res.result()
+        from pipeline.supervised_goal import run_goal
+
+        def monitor():
+            if self.msg is None or time.monotonic() - self.last > .5:
+                raise RuntimeError("no joint positions during the movement")
+            if why := watch(self.msg[0]):
+                raise RuntimeError(why)
+
+        try:
+            r = run_goal(self.node, self.client, ARM, g, points[-1][0] + 5,
+                         lambda: self.rclpy.spin_once(self.node, timeout_sec=.025), monitor)
+        except Exception as exc:
+            return str(exc)
         if r.status != 4 or r.result.error_code != 0:        # 4 = succeeded
             return f"the arm controller ended the movement early ({r.result.error_string or r.status})"
         self._spin(lambda: False, 1.0)                       # settle

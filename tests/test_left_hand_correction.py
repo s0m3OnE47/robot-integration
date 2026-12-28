@@ -263,11 +263,14 @@ def test_a_damaged_or_half_edited_part_is_refused(tree):
 
 
 @needs_correction
-def test_another_desk_height_is_not_a_mix(tree):
-    """The desk moves. Only the two heights that belong to a state say something about it."""
+def test_another_desk_height_is_refused(tree):
+    """A static table at an unrelated height silently disagrees with camera, arm and table fit."""
     path = tree / "config/static_scene.yaml"
     path.write_text(re.sub(r"top_z: [\d.]+", "top_z: 0.1966", path.read_text(), count=1))
-    assert hc.require_whole(tree) == hc.CORRECTED and "config/static_scene.yaml" not in hc.parts(tree)
+    state = hc.parts(tree)["config/static_scene.yaml"]
+    assert state.startswith(hc.UNKNOWN) and "0.1966" in state
+    with pytest.raises(hc.MixedModelError, match="static_scene.yaml"):
+        hc.require_whole(tree)
 
 
 @needs_correction

@@ -17,6 +17,7 @@ import cv2
 import numpy as np
 
 from pipeline import perception_server as PS
+from pipeline.scene_guard import scene_metadata
 
 LIVE = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio"))
 
@@ -75,6 +76,7 @@ def scene_loop(srv, stop: threading.Event, hz: float = 3.0) -> None:
             params = srv.pipe.source.params
             depth, _ = srv.pipe.depth_model.depth(f.left_bgr, f.right_bgr, params)
             depth, left, P1 = np.asarray(depth, np.float32), f.left_bgr.copy(), get_rectified_P1(params)
+            meta = scene_metadata(f, params, depth.shape)
         except Exception as e:  # noqa: BLE001 - the preview must never stop the server
             print(f"live scene: {type(e).__name__}: {e}", flush=True)
             stop.wait(2.0)
@@ -82,7 +84,7 @@ def scene_loop(srv, stop: threading.Event, hz: float = 3.0) -> None:
         finally:
             srv.lock.release()
         b = io.BytesIO()
-        np.savez(b, depth=depth, bgr=left, P1=P1)
+        np.savez(b, depth=depth, bgr=left, P1=P1, **meta)
         _put(LIVE / "scene.npz", b.getvalue())
         ok = np.isfinite(depth) & (depth > 0.05)
         near = np.where(ok, np.clip((1.5 - np.where(ok, depth, 1.5)) / 1.2, 0, 1) * 255, 0).astype(np.uint8)

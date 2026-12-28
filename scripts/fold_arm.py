@@ -29,7 +29,7 @@ if str(ROOT) not in sys.path:
 
 # exit codes
 OK, NO_STATE, REFUSED, DECLINED, FAILED = 0, 2, 3, 4, 5
-HOLDING = "The arm is holding where it is. Do not stop bring-up while it is raised: it goes limp and falls."
+HOLDING = "Check for standstill. Do not stop bring-up while it is raised: it goes limp and falls."
 
 
 def run_fold(executor: Any, guard: Any, *, top_z: float, scene_ok: Callable[[], bool], model: Any = None,
@@ -90,7 +90,7 @@ def run_fold(executor: Any, guard: Any, *, top_z: float, scene_ok: Callable[[], 
             abort()
         log(HOLDING)
         return FAILED
-    log("Done: the arm is hanging. It is safe to stop bring-up.")
+    log("Fold sequence complete. Verify both arms hang before stopping bring-up.")
     return OK
 
 

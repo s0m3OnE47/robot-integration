@@ -398,11 +398,18 @@ print('WEIGH_RESULT {"state": "ok", "grams": 250, "plus_minus_g": 55, "precise":
 """
 
 HELPER = """
-import json, sys
-ready = ["/left_joint_trajectory_controller/follow_joint_trajectory"]
-print(json.dumps({"ready": ready}), flush=True)
+import json, sys, time
 for l in sys.stdin:
-    if l.strip() == "stop": print(json.dumps({"answered": ready, "cancelled": 1, "ms": 1}), flush=True)
+    r = json.loads(l); op = r["op"]; now = time.monotonic()
+    if op == "beat":
+        print(json.dumps({"beat": now, "health": "", "tripped": False, "armed": True, "proven": False, "reason": ""}), flush=True)
+    elif op in ("arm", "watch"):
+        print(json.dumps({"answer": r["id"], "kind": op, "ok": True, "why": "", "at": now}), flush=True)
+    elif op == "rest":
+        print(json.dumps({"answer": r["id"], "kind": "rest", "confirmed": True, "why": "", "at": now}), flush=True)
+    elif op == "stop":
+        print(json.dumps({"answer": r["id"], "kind": "stop", "confirmed": True, "why": "", "at": now,
+                          "ended": {g: "was cancelled" for g in r.get("goals", [])}}), flush=True)
 """
 
 

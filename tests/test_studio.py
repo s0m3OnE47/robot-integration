@@ -136,10 +136,20 @@ def test_only_the_supervised_runner_can_reach_the_arm():
 # --------------------------------------------------------------------------- real pickup, with stand-in scripts
 YES = {"clear": True, "beside": True, "power": True}
 HELPER = """
-import json, sys
-print(json.dumps({"ready": READY}), flush=True)
+import json, sys, time
+HEALTH = HEALTH_VALUE
+if HEALTH: sys.exit(1)
 for l in sys.stdin:
-    if l.strip() == "stop": print(json.dumps({"answered": READY, "cancelled": 1, "ms": 1}), flush=True)
+    r = json.loads(l); op = r["op"]; now = time.monotonic()
+    if op == "beat":
+        print(json.dumps({"beat": now, "health": "", "tripped": False, "armed": True, "proven": False, "reason": ""}), flush=True)
+    elif op in ("arm", "watch"):
+        print(json.dumps({"answer": r["id"], "kind": op, "ok": True, "why": "", "at": now}), flush=True)
+    elif op == "rest":
+        print(json.dumps({"answer": r["id"], "kind": "rest", "confirmed": True, "why": "", "at": now}), flush=True)
+    elif op == "stop":
+        print(json.dumps({"answer": r["id"], "kind": "stop", "confirmed": True, "why": "", "at": now,
+                          "ended": {g: "was cancelled" for g in r.get("goals", [])}}), flush=True)
 """
 SCRIPT = """
 import subprocess, sys, time
@@ -163,7 +173,8 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(real_pick.pickup_guard, "refusal", lambda arm="left": None)
     def make(ready=("/left_joint_trajectory_controller/x",), end=False, code=0, hw=True):
         def command(args):
-            body = (HELPER.replace("READY", repr(list(ready))) if "stop_helper" in args[0]
+            health = "" if ready else "left arm controller unreachable"
+            body = (HELPER.replace("HEALTH_VALUE", repr(health)) if "stop_helper" in args[0]
                     else SCRIPT.replace("END", repr(end)).replace("CODE", str(code)))
             return [sys.executable, "-c", body, str(tmp_path / "moved")]
 
@@ -616,7 +627,7 @@ for stage in ('desk', 'home', 'read_home', 'approach', 'read_approach', 'return'
     assert a['token'] == stage
 print('AIR_END within_tolerance', flush=True)
 """
-    helper = HELPER.replace("READY", repr(["/left_joint_trajectory_controller/x"]))
+    helper = HELPER.replace("HEALTH_VALUE", repr(""))
     rp = real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: [row(True)],
                             command=lambda argv: [sys.executable, "-c", helper if "stop_helper" in argv[0] else body])
     eng.real, eng.robot, eng.run = rp, SimpleNamespace(status=lambda *_: {"state":"on"}), {}

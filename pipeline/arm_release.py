@@ -21,7 +21,7 @@ CONTROL = re.compile(r"^\S*/ros2_control_node( |$)")
 STACK = re.compile(r"^\S*/(ros2_control_node|move_group)( |$)|^\S*python\S* \S*/ros2 launch openarm")
 JOBS = re.compile(r"^\S*python\S* (?:-\S+ )*(?:\S*/)?(auto_session|run_instruction|run_plan|fold_arm|goto_zero|approach_only"
                   r"|pick_place_trials|table_touchoff|fiducial_calib|transfer_pipeline|joint_probe|openarm_smoke_move|bend_elbow"
-                  r"|droop_sweep|droop_sweep_fk|exercise_moveit_executor|eval_unfold)\.py( |$)")
+                  r"|droop_sweep|droop_sweep_fk|exercise_moveit_executor|eval_unfold|observe_in_air)\.py( |$)")
 # Hanging, whatever the twist joints do: shoulder near its rest angle and elbow nearly straight.
 REST_J1 = {"left": .878, "right": -.878}
 HANG_SHOULDER, HANG_ELBOW = .30, .45

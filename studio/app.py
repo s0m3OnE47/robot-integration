@@ -88,6 +88,8 @@ def make_handler(eng: Engine):
                 if p == "/api/weight":
                     return self.js(eng.weight.view())
                 if p == "/api/state":
+                    if hasattr(eng, "real") and hasattr(eng.real, "note_page"):
+                        eng.real.note_page(q.get("page"))
                     return self.js(eng.snapshot())
                 if p == "/api/real/target":
                     target = eng.real.state.get("target")
@@ -158,12 +160,28 @@ def make_handler(eng: Engine):
                     return self.js({"error": "still working on the previous job"}, 409)
                 eng.jobs.put(("run", {"prompt": prompt + ".", "source": r["source"]}))
                 return self.js({"ok": True})
+            if self.path == "/api/real/beat":
+                if hasattr(eng.real, "note_page"):
+                    eng.real.note_page(r.get("page"))
+                return self.js({"ok": True})
             if self.path == "/api/real/stop":                # never refused: safe to press at any time
-                return self.js(eng.real.stop())
+                if hasattr(eng.real, "note_page"):
+                    eng.real.note_page(r.get("page"))
+                try:
+                    out = eng.real.stop()
+                except Exception as exc:  # noqa: BLE001 - a Stop request must answer, never crash the page
+                    out = {"ok": False, "message": f"Stop not confirmed: {exc}"}
+                out = dict(out)
+                out.setdefault("message", eng.real.state.get("message", ""))
+                return self.js(out)
             if self.path == "/api/real/go":
+                if hasattr(eng.real, "note_page"):
+                    eng.real.note_page(r.get("page"))
                 why = eng.real.go(r.get("grip"), r.get("again") is True, r.get("target"), air=r.get("air"))
                 return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
             if self.path == "/api/real/start":
+                if hasattr(eng.real, "note_page"):
+                    eng.real.note_page(r.get("page"))
                 if eng.busy or not eng.jobs.empty():
                     return self.js({"error": "still working on the previous job"}, 409)
                 if eng.robot.status(True)["state"] == "stopping":
@@ -180,7 +198,7 @@ def make_handler(eng: Engine):
                         name = object_name(r.get("prompt")) if r["mode"] in ("full", "approach") else OBJECT
                 except ValueError as e:
                     return self.js({"error": str(e)}, 400)
-                eng.real.accept(r["mode"], name)
+                eng.real.accept(r["mode"], name, page=r.get("page"))
                 eng.jobs.put(("real", r["mode"]))
                 return self.js({"ok": True})
             if self.path in ("/api/robot/start", "/api/robot/stop"):

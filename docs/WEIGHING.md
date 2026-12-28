@@ -409,10 +409,17 @@ Rerun on the combined branch with the raised poses (same 6 simulated arms, 720 h
 Same commands and environment as the earlier baseline runs (`tests`, `OPENARM_NO_MOTION=1`,
 ROS domain 88 on localhost where ROS is sourced, no robot motion):
 
-| Run | `64f3f88` baseline | `studio-air-weigh` (this branch) |
-|---|---|---|
-| ROS sourced | 950 passed, 13 skipped, 4 errors, 20 subtests | **1088 passed, 27 skipped, 3 failed, 4 errors, 20 subtests** |
-| System Python | 934 passed, 29 skipped, 4 errors, 20 subtests | **1075 passed, 43 skipped, 4 errors, 20 subtests** |
+| Run | `64f3f88` baseline | `3547b8f` (first merge) | `studio-air-weigh` on `1789d9d` |
+|---|---|---|---|
+| ROS sourced | 950 passed, 13 skipped, 4 errors, 20 subtests | 1088 passed, 27 skipped, 3 failed, 4 errors, 20 subtests | **1135 passed, 27 skipped, 3 failed, 4 errors, 20 subtests** |
+| System Python | 934 passed, 29 skipped, 4 errors, 20 subtests | 1075 passed, 43 skipped, 4 errors, 20 subtests | **1122 passed, 43 skipped, 4 errors, 20 subtests** |
+
+The second merge (`1789d9d`, final `left-hand-correction` with `air-camera-checks` `57abad9`,
+Tara's SceneWatch wiring and Arjun's Stop proof/latch/recovery rework) keeps all Stop proof,
+page binding and camera checks beside weighing. Stop now works through the supervisor helper
+in weighing too, so the merged tests use its beat/answer protocol. The targeted combined suite
+(Studio, object binding, air, Stop safety, scene guard, desk verification, autonomy, weighing
+room, left-hand correction) is 324 passed, 3 skipped.
 
 The 4 collection errors in every run are the pre-existing optional-package misses
 (`tests/test_ffs_depth.py`, `tests/test_health_vision.py`, `tests/test_trt_backends.py` need

@@ -12,9 +12,11 @@ import os
 import queue
 import re
 import signal
+import socket
 import subprocess
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -172,23 +174,114 @@ def descendants(pid: int) -> List[int]:
 
 
 class RealPick:
+    PAGE_S = 2.0            # page silence during an active run ends it
+    HELPER_LOST_S = 1.5     # no helper beat for this long means lost
+    STOP_S = 5.5
+
     def __init__(self, log: Callable[[str], None], bump: Callable[[], None],
                  checks: Callable[[], List[Dict[str, Any]]] = hardware,
-                 command: Callable[[List[str]], List[str]] = lambda a: [str(RUNNER), *a],
+                 command: Optional[Callable[[List[str]], List[str]]] = None,
                  on_touch: Optional[Callable[[str], None]] = None) -> None:
-        self.log, self.bump, self.checks, self.command = log, bump, checks, command
+        self._scope_helper = command is None
+        self.command = command or (lambda a: [str(RUNNER), *a])
         self.on_touch = on_touch
-        self.lock = threading.Lock()
+        self.log, self.bump, self.checks = log, bump, checks
+        self.lock = threading.RLock()
         self.proc: Optional[subprocess.Popen] = None
         self.helper: Optional[subprocess.Popen] = None
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
-        self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False, "again": False}
+        self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False, "again": False,
+                      "latch": False, "latch_reason": "", "latch_since": None}
         self.stopped = self.touched = False                  # touched: a move was started in this run
         self.name = OBJECT
         self.needs_preview = False
         self.asks = 0
         self.release_ok = False
         self._hw: Any = (0.0, [])
+        self._worker_sock: Any = None
+        self._stop_token: Optional[str] = None
+        self._stop_inflight = 0
+        self._page_lost = False
+        self.watched_open: set[str] = set()
+        self._helper_lock = threading.Lock()
+        self._helper_start_lock = threading.Lock()
+        self._helper_waiters: Dict[str, "queue.Queue[Optional[Dict[str, Any]]]"] = {}
+        self._helper_beat = 0.0
+        self._helper_health = ""
+        self._helper_tripped = self._helper_proven = False
+        self._helper_reason = ""
+        self._helper_epoch = 0
+        self._helper_bad = ""
+        self._helper_live = False
+        self.page_id: Optional[str] = None
+        self.last_page = 0.0
+        self._load_latch()
+
+    # -- the saved doubt -------------------------------------------------------
+    def _latch_file(self) -> Path:
+        return Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio")) / "stop_latch.json"
+
+    def _load_latch(self) -> None:
+        try:
+            d = json.loads(self._latch_file().read_text())
+            if isinstance(d, dict) and d.get("latch") is True:
+                self.state.update(latch=True, latch_reason=str(d.get("reason", "previous Stop not confirmed")),
+                                  latch_since=d.get("since"), phase="failed",
+                                  message="STOP WAS NOT CONFIRMED earlier. Press Stop again. If the controller stays "
+                                          "silent, stop the robot software and confirm both arms hang")
+                goals = d.get("goals") if isinstance(d.get("goals"), list) else []
+                self.watched_open = {g for g in goals if isinstance(g, str) and len(g) == 32}
+        except (OSError, ValueError):
+            pass
+
+    def _save_latch(self, reason: str) -> None:
+        self.state.update(latch=True, latch_reason=reason, latch_since=time.time())
+        try:
+            p = self._latch_file()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"latch": True, "reason": reason, "since": self.state["latch_since"],
+                                       "goals": sorted(self.watched_open)}, indent=1))
+            tmp.replace(p)
+        except OSError:
+            pass
+
+    def _set_latch(self, reason: str) -> None:
+        with self.lock:
+            if not self.state.get("latch"):
+                self._save_latch(reason)
+            else:
+                self._save_latch(self.state.get("latch_reason") or reason)
+
+    def _clear_latch(self, message: Optional[str] = None) -> None:
+        with self.lock:
+            was = self.state.get("latch")
+            self.state.update(latch=False, latch_reason="", latch_since=None)
+            if message and was:
+                self.state.update(message=message)
+            try:
+                self._latch_file().unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.watched_open.clear()
+        self.bump()
+
+    def note_robot_off(self) -> None:
+        """Documented recovery: motors off and both arms confirmed hanging, so nothing can move."""
+        with self.lock:
+            if self.state.get("latch") and not self.active():
+                self._clear_latch("Stop cleared: the robot software is off and both arms hang. "
+                                  "Starting it again switches the motors on where they are")
+                self.state["phase"] = "idle"
+
+    def note_page(self, page: Any = None) -> None:
+        if isinstance(page, str) and 0 < len(page) <= 64:
+            if self.page_id is None:
+                self.page_id = page
+            if page == self.page_id:
+                self.last_page = time.time()
+        elif self.page_id is None:
+            self.last_page = time.time()
 
     def active(self) -> bool:
         return self.state["phase"] in ("starting", "checking", "waiting_go", "moving", "stopping")
@@ -210,6 +303,9 @@ class RealPick:
     def refusal(self, mode: Any, confirm: Any, run: Dict[str, Any]) -> Optional[str]:
         if mode not in MODES:
             return "unknown mode"
+        if self.state.get("latch"):
+            return ("The previous Stop is not confirmed. Press Stop again. If the controller stays silent, press Stop "
+                    "robot, confirm both arms hang, then press Stop again")
         if mode in ("approach", "full") and (why := pickup_guard.refusal()):
             return why
         if self.active():
@@ -222,32 +318,268 @@ class RealPick:
             return NOT_HELD
         return next((r["fix"] for r in rows if not r["ok"] and not r.get("auto")), None)
 
-    # -- the run (worker thread) ---------------------------------------------------
+    # -- the independent Stop helper --------------------------------------------
+    def _helper_alive(self) -> bool:
+        return (self.helper is not None and self.helper.poll() is None and not self._helper_bad and
+                self._helper_beat > 0 and time.time() - self._helper_beat <= self.HELPER_LOST_S)
+
+    def _helper_cmd(self) -> List[str]:
+        base = self.command(["studio/stop_helper.py"])
+        if not self._scope_helper:
+            return base
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect",
+                "--description=OpenArm Stop observer", "--", *base, "--studio-pid", str(os.getpid())]
+
     def _start_helper(self) -> None:
-        self.helper = subprocess.Popen(self.command(["studio/stop_helper.py"]), cwd=ROOT, stdin=subprocess.PIPE,
-                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                       start_new_session=True)
-        h, q = self.helper, queue.Queue()
-        self.answers = q
+        with self._helper_start_lock:
+            self._start_helper_locked()
 
-        def pump() -> None:
-            for line in h.stdout:
-                try:
-                    q.put(json.loads(line))
-                except ValueError:
-                    pass
-
-        threading.Thread(target=pump, daemon=True).start()
+    def _start_helper_locked(self) -> None:
+        if self._helper_alive():
+            return
+        self._discard_helper()
+        with self.lock:
+            self._helper_epoch += 1
+            epoch = self._helper_epoch
+            self._helper_beat = 0.0
+            self._helper_health = ""
+            self._helper_tripped = self._helper_proven = False
+            self._helper_reason = self._helper_bad = ""
+            self._helper_live = False
+            self._helper_waiters = {}
         try:
-            ready = q.get(timeout=20).get("ready", [])
-        except queue.Empty:
-            ready = []
-        if not any("left_joint_trajectory" in a for a in ready):
-            raise RuntimeError("the Stop button cannot reach the left arm controller, so nothing was started")
+            p = subprocess.Popen(self._helper_cmd(), cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, text=True, bufsize=1, start_new_session=True)
+        except OSError as exc:
+            raise RuntimeError(f"the Stop button cannot start: {exc}") from exc
+        self.helper = p
+        threading.Thread(target=self._read_helper, args=(p, epoch), daemon=True).start()
+        threading.Thread(target=self._beat_helper, args=(p, epoch), daemon=True).start()
+        end = time.time() + 20
+        while time.time() < end and self.helper is p:
+            if p.poll() is not None:
+                break
+            if self._helper_beat > 0 and self._helper_health == "" and not self._helper_tripped:
+                self._helper_live = True
+                return
+            time.sleep(.02)
+        why = self._helper_bad or self._helper_health or self._helper_reason or "it did not answer"
+        self._discard_helper()
+        raise RuntimeError(f"the Stop button cannot reach the arm controller ({why}), so nothing was started")
 
-    def accept(self, mode: str, name: str = OBJECT) -> None:
+    def _read_helper(self, p: subprocess.Popen, epoch: int) -> None:
+        try:
+            for line in p.stdout:
+                if epoch != self._helper_epoch:
+                    return
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    self._helper_bad = "malformed answer"
+                    self._resolve_all(None)
+                    continue
+                if not isinstance(msg, dict):
+                    self._helper_bad = "malformed answer"
+                    self._resolve_all(None)
+                    continue
+                if "beat" in msg:
+                    with self.lock:
+                        self._helper_beat = time.time()
+                        self._helper_health = str(msg.get("health") or "")
+                        self._helper_tripped = bool(msg.get("tripped"))
+                        self._helper_proven = bool(msg.get("proven"))
+                        self._helper_reason = str(msg.get("reason") or "")
+                    if self._helper_proven and self.state.get("latch") and self._helper_tripped:
+                        self._late_proof(epoch)
+                    continue
+                if "answer" in msg:
+                    with self._helper_lock:
+                        q = self._helper_waiters.pop(msg.get("answer"), None)
+                    if q is not None:
+                        q.put(msg)
+        except (OSError, ValueError):
+            pass
+        if epoch == self._helper_epoch and p is self.helper:
+            self._helper_lost("the Stop helper exited")
+
+    def _resolve_all(self, value: Any) -> None:
+        with self._helper_lock:
+            for q in self._helper_waiters.values():
+                q.put(value)
+            self._helper_waiters.clear()
+
+    def _beat_helper(self, p: subprocess.Popen, epoch: int) -> None:
+        while epoch == self._helper_epoch and self.helper is p:
+            try:
+                if p.poll() is not None:
+                    break
+                p.stdin.write(json.dumps({"op": "beat"}) + "\n")
+                p.stdin.flush()
+            except (OSError, ValueError):
+                break
+            if self._helper_beat > 0 and time.time() - self._helper_beat > self.HELPER_LOST_S:
+                self._helper_lost("the Stop helper stopped answering")
+                return
+            if self._helper_bad and self.active():
+                self._helper_lost(self._helper_bad)
+                return
+            time.sleep(.25)
+
+    def _helper_lost(self, why: str) -> None:
+        if not self._helper_live:
+            return
+        with self.lock:
+            if not self.active() and not self.state.get("latch"):
+                return
+            now = time.time()
+            if now - getattr(self, "_lost_at", 0.0) < 2.0 and getattr(self, "_lost_notice", None) == why:
+                return
+            self._lost_notice, self._lost_at = why, now
+        self._set_latch("Stop helper lost: " + why)
+        self._close_worker_link()
+        threading.Thread(target=self.stop, args=(f"Lost Stop connection: {why}.",), daemon=True).start()
+
+    def _late_proof(self, epoch: int) -> None:
+        if epoch != self._helper_epoch:
+            return
+        with self.lock:
+            if (not self.state.get("latch") or not self.stopped or getattr(self, "_stop_inflight", 0)
+                    or not (self._helper_tripped and self._helper_proven)):
+                return
+            self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep its power and bring-up on")
+            self.state.update(phase="stopped")
+        self._discard_helper()
+
+    def _request(self, payload: Dict[str, Any], timeout: float) -> Optional[Dict[str, Any]]:
+        p = self.helper
+        if p is None or p.poll() is not None or p.stdin is None:
+            return None
+        key = str(payload.get("id"))
+        q: "queue.Queue[Optional[Dict[str, Any]]]" = queue.Queue()
+        with self._helper_lock:
+            self._helper_waiters[key] = q
+        try:
+            line = json.dumps(payload, allow_nan=False) + "\n"
+            with self._helper_lock:
+                p.stdin.write(line)
+                p.stdin.flush()
+        except (OSError, ValueError):
+            with self._helper_lock:
+                self._helper_waiters.pop(key, None)
+            return None
+        try:
+            return q.get(timeout=timeout)
+        except queue.Empty:
+            with self._helper_lock:
+                self._helper_waiters.pop(key, None)
+            return None
+
+    def _discard_helper(self) -> None:
+        with self.lock:
+            self._helper_epoch += 1
+            p, self.helper = self.helper, None
+            self._helper_live = False
+            self._helper_beat = 0.0
+        self._resolve_all(None)
+        if p is None:
+            return
+        try:
+            if p.stdin:
+                p.stdin.close()
+        except OSError:
+            pass
+        try:
+            p.wait(1.2)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            try:
+                p.wait(1)
+            except subprocess.TimeoutExpired:
+                pass
+
+    # -- the worker socket (registrations and rest proof) -------------------------
+    def _bridge_worker(self, sock: Any, proc: subprocess.Popen, helper_epoch: int) -> None:
+        buf = b""
+        try:
+            while True:
+                data = sock.recv(512)
+                if not data:
+                    break
+                buf += data
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    parts = line.decode(errors="replace").strip().split()
+                    if len(parts) != 2 or parts[0] not in ("watch", "rest"):
+                        return
+                    op, move = parts
+                    if len(move) != 32:
+                        return
+                    if op == "watch":
+                        with self.lock:
+                            token = uuid.uuid4().hex
+                        reply = self._request({"op": "watch", "id": token, "move": move}, timeout=3.0)
+                        good = (isinstance(reply, dict) and reply.get("kind") == "watch" and
+                                reply.get("ok") is True and reply.get("answer") == token)
+                        if not good:
+                            sock.sendall(b"NO watch refused\n")
+                            return
+                        with self.lock:
+                            if not self._helper_tripped and self._helper_health == "":
+                                self.watched_open.add(move)
+                                if self.state.get("latch"):
+                                    self._save_latch(self.state.get("latch_reason") or "motion in progress")
+                        sock.sendall(f"OK {move}\n".encode())
+                    else:
+                        with self.lock:
+                            token = uuid.uuid4().hex
+                        reply = self._request({"op": "rest", "id": token}, timeout=6.5)
+                        good = (isinstance(reply, dict) and reply.get("kind") == "rest" and
+                                reply.get("confirmed") is True and reply.get("answer") == token)
+                        if not good:
+                            why = reply.get("why") if isinstance(reply, dict) else "no standstill proof"
+                            self._set_latch("Standstill not confirmed: " + str(why or "no proof"))
+                            sock.sendall(b"NO rest not confirmed\n")
+                            return
+                        with self.lock:
+                            self.watched_open.discard(move)
+                            if self.state.get("latch") and not self.stopped:
+                                self._clear_latch()
+                        sock.sendall(f"OK {move}\n".encode())
+        except OSError:
+            pass
+        finally:
+            try:
+                sock.close()
+            except OSError:
+                pass
+            if self.proc is proc and self.active() and not self.stopped:
+                with self.lock:
+                    open_now = bool(self.watched_open)
+                if open_now:
+                    self._helper_lost("the worker closed its supervisor connection")
+
+    def _close_worker_link(self) -> None:
+        s, self._worker_sock = self._worker_sock, None
+        if s is not None:
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                s.close()
+            except OSError:
+                pass
+
+    # -- the run (worker thread) ---------------------------------------------------
+    def accept(self, mode: str, name: str = OBJECT, page: Any = None) -> None:
         """Called when the request is accepted, so Stop works from the first moment."""
         self.stopped = self.touched = False
+        self._stop_token = None
+        self.page_id = page if isinstance(page, str) and 0 < len(page) <= 64 else None
+        self.last_page = time.time()
         self.name = object_name(name)
         self.needs_preview = False
         self.weigh_result = None
@@ -263,14 +595,30 @@ class RealPick:
     def fail(self, why: str) -> None:
         if not self.stopped:
             self.set(phase="failed", message=f"{why}. " + (
-                "The arm holds where it is" if self.touched else "Nothing moved"))
+                "Check the arm for standstill" if self.touched or self.state.get("latch") else "Nothing moved"))
 
     def bend(self) -> bool:
         """Take the elbow off its stop, if it rests there. True when the way is free for the real run."""
         return self.run("elbow", ELBOW)
 
+    def _watch_page(self, proc: Optional[subprocess.Popen], mode: str) -> None:
+        while not self.stopped and self.active():
+            if self.last_page and time.time() - self.last_page > self.PAGE_S:
+                with self.lock:
+                    if (not self.stopped and not self._page_lost and self.active()
+                            and time.time() - self.last_page > self.PAGE_S):
+                        self._page_lost = True
+                        self.log("[arm] browser sign of life lost")
+                        threading.Thread(target=self.stop, args=("Browser closed or stopped answering.",),
+                                         daemon=True).start()
+                return
+            time.sleep(.2)
+
     def run(self, mode: str, args: Optional[List[str]] = None) -> bool:
         if self.stopped:
+            return False
+        if self.state.get("latch"):
+            self.fail("The previous Stop is not confirmed")
             return False
         if (mode in ("approach", "full") or
                 (mode == "elbow" and self.state["mode"] != "marker")):
@@ -285,26 +633,35 @@ class RealPick:
         if mode in ("approach", "full"):
             args = pickup_args(mode, self.name)
         self.set(message="Connecting the Stop button to the arm")
+        threading.Thread(target=self._watch_page, args=(None, mode), daemon=True).start()
         code = None
+        helper_epoch = self._helper_epoch
         try:
             self._start_helper()
+            helper_epoch = self._helper_epoch
+            a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            env = dict(os.environ, OPENARM_SUPERVISOR_FD=str(b.fileno()))
             with self.lock:
                 if self.stopped:
+                    a.close()
+                    b.close()
                     return False
-                cmd = self.command(args or MODES[mode][1])
-                self.needs_preview = "--studio-pick" in cmd
-                self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE,
+                self._worker_sock = a
+                self.proc = subprocess.Popen(self.command(args or MODES[mode][1]), cwd=ROOT, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                             start_new_session=True)
-            if mode in ("air", "weigh"):
-                self._watch_stop(self.proc, self.helper)
+                                             start_new_session=True, env=env, pass_fds=(b.fileno(),))
+            b.close()
+            proc = self.proc
+            threading.Thread(target=self._bridge_worker, args=(a, proc, helper_epoch), daemon=True).start()
+            threading.Thread(target=self._watch_page, args=(proc, mode), daemon=True).start()
+            threading.Thread(target=self._watch_helper, args=(proc,), daemon=True).start()
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
                      else "Checking the weighing session. The arm is still" if mode == "weigh"
                      else "Checking the camera and planning the poses. The arm is not moving" if mode == "marker"
                      else "Checking, capturing and planning. The arm is not moving")
-            for line in self.proc.stdout:
+            for line in proc.stdout:
                 self._line(line.rstrip())
-            code = self.proc.wait()
+            code = proc.wait()
         except Exception as e:  # noqa: BLE001
             self.set(message=str(e))
         finally:
@@ -315,47 +672,67 @@ class RealPick:
                 pass                                          # stop() writes the result
             elif code == 0 and mode == "air":
                 result = self.state.get("result")
-                if result in ("within_tolerance", "miss"):
+                if result in ("within_tolerance", "miss") and self.state.get("latch"):
+                    self._verify_rest(timeout=6.5)
+                if result in ("within_tolerance", "miss") and not self.state.get("latch"):
                     text = ("Six readings within 10 mm." if result == "within_tolerance" else
                             "Measurement outside 10 mm. Check failed.")
                     self.set(phase="done" if result == "within_tolerance" else "failed", raised=False,
                              air=None, message=text + " Hanging confirmed. Pickup remains locked.")
+                elif result in ("within_tolerance", "miss"):
+                    code = 1
+                    self.set(phase="failed", message="Stop was not confirmed. Keep the desk low and check the arm")
                 else:
                     code = 1
                     self.fail("Incomplete observation. Keep the desk low")
             elif code == 0 and mode == "elbow":
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
-                self.set(phase="done", message={
-                    "weigh": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result"),
-                    "marker": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result")
-                    + " Take the block away, then lower the arm.",
-                    "approach": f"The arm is holding above the {self.name}", "lower": "The arm is down",
-                    "full": f"The script reports the {self.name} is picked up. Check it by eye"}[mode] if moved or mode == "lower"
-                    else "Finished without motion")
-                if mode == "lower":
-                    self.set(raised=False)
+                if self.state.get("latch") and not self._verify_rest(timeout=6.5):
+                    code = 1
+                    self._set_latch("Standstill at the end of the run was not confirmed")
+                    self.set(phase="failed", message="Stop was not confirmed at the end of the run. Check the arm "
+                                                     "and keep clear")
+                if code == 0:
+                    self.set(phase="done", message={
+                        "weigh": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result"),
+                        "marker": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result")
+                        + " Take the block away, then lower the arm.",
+                        "approach": f"The arm is holding above the {self.name}", "lower": "The arm is down",
+                        "full": f"The script reports the {self.name} is picked up. Check it by eye"}[mode] if moved or mode == "lower"
+                        else "Finished without motion")
+                    if mode == "lower":
+                        self.set(raised=False)
             else:
                 last = next((x for x in reversed(self.state["lines"]) if re.search(r"STOP|REFUS|FAIL", x)), "")
-                self.set(phase="failed", message=last.strip() or self.state["message"] if code is None
-                         else last.strip() or f"The robot script ended with code {code}")
-                if self.proc is not None:
-                    self._ask_stop()                          # nothing may keep moving after a failed run
-                if never_left(self.state["lines"]):
-                    self.set(raised=False, message=f"The arm did not move and still hangs. {refusal(self.state['lines'])}")
+                base = last.strip() or self.state["message"] if code is None else last.strip() or f"The robot script ended with code {code}"
+                if self.touched or self.state.get("latch") or self.state["raised"]:
+                    self.stopped = False
+                    r = self.stop(base)
+                    if r["ok"]:
+                        self.stopped = True
+                        self.set(phase="failed", message=base + ". The arm is standing still. Check the arm before moving",
+                                 raised=moved or self.state["raised"])
+                    else:
+                        self.set(phase="failed", message="STOP WAS NOT CONFIRMED. " + base +
+                                 ". Use the arm's power switch only if safe, and keep clear")
+                elif never_left(self.state["lines"]):
+                    self.set(phase="failed", raised=False, message=f"The arm did not move and still hangs. "
+                                                                   f"{refusal(self.state['lines'])}")
                 elif not moved and refusal(self.state["lines"]):
-                    self.set(message=f"The arm did not leave its place. {refusal(self.state['lines'])}")
-            self._close()
+                    self.set(phase="failed", message=f"The arm did not leave its place. {refusal(self.state['lines'])}")
+                else:
+                    self.set(phase="failed", message=base)
+            self._close(keep_helper=bool(self.state.get("latch")))
         return code == 0 and not self.stopped
 
-    def _watch_stop(self, proc, helper):
-        def watch():
-            while proc is self.proc and proc.poll() is None and not self.stopped:
-                if helper is None or helper.poll() is not None:
-                    self.stop("Lost Stop connection. Check the arm and keep the desk low")
-                    break
-                time.sleep(.1)
-        threading.Thread(target=watch, daemon=True).start()
+    def _watch_helper(self, proc: subprocess.Popen) -> None:
+        """While the run is active, notice a helper that exits without a closing message."""
+        while self.proc is proc and proc.poll() is None and self.active():
+            if self.helper is None or self.helper.poll() is not None:
+                self._helper_lost("the Stop helper exited")
+                return
+            time.sleep(.1)
 
     def _line(self, line: str) -> None:
         if self.state["mode"] == "air":
@@ -406,7 +783,7 @@ class RealPick:
                      if marker else f"Check the {self.name} outlined in yellow. Press GO to move the arm")
             t = threading.Timer(wait, lambda: p is self.proc and ask == self.asks and self.state["phase"] == "waiting_go"
                                 and self.stop(f"No GO in {wait // 60} minutes. " + (
-                                    "The arm holds its position" if self.state["raised"] else "Nothing moved")))
+                                    "The arm is still until Stop is confirmed" if self.state["raised"] else "Nothing moved")))
             t.daemon = True
             t.start()
 
@@ -425,17 +802,39 @@ class RealPick:
                 return "confirm the lowered desk first"
         elif stage not in ("read_home", "read_approach") or not valid_readings(data):
             return "enter all three ruler readings in mm"
+        if moving:
+            self._set_latch("motion in progress")
         self.touched |= moving
         self.set(phase="moving" if moving else "checking", raised=self.state["raised"] or moving, air=None,
                  message="Checking the desk and joints before moving" if moving else "Checking the measurement")
-        self.proc.stdin.write(json.dumps({"token": request["token"], "data": data}, allow_nan=False) + "\n")
-        self.proc.stdin.flush()
+        try:
+            self.proc.stdin.write(json.dumps({"token": request["token"], "data": data}, allow_nan=False) + "\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError) as exc:
+            return f"the arm script is gone: {exc}"
         return None
+
+    def _verify_rest(self, timeout: float = 5.0) -> bool:
+        if not self._helper_alive():
+            return False
+        token = uuid.uuid4().hex
+        reply = self._request({"op": "rest", "id": token}, timeout=timeout)
+        if (isinstance(reply, dict) and reply.get("kind") == "rest" and
+                reply.get("confirmed") is True and reply.get("answer") == token):
+            with self.lock:
+                self._clear_latch()
+            return True
+        return False
 
     def go(self, grip: Any = None, again: bool = False, target: str = "", *, air: Any = None) -> Optional[str]:
         """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper.
         ``again``: hold the block once more instead of going on, only where the script offers it."""
+        if self.state.get("latch") and self.state["phase"] == "waiting_go":
+            if not self._verify_rest():
+                return "the previous motion is not proven still"
         with self.lock:
+            if self.state.get("latch"):
+                return "the previous Stop is not confirmed"
             if self.state["phase"] != "waiting_go" or self.proc is None:
                 return "the arm script is not waiting for GO"
             if self.needs_preview and (not self.state.get("target") or target != self.state["target"]["token"]):
@@ -445,13 +844,17 @@ class RealPick:
             bad = next((r["fix"] for r in self.checks() if not r["ok"]), None)
             if bad:
                 return bad
-            if self.helper is None or self.helper.poll() is not None:
-                return "the Stop button lost its connection to the arm. Start again"
             if self.state["mode"] == "air":
+                from pipeline.air_observation import MOTION
+                stage = (self.state.get("air") or {}).get("stage")
+                if stage in MOTION and not self._helper_alive():
+                    return "the Stop button lost its connection to the arm. Press Stop, then start again"
                 return self._answer_air(air)
             if air is not None:
                 return "observation is not active"
-            close = self.state["mode"] == "marker" and "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
+            if not self._helper_alive():
+                return "the Stop button lost its connection to the arm. Press Stop, then start again"
+            close = "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
             if self.state["mode"] == "full" and not elbow and self.on_touch is not None:
                 # Persist the safe recovery state before any pickup GO: a crash or restart still
@@ -460,65 +863,106 @@ class RealPick:
                     self.on_touch("full")
                 except Exception as exc:  # noqa: BLE001
                     return f"cannot save the safe recovery state: {exc}"
-            self.touched = True                              # all of this before the answer: the next question can come at once
+            self.touched = True
+            self._set_latch("motion in progress")
             self.state.update(phase="moving", raised=self.state["raised"] or not elbow, message=(
                 "The left elbow is bending" if elbow else "One moment" if again else "The arm is moving"))
-            self.proc.stdin.write("AGAIN\n" if again else f"GO {grip:.0f}\n" if close else "GO\n")
-            self.proc.stdin.flush()
+            try:
+                self.proc.stdin.write("AGAIN\n" if again else f"GO {grip:.0f}\n" if close else "GO\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError) as exc:
+                self.state.update(phase="failed", message=f"Could not send GO: {exc}")
+                return str(exc)
         self.bump()
         return None
 
     # -- stop --------------------------------------------------------------------------
     def _ask_stop(self) -> Optional[Dict[str, Any]]:
-        h = self.helper
-        if h is None or h.poll() is not None:
+        token = self._stop_token or uuid.uuid4().hex
+        if not self._helper_alive():
+            try:
+                self._start_helper()
+            except RuntimeError:
+                return None
+        if not self._helper_alive():
             return None
-        try:
-            h.stdin.write("stop\n")
-            h.stdin.flush()
-            return self.answers.get(timeout=6)
-        except (OSError, ValueError, queue.Empty):
-            return None
+        return self._request({"op": "stop", "id": token, "goals": sorted(self.watched_open)}, timeout=self.STOP_S)
 
     def stop(self, why: str = "Stopped") -> Dict[str, Any]:
-        """First end the script, so it cannot send a new move, then cancel the move the arm already has."""
+        """First end the script, so it cannot send a new move, then cancel and wait for proof of standstill."""
+        token = uuid.uuid4().hex
         with self.lock:
-            if not self.active() or self.stopped:
-                return {"ok": True, "idle": True}
-            self.stopped, was, p = True, self.state["phase"], self.proc
-            self.state.update(phase="stopping", air=None)
-            if p is not None:
-                for pid in descendants(p.pid):
-                    try:
-                        os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-        self.set(phase="stopping", message="Stopping")
-        r = self._ask_stop()
-        left = r is not None and any("left_joint_trajectory" in a for a in r["answered"])
-        if was != "moving":
-            self.set(phase="stopped", message=why if why != "Stopped" else
-                     "Stopped. The arm holds its position" if self.touched else "Stopped. Nothing had moved")
-        elif left:
-            self.set(phase="stopped", message="Stopped. The arm holds its position. Keep its power and bring-up on")
+            if not self.active() and not self.state.get("latch"):
+                return {"ok": True, "idle": True, "confirmed": True}
+            was = self.state["phase"]
+            had_latch = bool(self.state.get("latch"))
+            p = self.proc
+            helper_ok = self._helper_alive()
+            self.stopped = True
+            self._stop_inflight += 1
+            self._stop_token = token
+            if was != "stopping":
+                self.state.update(phase="stopping", air=None, message="Stopping. Waiting for proof that the arm is still")
+            self._set_latch("Stop requested")
+        self.set(phase="stopping", message="Stopping. Waiting for proof that the arm is still")
+        if p is not None and helper_ok:
+            for pid in descendants(p.pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        elif p is not None:
+            self._close_worker_link()                        # the worker cancels its own goal, then is ended
+        try:
+            r = self._ask_stop()
+        finally:
+            with self.lock:
+                self._stop_inflight = max(0, self._stop_inflight - 1)
+        confirmed = (isinstance(r, dict) and r.get("kind") == "stop" and r.get("confirmed") is True and
+                     r.get("answer") == token)
+        if not confirmed:
+            with self.lock:
+                if self._helper_tripped and self._helper_proven and not self.state.get("latch"):
+                    confirmed = True
+        if confirmed:
+            ended = r.get("ended") if isinstance(r.get("ended"), dict) else {}
+            with self.lock:
+                self.watched_open.difference_update(ended.keys())
+                self._clear_latch()
+                self.state.update(phase="stopped", message=why if why != "Stopped" and why.startswith("Stopped") else (
+                    "Stopped. The arm holds its position and is standing still. Keep its power and bring-up on"
+                    if self.touched or self.state["raised"] or had_latch else "Stopped. Nothing had moved"))
+            self._discard_helper()
         else:
-            self.set(phase="failed", message="STOP WAS NOT CONFIRMED. Use the arm's power switch and support the arm")
+            with self.lock:
+                self._set_latch("Stop not confirmed")
+                if was == "moving" or self.state.get("raised"):
+                    self.state.update(phase="failed", message="STOP WAS NOT CONFIRMED. Check the arm and keep clear. "
+                                                              "Press Stop again, or press Stop robot only if both arms hang")
+                else:
+                    self.state.update(phase="failed", message="Stop was not confirmed. Nothing new can start. Press "
+                                                              "Stop again, or stop the robot software if both arms hang")
         self.log(f"[arm] stop: {r}")
-        return {"ok": was != "moving" or left, "answer": r}
+        if not helper_ok and p is not None and p.poll() is None:
+            end = time.time() + 2.5
+            while time.time() < end and p.poll() is None:
+                time.sleep(.05)
+            for pid in descendants(p.pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        return {"ok": bool(confirmed), "answer": r, "confirmed": bool(confirmed)}
 
-    def _close(self) -> None:
+    def _close(self, keep_helper: bool = False) -> None:
         t = time.time()
         while self.stopped and self.state["phase"] == "stopping" and time.time() - t < 8:
             time.sleep(0.05)
+        self._close_worker_link()
         h, self.helper, self.proc = self.helper, None, None
-        if h is not None and h.poll() is None:
-            try:                                              # it only cancels moves; rclpy swallows SIGTERM while it
-                h.stdin.close()                               # reads stdin, so end its input first
-                h.wait(3)
-            except (OSError, subprocess.TimeoutExpired):
-                try:
-                    os.killpg(h.pid, signal.SIGKILL)
-                    h.wait(3)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
-                    pass
+        if keep_helper:
+            self.helper = h
+            self.bump()
+            return
+        self._discard_helper()
         self.bump()

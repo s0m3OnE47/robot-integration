@@ -51,14 +51,23 @@ code is in `scripts/`, not in this folder. The three safety boxes must be ticked
 | Full pickup | Grips the remote, lifts it and holds it |
 | Lower the arm | `scripts/fold_arm.py`, back to hanging |
 
-**STOP ARM** (or Esc) ends the script and cancels every goal; the arm holds its position. It is a software stop and
-does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
+**STOP ARM** (or Esc) ends the script and asks the independent Stop helper to cancel every goal. Studio says "Stopped"
+and that the arm is standing still only after proof: no move is left or active, every move UUID the worker registered
+has ended, and both arms' held commands and measured joints stayed unchanged for half a second with fresh feedback
+and live motor-bus traffic. A reply, a cancel count or a shorter wait is never accepted as proof. Until that proof
+arrives, the page says "Stop not confirmed", keeps STOP and Esc available, refuses any new run or GO, and remembers the
+doubt in `stop_latch.json` across a Studio restart. Closing the browser tab, losing the Stop helper or losing the
+worker also triggers a Stop. If the controller stays silent, press **Stop robot** only when both arms hang or are
+supported; once the robot software is off and both arms hang, press Stop again to clear the latch. It is a software
+stop and does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
 
 **Start robot** and **Stop robot** in the same window do only step 1. The robot software runs as its own background unit
 (`openarm-robot`), so the motors keep holding when the Studio restarts. Stopping makes both arms limp: it is refused while
 an arm is raised or a robot job runs. Its log is `outputs/studio/robot.log`.
 
-Tested on simulated controllers: motion ended about 0.04 s after the stop request. Not yet tested on the real arm.
+Tested offline with simulated controllers and fake feedback only (including the 28 review Stop cases and camera
+failure tests). Real stopping time, stopping distance and real controller late acceptance have not been measured:
+treat the Stop as unproven on the physical robot until the checks in `docs/AIR_OBSERVATION.md` are done.
 
 ## Stages
 
