@@ -17,13 +17,14 @@ from types import SimpleNamespace
 import pytest
 
 from pipeline import arm_release as ar
-from studio import robot
+from studio import power_off, robot
 from studio.engine import Engine
 
 ROOT = Path(__file__).resolve().parents[1]
 DUMMY = {
     # `ros2 launch`: INT goes on to its programs and it waits for them; on TERM it leaves them behind, like the real one
-    "ros2": """#!/usr/bin/python3
+    "ros2": "#!/bin/sh\nexit 99\n",  # Never fall through to a system binary, even if the script changes.
+    "dummy_launch": """#!/usr/bin/python3
 import os, signal, subprocess, sys, time
 if sys.argv[1] == "action":
     print("/move_action /left_joint_trajectory_controller/x"); sys.exit()
@@ -83,8 +84,13 @@ def bringup(tmp_path):
             (tmp_path / "bin" / name).write_text(text)
             (tmp_path / "bin" / name).chmod(0o755)
         (tmp_path / "install/setup.zsh").write_text(f'export PATH="{tmp_path}/bin:$PATH"\n')   # again in front of ROS
-        (tmp_path / "scripts/publish_static_scene.py").write_text(watcher)
-        (tmp_path / "scripts/dummy_bringup.zsh").write_text((ROOT / "scripts/openarm_pick.zsh").read_text())
+        # The real Studio watches the process list. A mock named 'ros2 launch openarm_...' cancels a
+        # concurrent desk session. Change only the test copy of the command names, never the live checks.
+        (tmp_path / "scripts/dummy_scene.py").write_text(watcher)
+        script = (ROOT / "scripts/openarm_pick.zsh").read_text()
+        script = script.replace("ros2 launch ", "dummy_launch launch ").replace("ros2 action ", "dummy_launch action ")
+        script = script.replace("scripts/publish_static_scene.py", "scripts/dummy_scene.py")
+        (tmp_path / "scripts/dummy_bringup.zsh").write_text(script)
         p = subprocess.Popen(["zsh", str(tmp_path / "scripts/dummy_bringup.zsh"), "--no-prompt"], cwd=tmp_path,
                              stdin=subprocess.DEVNULL, stdout=(tmp_path / "log").open("w"), stderr=subprocess.STDOUT,
                              start_new_session=True, env=os.environ | {
@@ -94,6 +100,10 @@ def bringup(tmp_path):
         wait_for(lambda: "Bringup running" in (tmp_path / "log").read_text())
         pids = [int((tmp_path / n).read_text()) for n in ("controller.pid", "planner.pid")]
         assert all(map(alive, pids))
+        for name in ("controller.launch", "planner.launch"):
+            pid = int((tmp_path / name).read_text())
+            argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode().strip("\0").split("\0")
+            assert not ar.STACK.search(" ".join(argv)) and not power_off.robot_program(argv)
         return p, pids
 
     yield start
