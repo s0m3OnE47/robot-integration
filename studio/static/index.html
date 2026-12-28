@@ -50,7 +50,7 @@
   </aside>
 </main>
 <dialog id="rp" aria-labelledby="rpT">
-  <h2 id="rpT">Pick up the remote for real</h2>
+  <h2 id="rpT">Pick up the <span data-object></span> for real</h2>
   <p>One press on Start does it all: robot software, live dry run, a fresh measurement and the plan. The left arm moves at 5 % speed, and only after you press GO.</p>
   <h3>Robot software</h3>
   <div class="row" id="rob"><span id="robT" role="status"></span><button type="button" id="robB"></button></div>
@@ -58,8 +58,8 @@
   <ul id="req"></ul>
   <div id="rpForm">
     <h3>Move</h3>
-    <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the remote. Do this on the first real run</span></label>
-    <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the remote, lifts it and holds it</span></label>
+    <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the <span data-object></span>. Do this on the first real run</span></label>
+    <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the <span data-object></span>, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
     <label class="opt"><input type="radio" name="mode" value="marker"> <span><b>Measure the arm</b>, with the printed marker block. About 5 minutes, and it asks for GO four times. The result is only saved, not applied</span></label>
     <p>If the left elbow rests on its stop, it first bends about 4° so a move can be planned. That has its own GO.</p>
@@ -72,6 +72,10 @@
     <h3><label for="gripN">Grip strength</label></h3>
     <div class="row"><span>Gentle</span><input type="range" id="gripN" min="10" max="35" step="5" value="20" aria-describedby="gripT"><span>Firm</span></div>
     <p id="gripT"></p>
+  </div>
+  <div id="targetBox" hidden>
+    <img id="targetImg" width="100%" alt="Confirmed object outline in yellow">
+    <label class="opt"><input id="targetYes" type="checkbox"> <span id="targetInfo"></span></label>
   </div>
   <p id="rpMsg" role="status"></p>
   <pre id="rpLog" hidden></pre>

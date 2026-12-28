@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from pipeline import pickup_guard
+from pipeline.pick_target import object_name
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "studio" / "robot.zsh"
@@ -29,12 +30,17 @@ BLOCK_S = 900           # the same while measuring: the block has to be fetched 
 AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 CONFIRM = ("clear", "beside", "power")
-AUTO = ["scripts/auto_session.py", "--instruction", f"pick up the {OBJECT}", "--prompt", f"{OBJECT}.",
-        "--llm", "none", "--speed", "0.05"]
+def pickup_args(mode: str, name: str) -> List[str]:
+    name = object_name(name)
+    return ["scripts/auto_session.py", "--studio-pick", "--instruction", f"pick up the {name}",
+            "--prompt", f"{name}.", "--llm", "none", "--speed", "0.05",
+            *(["--stop-at", "pregrasp"] if mode == "approach" else [])]
+
+
 ELBOW = ["scripts/bend_elbow.py"]
 MODES = {
-    "approach": ("Approach only", [*AUTO, "--stop-at", "pregrasp"]),
-    "full": ("Full pickup", AUTO),
+    "approach": ("Approach only", []),
+    "full": ("Full pickup", []),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
     "marker": ("Measure the arm", ["scripts/fiducial_calib.py", "collect"]),
 }
@@ -115,14 +121,15 @@ def hardware() -> List[Dict[str, Any]]:
     ]
 
 
-def dry_run_ok(run: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
-    """A live dry run of the remote, every stage passed, in the last 10 minutes."""
+def dry_run_ok(run: Dict[str, Any], now: Optional[float] = None, *, name: str = OBJECT) -> Dict[str, Any]:
+    """A live dry run of exactly this object, every stage passed, in the last 10 minutes."""
     now = time.time() if now is None else now
     age = now - (run.get("finished") or 0)
-    ok = (run.get("source") == "live" and OBJECT in str(run.get("prompt", "")).lower() and 0 <= age <= FRESH_S
+    ok = (run.get("source") == "live" and str(run.get("prompt", "")).removesuffix(".").casefold() == name.casefold()
+          and 0 <= age <= FRESH_S and run.get("stages")
           and all(s["status"] == "done" for s in run["stages"].values()))
-    return {"ok": bool(ok), "auto": True, "text": "Live dry run of the remote passed, less than 10 minutes ago",
-            "fix": "Done for you, about 2 minutes. Put the remote on the table, in view of the camera."}
+    return {"ok": bool(ok), "auto": True, "name": name, "text": f"Live dry run of the {name} passed, less than 10 minutes ago",
+            "fix": f"Done for you, about 2 minutes. Put the {name} on the table, in view of the camera."}
 
 
 def never_left(lines: List[str]) -> bool:
@@ -173,6 +180,8 @@ class RealPick:
         self.answers: "queue.Queue[Dict[str, Any]]" = queue.Queue()
         self.state = {"phase": "idle", "mode": None, "message": "", "lines": [], "raised": False, "again": False}
         self.stopped = self.touched = False                  # touched: a move was started in this run
+        self.name = OBJECT
+        self.needs_preview = False
         self.asks = 0
         self._hw: Any = (0.0, [])
 
@@ -188,7 +197,7 @@ class RealPick:
             self._hw = (time.time(), self.checks())
         if mode in ("lower", "marker"):
             return self._hw[1]
-        rows = self._hw[1] + [dry_run_ok(run)]
+        rows = self._hw[1] + [dry_run_ok(run, name=self.name)]
         if why := pickup_guard.refusal():
             rows.append({"ok": False, "text": "Left fingertip height verified", "fix": why})
         return rows
@@ -231,10 +240,12 @@ class RealPick:
         if not any("left_joint_trajectory" in a for a in ready):
             raise RuntimeError("the Stop button cannot reach the left arm controller, so nothing was started")
 
-    def accept(self, mode: str) -> None:
+    def accept(self, mode: str, name: str = OBJECT) -> None:
         """Called when the request is accepted, so Stop works from the first moment."""
         self.stopped = self.touched = False
-        self.set(phase="starting", mode=mode, message="Starting", lines=[])
+        self.name = object_name(name)
+        self.needs_preview = False
+        self.set(phase="starting", mode=mode, message="Starting", lines=[], name=self.name, target=None)
 
     def say(self, message: str) -> None:
         """What a step before the robot script does."""
@@ -258,6 +269,8 @@ class RealPick:
             if why := pickup_guard.refusal():
                 self.fail(why)
                 return False
+        if mode in ("approach", "full"):
+            args = pickup_args(mode, self.name)
         self.set(message="Connecting the Stop button to the arm")
         code = None
         try:
@@ -265,7 +278,9 @@ class RealPick:
             with self.lock:
                 if self.stopped:
                     return False
-                self.proc = subprocess.Popen(self.command(args or MODES[mode][1]), cwd=ROOT, stdin=subprocess.PIPE,
+                cmd = self.command(args or MODES[mode][1])
+                self.needs_preview = "--studio-pick" in cmd
+                self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
@@ -288,8 +303,8 @@ class RealPick:
                 self.set(phase="done", message={
                     "marker": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result")
                     + " Take the block away, then lower the arm.",
-                    "approach": "The arm is holding above the remote", "lower": "The arm is down",
-                    "full": "The script reports the remote is picked up. Check it by eye"}[mode] if moved or mode == "lower"
+                    "approach": f"The arm is holding above the {self.name}", "lower": "The arm is down",
+                    "full": f"The script reports the {self.name} is picked up. Check it by eye"}[mode] if moved or mode == "lower"
                     else "Finished without motion")
                 if mode == "lower":
                     self.set(raised=False)
@@ -307,6 +322,12 @@ class RealPick:
         return code == 0 and not self.stopped
 
     def _line(self, line: str) -> None:
+        if line.startswith("STUDIO_TARGET "):
+            target = json.loads(line.split(" ", 1)[1])
+            if target["name"] != self.name or not re.fullmatch(r"[0-9]{8}_[0-9]{6}", target["token"]):
+                raise ValueError("Invalid target confirmation")
+            self.set(target=target)
+            return
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
         self.bump()
@@ -318,19 +339,21 @@ class RealPick:
             line = line.replace(f" {AGAIN}", "")
             self.set(phase="waiting_go", again=again, message="First the left elbow bends about 4°, off its stop. It moves when you "
                      "press GO" if "elbow" in line else line.replace(" Type GO and press Enter.", " Press GO when ready.")
-                     if marker else "Ready. The arm moves when you press GO")
+                     if marker else f"Check the {self.name} outlined in yellow. Press GO to move the arm")
             t = threading.Timer(wait, lambda: p is self.proc and ask == self.asks and self.state["phase"] == "waiting_go"
                                 and self.stop(f"No GO in {wait // 60} minutes. " + (
                                     "The arm holds its position" if self.state["raised"] else "Nothing moved")))
             t.daemon = True
             t.start()
 
-    def go(self, grip: Any = None, again: bool = False) -> Optional[str]:
+    def go(self, grip: Any = None, again: bool = False, target: str = "") -> Optional[str]:
         """``grip``: force per finger in newton from the slider. Sent only with the GO that closes the gripper.
         ``again``: hold the block once more instead of going on, only where the script offers it."""
         with self.lock:
             if self.state["phase"] != "waiting_go" or self.proc is None:
                 return "the arm script is not waiting for GO"
+            if self.needs_preview and (not self.state.get("target") or target != self.state["target"]["token"]):
+                return f"Confirm the highlighted {self.name} before GO"
             if again and not self.state["again"]:
                 return "the block cannot be held again at this step"
             bad = next((r["fix"] for r in self.checks() if not r["ok"]), None)

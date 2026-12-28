@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from studio.engine import LIVE, ROOT, STAGES, Engine, jsonable
-from studio.real_pick import CONFIRM
+from studio.real_pick import CONFIRM, OBJECT, object_name
 
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
@@ -87,6 +87,12 @@ def make_handler(eng: Engine):
             try:
                 if p == "/api/state":
                     return self.js(eng.snapshot())
+                if p == "/api/real/target":
+                    target = eng.real.state.get("target")
+                    if not target or q.get("id") != target["token"]:
+                        return self.js({"error": "no active target"}, 404)
+                    f = ROOT / "outputs/auto_session" / target["token"] / "target.png"
+                    return self.send(f.read_bytes(), "image/png")
                 if p == "/api/calibration":
                     return self.js(eng.calibration())
                 if p == "/api/pixel":
@@ -143,7 +149,7 @@ def make_handler(eng: Engine):
             if self.path == "/api/real/stop":                # never refused: safe to press at any time
                 return self.js(eng.real.stop())
             if self.path == "/api/real/go":
-                why = eng.real.go(r.get("grip"), r.get("again") is True)
+                why = eng.real.go(r.get("grip"), r.get("again") is True, r.get("target"))
                 return self.js({"error": why} if why else {"ok": True}, 409 if why else 200)
             if self.path == "/api/real/start":
                 if eng.busy or not eng.jobs.empty():
@@ -153,7 +159,11 @@ def make_handler(eng: Engine):
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
                 if why:
                     return self.js({"error": why}, 409)
-                eng.real.accept(r["mode"])
+                try:
+                    name = object_name(r.get("prompt")) if r["mode"] in ("full", "approach") else OBJECT
+                except ValueError as e:
+                    return self.js({"error": str(e)}, 400)
+                eng.real.accept(r["mode"], name)
                 eng.jobs.put(("real", r["mode"]))
                 return self.js({"ok": True})
             if self.path in ("/api/robot/start", "/api/robot/stop"):
