@@ -16,7 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from pipeline import air_observation as obs, air_path as air, desk_verification
+from pipeline import air_observation as obs, air_path as air, desk_verification, scene_guard
 from pipeline.air_collision import paired
 from pipeline.table_guard import GuardError, StaticScene
 from scripts import preflight, verify_desk
@@ -68,7 +68,9 @@ class StudioStation:
         from pipeline.moveit_client import ARM_GROUPS
 
         self.names = ARM_GROUPS
-        self.executor, self.session = executor, desk_verification.Session()
+        self.scene_watch = scene_guard.SceneWatch()
+        self.executor = executor
+        self.session = desk_verification.Session(expected=self.scene_watch.expected)
         self.parent = os.getppid()
         self.out = ROOT / "outputs/air_observations" / str(time.time_ns())
         self.out.mkdir(parents=True)
@@ -96,22 +98,21 @@ class StudioStation:
         temp.replace(self.out / "observation.json")
 
     def frames(self):
-        from pipeline.obstacles import load_T_body_cam
         return [dict(row["B"], **{k: v for k, v in row.items() if k != "B"})
-                for row in verify_desk.capture(self.session, {"B": load_T_body_cam()}, (450, 0))]
+                for row in verify_desk.capture(self.session, {"B": self.scene_watch.expected.T_body_cam}, (450, 0))]
 
     def target(self, normal_mm):
         from pipeline.perception_client import warm_capture_detail
         from pipeline.calib import load_capture_depth
-        from pipeline.obstacles import load_T_body_cam
         start = time.time()
         payload = warm_capture_detail("remote control.", n=1, seg_once=True)
         if not start < payload["frame_ts"] <= time.time():
             raise GuardError("Stale remote capture")
         run, = map(Path, payload["run_dirs"])
         depth, params = load_capture_depth(run)
+        scene_guard.verify_capture_params(params, self.scene_watch.expected)
         p = np.asarray(params["P1"]).reshape(3, 4)
-        plane = desk_verification.measure(depth, p, load_T_body_cam())
+        plane = desk_verification.measure(depth, p, self.scene_watch.expected.T_body_cam)
         if abs(plane["table_mm"]-normal_mm) > obs.DESK_DRIFT_MM or not np.allclose(p, self.session.settings[2]):
             raise GuardError("Target and desk captures disagree")
         return air.from_capture(run, normal_mm)
@@ -122,8 +123,18 @@ class StudioStation:
     def ask(self, stage, text, details):
         token = secrets.token_hex(16)
         print("AIR " + json.dumps(dict(stage=stage, text=text, token=token, **details), allow_nan=False), flush=True)
-        if not select.select([sys.stdin], [], [], 120)[0]:
-            raise GuardError("Observation timed out")
+        deadline = time.monotonic() + 120
+        while True:
+            if self.stopped():
+                raise GuardError("Studio disconnected")
+            # Keep checking the live camera while waiting for the operator, not only
+            # during a leg; the 120 s answer limit is unchanged.
+            self.scene_watch.check(LIVE / "scene.npz")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise GuardError("Observation timed out")
+            if select.select([sys.stdin], [], [], min(0.2, remaining))[0]:
+                break
         answer = json.loads(sys.stdin.readline())
         if answer.get("token") != token or self.stopped():
             raise GuardError("Expired observation prompt")
@@ -157,8 +168,9 @@ class StudioStation:
         raise GuardError("No simultaneous resting feedback from both arms")
 
     def monitor(self):
-        if self.stopped() or not 0 <= time.time() - (LIVE / "scene.npz").stat().st_mtime <= 1.5:
-            raise GuardError("Lost Studio or camera updates")
+        if self.stopped():
+            raise GuardError("Studio disconnected")
+        self.scene_watch.check(LIVE / "scene.npz")
         # These subscriptions run on the executor's spin loop during the leg.
         for msg in [self.js, *self.controllers.values()]:
             if not 0 <= time.time() - (msg.header.stamp.sec + msg.header.stamp.nanosec/1e9) <= .5:

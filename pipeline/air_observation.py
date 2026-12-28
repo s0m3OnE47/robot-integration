@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 
 from . import air_path as air, hand_correction, hand_room, unfold
-from .desk_verification import summarize
+from .desk_verification import gate_frames, summarize
 from .table_guard import GuardError, StaticScene, check_trajectory
 
 POINTS = ("outer", "inner", "motor")
@@ -35,28 +35,7 @@ class Station(Protocol):
 
 def desk(frames, initial=None, low=None):
     """Independent plane and central patch must each see the drop, including observed scatter."""
-    if len(frames) != 5 or any(len(f["slope"]) != 2 or not np.isfinite(
-            [f["table_mm"], f["local_mm"], f["tilt_deg"], f["rms_mm"], *f["slope"]]).all()
-            for f in frames):
-        raise GuardError("Need five valid camera measurements")
-    d = summarize(frames, -DROP_MM if initial else 0, initial)
-    if (max(f["rms_mm"] for f in frames) > 4 or max(f["tilt_deg"] for f in frames) > 2 or
-            abs(d["local_mm"]["median"] - d["table_mm"]["median"]) > DESK_DRIFT_MM or
-            d.get("normal_change_deg", 0) > 1):
-        raise GuardError("Unstable, tilted or obstructed desk patch")
-    for key in ("table_mm", "local_mm"):
-        x = d[key]
-        if x["span"] > DESK_DRIFT_MM:
-            raise GuardError("Desk is not stationary")
-        if initial is None:
-            if abs(x["median"] - NORMAL_MM) + x["radius"] > DESK_DRIFT_MM:
-                raise GuardError("Normal desk height not verified. End this check with the arm hanging")
-        elif (-x["change"] - x["observed_uncertainty"] < MIN_DROP_MM or
-              -x["change"] + x["observed_uncertainty"] > 120):
-            raise GuardError("Camera must confirm a drop of 80 to 120 mm including observed scatter")
-        if low and abs(x["median"] - low[key]["median"]) + low[key]["radius"] + x["radius"] > DESK_DRIFT_MM:
-            raise GuardError("Desk height changed during the check")
-    return d
+    return gate_frames(frames, initial, low)
 
 
 def predict(model, posture, d):

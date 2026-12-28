@@ -293,6 +293,14 @@ def check_hand_eye() -> None:
         fail("hand_eye.yaml is placeholder: true - the transform is not trusted")
     else:
         ok("hand_eye not placeholder")
+    try:
+        sys.path.insert(0, str(root))
+        from pipeline import scene_guard
+        expected = scene_guard.load_expected_camera(root)
+        ok(f"camera calibration, mount, hand-eye and static table agree "
+           f"(P1/P2/Q 640x400, baseline {expected.baseline_m * 1000:.3f} mm)")
+    except Exception as e:  # noqa: BLE001
+        fail(f"camera/table calibration is inconsistent: {e}")
 
     # The stored pose is a fitted extrinsic (2026-11-01 ground-truth fit) and is
     # what targets use. R1 is reported because the file looks like the bare URDF
@@ -318,42 +326,149 @@ def check_hand_eye() -> None:
         fail(f"cannot read the hand-eye composition: {e}")
 
 
+def _balanced_blocks(text: str, marker: str):
+    """Top-level ``marker(...)`` text blocks, using balanced parentheses."""
+    blocks, pos = [], 0
+    while True:
+        start = text.find(marker, pos)
+        if start < 0:
+            return blocks
+        opening = text.find("(", start)
+        if opening < 0:
+            return blocks
+        depth, k = 0, opening
+        while k < len(text):
+            if text[k] == "(":
+                depth += 1
+            elif text[k] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        if k >= len(text):
+            return blocks
+        blocks.append(text[start:k + 1])
+        pos = k + 1
+
+
+def parse_planning_scene_objects(text: str) -> list[dict]:
+    """Parse world CollisionObject boxes from ``ros2 service call`` output.
+
+    Deliberately strict: anything that does not prove frame, pose, orientation,
+    box type and dimensions raises ValueError, so preflight fails closed instead
+    of accepting a substring match for the right object name.
+    """
+    import re
+
+    def number(s: str, label: str) -> float:
+        try:
+            v = float(s.strip())
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"bad {label} {s!r}") from exc
+        if not math.isfinite(v):
+            raise ValueError(f"non-finite {label}")
+        return v
+
+    if "GetPlanningScene_Response" not in text and "PlanningScene(" not in text:
+        raise ValueError("response is not a GetPlanningScene response")
+    objects = []
+    for block in _balanced_blocks(text, "CollisionObject("):
+        mid = re.search(r"\bid=['\"]([^'\"]+)['\"]", block)
+        if not mid:
+            raise ValueError("collision object has no id")
+        mframe = re.search(r"\bframe_id=['\"]([^'\"]+)['\"]", block)
+        if not mframe:
+            raise ValueError(f"{mid.group(1)}: no frame_id")
+        mop = re.search(r"\boperation=(\d+)", block)
+        if mop and int(mop.group(1)) != 0:
+            continue                                    # not an ADD object
+        mpos = re.search(r"position=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+)\)", block)
+        if not mpos:
+            raise ValueError(f"{mid.group(1)}: no pose position")
+        position = tuple(number(x, "position") for x in mpos.groups())
+        mquat = re.search(r"orientation=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+),"
+                          r"\s*w=([^,()]+)\)", block)
+        if not mquat:
+            raise ValueError(f"{mid.group(1)}: no pose orientation")
+        qx, qy, qz, qw = (number(x, "orientation") for x in mquat.groups())
+        if abs(qx) > 1e-4 or abs(qy) > 1e-4 or abs(qz) > 1e-4 or abs(abs(qw) - 1.0) > 1e-4:
+            raise ValueError(f"{mid.group(1)}: box orientation is not identity")
+        prims = _balanced_blocks(block, "SolidPrimitive(")
+        if len(prims) != 1:
+            raise ValueError(f"{mid.group(1)}: expected one box primitive, found {len(prims)}")
+        mtype = re.search(r"\btype=(\d+)", prims[0])
+        mdims = re.search(r"\bdimensions=\[([^\]]+)\]", prims[0])
+        if not mtype or int(mtype.group(1)) != 1 or not mdims:
+            raise ValueError(f"{mid.group(1)}: collision primitive is not a box")
+        dims = [number(x, "dimension") for x in mdims.group(1).split(",") if x.strip()]
+        if len(dims) != 3 or min(dims) <= 0:
+            raise ValueError(f"{mid.group(1)}: box dimensions are not three positive sizes")
+        objects.append(dict(id=mid.group(1), frame=mframe.group(1), position=position,
+                            orientation=(qx, qy, qz, qw), size=tuple(dims)))
+    return objects
+
+
 def check_collision_world() -> None:
     print("planning scene")
     try:
-        out = subprocess.run(
+        proc = subprocess.run(
             ["ros2", "service", "call", "/get_planning_scene",
              "moveit_msgs/srv/GetPlanningScene", "{components: {components: 0}}"],
-            capture_output=True, text=True, timeout=20).stdout
+            capture_output=True, text=True, timeout=20)
     except Exception as e:  # noqa: BLE001
-        warn(f"could not query /get_planning_scene: {e}")
+        fail(f"could not verify /get_planning_scene: {e}")
         return
-    # A PlanningScene carries two lists: world.collision_objects holds the scene
-    # obstacles, and the top-level collision_objects holds ATTACHED objects. A
-    # naive substring test on "collision_objects=[]" matches the empty attached
-    # list and reports a false failure while the world is fully populated.
-    # Count real object entries instead.
-    count = out.count("CollisionObject(")
-    if count == 0:
+    if getattr(proc, "returncode", 1) != 0:
+        fail(f"/get_planning_scene command failed (exit {getattr(proc, 'returncode', '?')})")
+        return
+    out = proc.stdout or ""
+    try:
+        objects = parse_planning_scene_objects(out)
+    except ValueError as e:
+        fail(f"cannot verify planning scene response: {e}")
+        return
+    if not objects:
         fail("planning scene has NO collision objects - MoveIt will plan straight "
              "through real obstacles. Run the obstacle layer first.")
-    else:
-        ok(f"{count} collision object(s) in the planning scene")
-    # The table must be the STATIC one: perceived slabs expire after 2 s and only
-    # cover what the camera sees, which excludes the near edge the hands hit.
-    if "id='static_table'" in out:
-        ok("static_table present")
-    else:
-        fail("static_table is not in the planning scene - run "
-             "`python3 scripts/publish_static_scene.py` (measure config/static_scene.yaml first)")
+        return
+    ok(f"{len(objects)} collision object(s) in the planning scene")
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from pipeline.table_guard import StaticScene
 
-        if not StaticScene.load().measured:
-            warn("config/static_scene.yaml table extents are not measured (measured: false)")
+        scene = StaticScene.load()
     except Exception as e:  # noqa: BLE001
-        warn(f"cannot read config/static_scene.yaml: {e}")
+        fail(f"cannot read config/static_scene.yaml: {e}")
+        return
+    if not scene.measured:
+        fail("config/static_scene.yaml table extents are not marked measured")
+    by_id: dict[str, list[dict]] = {}
+    for obj in objects:
+        by_id.setdefault(obj["id"], []).append(obj)
+    expected_boxes = scene.boxes
+    scene_ok = True
+    for box in expected_boxes:
+        found = by_id.get(box.id, [])
+        if len(found) != 1:
+            fail(f"planning scene has {len(found)} entries for {box.id}, expected 1")
+            scene_ok = False
+            continue
+        obj = found[0]
+        if obj["frame"] != scene.frame:
+            fail(f"{box.id}: frame {obj['frame']!r} != {scene.frame!r}")
+            scene_ok = False
+            continue
+        if max(abs(a - b) for a, b in zip(obj["position"], box.center)) > 1e-4:
+            fail(f"{box.id}: position {obj['position']} does not match configured {box.center}")
+            scene_ok = False
+            continue
+        if max(abs(a - b) for a, b in zip(obj["size"], box.size)) > 1e-4:
+            fail(f"{box.id}: dimensions {obj['size']} do not match configured {box.size}")
+            scene_ok = False
+            continue
+    if scene_ok:
+        ok(f"all {len(expected_boxes)} static box(es) match config/static_scene.yaml "
+           f"(frame, position, orientation, box dimensions; table top {scene.table_top_z * 1000:.1f} mm)")
 
 
 def main() -> int:
