@@ -183,7 +183,9 @@ bound on tracking during motion.
   only answer, a refusal (`return_code != 0`) and a cancel that is acknowledged but
   not executed all stay "not confirmed". The doubt is written to
   `stop_latch.json` in the Studio live directory (`/dev/shm/openarm_studio` by
-  default) and survives a Studio restart. While it is set, every new run and GO is
+  default) and survives a Studio restart and a camera restart, which removes only
+  the camera's own files there. It does not survive a restart of the computer,
+  because that folder is in memory. While it is set, every new run and GO is
   refused, every Stop press asks the helper again, the page keeps STOP visible and
   says "Stop not confirmed", and Escape keeps working.
 - **Losses.** The page sends a sign of life every 0.5 s; 2 s of silence during an

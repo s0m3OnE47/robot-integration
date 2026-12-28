@@ -30,6 +30,9 @@ for p in (str(ROOT), str(ROOT / "scripts")):
 
 RUNS = ROOT / "outputs" / "grasp_runs"
 LIVE = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio"))
+# What the camera worker and the live view write there. The same folder keeps the unconfirmed-Stop record and other
+# state, so a camera restart removes these names only.
+CAMERA_FILES = ("left.jpg", "right.jpg", "depth.jpg", "info.json", "scene.npz", "want_depth")
 LOGS = ROOT / "outputs" / "studio"
 SEG_PY = ROOT / "Grounded-SAM-2" / ".venv" / "bin" / "python"
 RECORDED = "20261127_191300"
@@ -286,8 +289,9 @@ class Engine:
                 except OSError:
                     raise RuntimeError("another program is receiving the camera stream (UDP 5000)") from None
             self._ensure_stream()
-            for f in LIVE.glob("*"):
-                f.unlink(missing_ok=True)
+            for name in CAMERA_FILES:                # an old picture must never look live
+                for f in (LIVE / name, LIVE / f"{name}.tmp"):
+                    f.unlink(missing_ok=True)
             self.camera = Child("camera", [str(SEG_PY), "-m", "studio.camera_worker", "--warmup", "remote control.",
                                            "--idle-min", "240"])
             t = time.time()

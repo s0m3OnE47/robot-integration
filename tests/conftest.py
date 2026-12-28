@@ -2,13 +2,58 @@
 
 2026-12-27: a window test had no stand-in for the clean-up before Connect. With can1 down,
 it really switched can1 on. With a bring-up running, it could have made the arms go limp.
+
+No test may touch the files of the running Studio either. 2026-12-28: a thread of a fake Stop outlived its test,
+looked up the folder again after the test's own setting was gone, and wrote "test motion" over the real Stop record.
+So the setting below is made before any test module is imported and stays for the whole run, and every attempt to open,
+create, rename or delete something in the real folder is refused and fails the run.
 """
+import atexit
+import os
 import re
+import shutil
 import subprocess
+import sys
+import tempfile
 
 import pytest
 
 REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm_pick\.zsh|\bsystemd-run\b|\bsystemctl\b|openarm-can-|\bip link set\b|\bcan(send|gen|play)\b")
+
+REAL_LIVE = "/dev/shm/openarm_studio"
+TOUCHED = []
+WATCHED = {"open", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.utime", "os.truncate", "os.link", "os.symlink",
+           "os.chmod", "os.listdir", "os.scandir", "shutil.rmtree"}
+
+
+def in_real_live(path):
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return False
+    path = os.path.abspath(os.fsdecode(path))
+    return path == REAL_LIVE or path.startswith(REAL_LIVE + "/")
+
+
+def _guard_live(event, args):
+    if event in WATCHED and any(in_real_live(a) for a in args[:2]):
+        TOUCHED.append(f"{event} {args[:2]}")
+        raise PermissionError(f"A test tried to use the files of the running Studio: {event} {args[:2]}")
+
+
+os.environ["OPENARM_NO_MOTION"] = "1"
+os.environ["OPENARM_STUDIO_LIVE"] = tempfile.mkdtemp(prefix="openarm-tests-live-")
+atexit.register(shutil.rmtree, os.environ["OPENARM_STUDIO_LIVE"], ignore_errors=True)
+sys.addaudithook(_guard_live)
+
+
+def pytest_sessionfinish(session):
+    if TOUCHED:                                   # also from a thread, where the refusal itself fails no test
+        print("\nTests tried to use the files of the running Studio:", *TOUCHED, sep="\n  ")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+@pytest.fixture
+def live_guard():
+    return sys.modules[__name__]
 
 
 @pytest.fixture(autouse=True)
@@ -24,3 +69,6 @@ def no_real_robot_commands(monkeypatch, tmp_path):
         start(self, args, *more, **kw)
 
     monkeypatch.setattr(subprocess.Popen, "__init__", guarded)
+    before = len(TOUCHED)
+    yield
+    assert TOUCHED[before:] == [], "A test tried to use the files of the running Studio"
