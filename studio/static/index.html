@@ -74,6 +74,11 @@
     <label class="opt"><input type="checkbox" data-c="clear"> <span>Hands, cables and people are out of the arm's reach</span></label>
     <label class="opt"><input type="checkbox" data-c="beside"> <span>I am beside the arm and watching it</span></label>
     <label class="opt"><input type="checkbox" data-c="power"> <span>My hand is on the power switch or E-stop</span></label>
+    <div id="rpRelease" hidden>
+      <h3>Unload confirmation</h3>
+      <label class="opt"><input type="checkbox" id="relStationary"> <span>The arm is stationary and the robot software is holding it</span></label>
+      <label class="opt"><input type="checkbox" id="relSupport"> <span>The object is supported securely outside the gripper and its reach; opening only releases it</span></label>
+    </div>
   </div>
   <div id="grip" hidden>
     <h3><label for="gripN">Grip strength</label></h3>

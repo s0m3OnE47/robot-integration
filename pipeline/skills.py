@@ -1114,6 +1114,13 @@ class RealBackend(SkillBackend):
         self.labeller = labeller or (lambda seg_id, cands: f"obj_{seg_id}")
         self.log = log
         self._last_pose: Optional[Any] = None  # 4x4, numpy
+        # Studio pickup safety: on an uncertain hold, never open, retreat or retry.
+        self.hold_on_uncertain = False
+        self.studio_target: Optional[Dict[str, Any]] = None
+        self.held_record_path: Optional[Any] = None
+        self._pending_held: Optional[Dict[str, Any]] = None
+        self._hold_uncertain = False
+        self.held_record: Optional[Dict[str, Any]] = None
 
     # -- helpers -----------------------------------------------------------
 
@@ -1198,7 +1205,13 @@ class RealBackend(SkillBackend):
             home = self.world.regions.get("home")
             unfold(home.xyz) if home is not None else unfold()
 
+    def _refuse_uncertain_motion(self, skill: str) -> None:
+        if self._hold_uncertain:
+            raise SkillFailure(skill, "hold_uncertain",
+                               "The hand may hold something. Hold position; only a supported unload or abort is allowed")
+
     def move_to(self, target: str, speed: float = DEFAULT_SPEED) -> SkillResult:
+        self._refuse_uncertain_motion("move_to")
         self._unfold_if_hanging()
         T = self._region_T(target)
         self.executor.move("move_to", T)
@@ -1208,6 +1221,10 @@ class RealBackend(SkillBackend):
     def grasp(self, object: str) -> SkillResult:  # noqa: A002
         from pipeline import autonomy
 
+        if self._hold_uncertain:
+            raise SkillFailure("grasp", "hold_uncertain",
+                               "The hand may still hold something. No further grasp, opening or retry",
+                               object_id=object)
         if object not in self.world.objects and self.world.objects:
             raise SkillFailure("grasp", "object_not_in_view",
                                f"{object!r} is not in the world state",
@@ -1257,11 +1274,15 @@ class RealBackend(SkillBackend):
             velocity_scale=self.velocity_scale,
             acceleration_scale=self.acceleration_scale,
             log=self.log,
+            hold_on_uncertain=self.hold_on_uncertain,
             **extra,
         )
         result = loop.run(prompt=self._prompt_for(object))
         payload = result.to_dict()
         if not result:
+            if result.reason == "hold_uncertain":
+                self._hold_uncertain = True       # sticky: no later skill call may retry or open
+                self._last_pose = None
             raise SkillFailure("grasp", result.reason or "grasp_failed",
                                f"autonomy loop: {result.reason}",
                                evidence=payload, object_id=object)
@@ -1269,13 +1290,35 @@ class RealBackend(SkillBackend):
         # that is the only pose this layer can trust without its own FK.
         try:
             plan = result.attempts[-1].plan
-            self._grasp_plan, self._grasp_cand, self._grasp_object = plan, result.attempts[-1].candidate, object
+            cand = result.attempts[-1].candidate
+            self._grasp_plan, self._grasp_cand, self._grasp_object = plan, cand, object
             self._last_pose = plan.named()["lift"]
             if self.support_z is not None:
                 self._held_offset = float(plan.grasp[2, 3]) - float(self.support_z())
-        except Exception:  # noqa: BLE001 - pose is optional; lift will refuse
+            self._pending_held = None
+            if self.studio_target is not None and not self.plan_only:
+                self._pending_held = self._bind_held(plan, cand, loop.selected_perception)
+        except Exception as exc:  # noqa: BLE001 - pose is optional; lift will refuse
             self._last_pose = None
+            self._pending_held = None
+            self.log(f"held geometry not recorded: {exc}")
         return SkillResult(True, "grasp", "ok", f"holding {object}", payload)
+
+    def _bind_held(self, plan: Any, cand: Any, perception: Any) -> Optional[Dict[str, Any]]:
+        """Envelope bound to the confirmed target, measured in the capture of the executed grasp."""
+        from .pick_target import held_record
+        t = self.studio_target
+        if not isinstance(t, dict) or perception is None or cand is None:
+            return None
+        if str(cand.seg_id) != str(int(t["segment"]) - 1):
+            raise ValueError("Executed grasp is not the confirmed segment")
+        seg = (getattr(perception, "segments", None) or {}).get(str(cand.seg_id))
+        if seg is None:
+            raise ValueError("No measured segment for the confirmed object")
+        table_top_z = float(self.support_z()) if callable(self.support_z) else float(self.support_z)
+        rec = held_record(t, seg, plan.grasp, table_top_z)
+        self.log(f"confirmed object measured: {rec['size_m']} in TCP {rec['centre_tcp_m']}")
+        return rec
 
     def approach_only(self, object: str) -> Dict[str, Any]:  # noqa: A002
         """Go to the pregrasp above ``object``, measure the sag there, send nothing more."""
@@ -1302,6 +1345,7 @@ class RealBackend(SkillBackend):
     def lift(self, dz: float) -> SkillResult:
         import numpy as np
 
+        self._refuse_uncertain_motion("lift")
         if self._last_pose is None:
             raise SkillFailure("lift", "no_pose",
                                "current TCP pose is unknown; cannot lift relative to it")
@@ -1309,9 +1353,35 @@ class RealBackend(SkillBackend):
         T[2, 3] += float(dz)
         self.executor.move("lift", T)
         self._last_pose = T
-        return SkillResult(True, "lift", "ok", f"+{dz:.3f} m", {"dz": dz})
+        extra: Dict[str, Any] = {"dz": dz}
+        if self._pending_held is not None:
+            try:
+                rec = dict(self._pending_held)
+                finger = self.executor.finger_position()
+                f = float(finger)
+                if not np.isfinite(f):
+                    raise ValueError("finger position is not finite")
+                rec["finger_m"] = round(f, 5)
+                from .pick_target import valid_held
+                if not valid_held(rec, self.studio_target, self.studio_target["name"]):
+                    raise ValueError("held envelope does not match the confirmed object")
+                self.held_record = rec
+                if self.held_record_path is not None:
+                    from pathlib import Path
+                    import json
+                    p = Path(self.held_record_path)
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = p.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(rec, allow_nan=False))
+                    tmp.replace(p)
+                extra["held"] = True
+            except Exception as exc:  # noqa: BLE001 - the lift itself succeeded; Studio will refuse weighing
+                self.held_record = None
+                self.log(f"held geometry not written: {exc}")
+        return SkillResult(True, "lift", "ok", f"+{dz:.3f} m", extra)
 
     def place(self, target: str) -> SkillResult:
+        self._refuse_uncertain_motion("place")
         T = self._region_T(target)
         self.executor.move("place", T)
         opened = self.executor.open_gripper()
@@ -1323,6 +1393,7 @@ class RealBackend(SkillBackend):
                            {"target": target, "verified": False})
 
     def place_on(self, support: str, *, drop_m: float = 0.010, approach_m: float = 0.06) -> SkillResult:
+        self._refuse_uncertain_motion("place_on")
         """Release the held object just above the support's measured top.
 
         TCP z = support top + (grasp TCP z - table top) + drop: the held object's
@@ -1432,6 +1503,7 @@ class RealBackend(SkillBackend):
         return check
 
     def place_in(self, container: str) -> SkillResult:
+        self._refuse_uncertain_motion("place_in")
         """Release the held object inside ``container`` (``pipeline/place_box.py``, cuRobo planner).
 
         carry -> pre-place over the opening -> descend -> open -> retreat over the opening. Every
@@ -1526,6 +1598,7 @@ class RealBackend(SkillBackend):
         return {"applied": True, **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in info.items()}}
 
     def nudge(self, object: str, away_from: str) -> SkillResult:  # noqa: A002
+        self._refuse_uncertain_motion("nudge")
         """Push ``object`` clear of ``away_from``'s wall with the closed gripper (motion stack).
 
         Direction and distance are chosen here (``pipeline.nudge``), never by the plan. ``not_needed``
@@ -1618,6 +1691,7 @@ class RealBackend(SkillBackend):
                            evidence=reading, object_id=object)
 
     def orient(self, object: str, goal: str = "label_up") -> SkillResult:  # noqa: A002
+        self._refuse_uncertain_motion("orient")
         import numpy as np
 
         obj = self.world.objects.get(object)
@@ -1650,6 +1724,9 @@ class RealBackend(SkillBackend):
                            {"delta_rad": delta, "goal": goal, "verified": False})
 
     def home(self) -> SkillResult:
+        if self._hold_uncertain:
+            return SkillResult(False, "home", "hold_uncertain",
+                               "The hand may hold something. Holding position for a supported unload")
         self._unfold_if_hanging()
         if "home" in self.world.regions:
             T = self._region_T("home")

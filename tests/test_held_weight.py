@@ -10,7 +10,8 @@ from pipeline.droop import NOMINAL_KP
 from pipeline.held_weight import Sample, equilibrium, held_weight, load_vector
 from pipeline.motor_specs import MOTORS, STEP
 from pipeline.table_guard import GuardError, StaticScene, TrajectoryGuard
-from pipeline.weighing import (LoadGuard, measure, reference_work_pose, sweep, weigh_pose)
+from pipeline.joint_calib import reference_work_pose
+from pipeline.weighing import LoadGuard, measure, sweep, vertical, weigh_pose
 from pipeline.weight_calibration import Calibration, fits, suggest
 from pipeline.weight_feedback import window
 from pipeline.weight_sim import Arm
@@ -193,7 +194,8 @@ def test_guarded_down_weigh_and_lower():
     a.cmd, a.kg = weigh_pose(a.model, "down"), 1.
     r = a.run("pickup", refs)
     assert r["pose"] == "down" and abs(r["grams"] - 1000) < 2
-    a.cmd, a.kg = reference_work_pose(a.model), .25
+    # Deliberately marginal test pose: clears the 0.8 kg allowance but not an overload.
+    a.cmd, a.kg = vertical(a.model, reference_work_pose(a.model), .010), .25
     read = a.read
     def overload():
         if a.moves[-1] == "weigh test lift":
@@ -214,6 +216,10 @@ def test_loaded_clearance_and_body():
     g = a.guard
     g.cap = .8
     q = reference_work_pose(a.model)
+    with pytest.raises(GuardError, match="clearance"):
+        g.check([q])  # old loading pose, now known to be too low
+    for _ in range(5):
+        q = vertical(a.model, q, .010)
     g.check([q])
     assert g.minimum > .08
     with pytest.raises(GuardError, match="clearance"):
@@ -230,5 +236,5 @@ def test_loaded_clearance_and_body():
 def test_no_motion(monkeypatch):
     monkeypatch.setenv("OPENARM_WEIGHING_APPROVED","1")
     monkeypatch.setenv("OPENARM_NO_MOTION","1")
-    for mode in ("hand", "empty", "pickup"):
+    for mode in ("hand", "empty", "pickup", "release"):
         assert weigh_object.main([mode]) == 2

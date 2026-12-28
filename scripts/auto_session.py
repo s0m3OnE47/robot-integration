@@ -546,6 +546,9 @@ def main(argv=None) -> int:
         try:
             name = object_name(args.prompt.removesuffix("."))
             target = preview(run_dir, out, name, perc.candidates)
+            seg_t = perc.segments.get(str(target["segment"]))
+            if seg_t is not None and "xyz" in seg_t:
+                target["xyz_base"] = [round(float(x), 5) for x in seg_t["xyz"]]
             s.log("STUDIO_TARGET " + json.dumps(target))
         except (ValueError, OSError, KeyError, IndexError) as exc:
             s.note(f"STOP: {exc}")
@@ -670,7 +673,17 @@ def main(argv=None) -> int:
         stop_report = out / "stop_report.json"
         if staged:
             cmd += ["--stop-at", args.stop_at, "--stop-report", str(stop_report)]
-        rc = s.run(cmd, env=env)
+        run_env = dict(env)
+        held_path = out / "held_record.json"
+        if target and ins != HOME:
+            # The pickup script writes the envelope of the executed grasp here. Studio accepts it
+            # only with the confirmed target token; no dry-run geometry is reused.
+            try:
+                held_path.unlink()
+            except FileNotFoundError:
+                pass
+            run_env["OPENARM_HELD_RECORD"] = str(held_path)
+        rc = s.run(cmd, env=run_env)
         if staged:
             return finish_staged(s, args.stop_at, rc, stop_report, out)
         if rc != 0:
@@ -678,6 +691,16 @@ def main(argv=None) -> int:
             s.note(f"STOP: {ins!r} did not succeed (exit {rc}); see outputs/instruction_runs/ (newest)")
             s.write_summary(f"stopped during {ins!r}")
             return 7
+        if target and ins != HOME:
+            try:
+                from pipeline.pick_target import valid_held
+                rec = json.loads(held_path.read_text())
+                if valid_held(rec, target, target["name"]):
+                    s.log("STUDIO_HELD " + json.dumps(rec, allow_nan=False))
+                else:
+                    s.note("STUDIO_HELD missing or not bound to the confirmed object: weighing after pickup will refuse")
+            except (OSError, ValueError, KeyError) as exc:
+                s.note(f"STUDIO_HELD missing ({exc}): weighing after pickup will refuse")
         s.note(f"done: {ins!r}")
     s.write_summary("all instructions completed")
     s.log(f"\nsummary: {out / 'summary.md'}")

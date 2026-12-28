@@ -208,7 +208,7 @@ def test_prepare_refuses_until_prerequisites_hold(tmp_path, monkeypatch):
         w.prepare("hand", "mouse")
     w.empty = {"level": (), "down": ()}
     with pytest.raises(ValueError, match="No weighing to unload"):
-        w.prepare("release", "")
+        w.prepare("release", "", {"stationary": True, "support": True})
     w.empty = None
     assert not eng.real.calls
     # empty needs no object name; "ignored" is not used anywhere
@@ -251,22 +251,42 @@ def test_session_runs_empty_then_weighs_and_guards_the_reading(tmp_path, monkeyp
         w.prepare("hand", "another thing")
     with pytest.raises(ValueError, match="locked scale reading"):
         w.prepare("empty", "")
-    assert w.prepare("release", "") == "release"
+    # unload needs a separate confirmation of a stationary arm and safe support
+    for bad in (None, {}, {"stationary": True}, {"support": True},
+                {"stationary": 1, "support": True}, {"stationary": True, "support": False}):
+        with pytest.raises(ValueError, match="stationary"):
+            w.prepare("release", "", bad)
+    assert w.prepare("release", "", {"stationary": True, "support": True}) == "USB-C mouse"
+    eng.real.side = lambda: setattr(eng.real, "release_ok", True)
     w.run()
-    assert not w.can_release and w.request is None
+    assert not w.can_release and w.recovery is None and w.request is None
+    assert eng.real.state["held"] is None
 
-    # no result from the script: nothing is recorded and the session is released
+    # no result from the script: nothing is recorded, but safe unload stays possible
     w.change({"action": "discard", "id": w.cal.pending["id"]})
     assert w.prepare("hand", "mouse") == "mouse"
     eng.real.side, eng.real.weigh_result = None, None
     with pytest.raises(ValueError, match="no weight reading"):
         w.run()
-    assert w.request is None and w.can_release is False
-    # a failed run leaves no request behind
-    eng.real.ok = False
+    assert w.request is None and w.recovery and w.recovery["name"] == "mouse" and w.view()["can_release"]
+    with pytest.raises(ValueError, match="Unload"):
+        w.prepare("empty", "")
+    # script exits without an explicit release confirmation: recovery is kept
+    assert w.prepare("release", "", {"stationary": True, "support": True}) == "mouse"
+    eng.real.side = lambda: setattr(eng.real, "release_ok", False)
+    with pytest.raises(ValueError, match="not confirmed"):
+        w.run()
+    assert w.recovery is not None and w.request is None
+    # a confirmed release clears it
+    eng.real.side = lambda: setattr(eng.real, "release_ok", True)
+    assert w.prepare("release", "", {"stationary": True, "support": True}) == "mouse"
+    w.run()
+    assert w.recovery is None and not w.can_release
+    # a failed run leaves no request behind but keeps the recovery state for unloading
+    eng.real.ok, eng.real.side = False, None
     assert w.prepare("hand", "mouse") == "mouse"
     w.run()
-    assert w.request is None and not w.can_release
+    assert w.request is None and w.recovery is not None and w.view()["can_release"]
 
 
 def test_live_view_shows_off_and_offline_without_motor_input(tmp_path, monkeypatch):
@@ -321,33 +341,76 @@ def test_weighing_is_refused_without_approval(tmp_path, monkeypatch):
     rp.stop(); rp2.stop()
 
 
+def held_sample(token="20261228_120000", name="mouse", segment=2, finger=.0215):
+    import numpy as np
+    T = np.eye(4)
+    T[:3, 3] = [.01, -.005, .035]
+    return {"token": token, "name": name, "segment": segment, "size_m": [.11, .06, .038],
+            "T_tcp_obj": T.tolist(), "centre_tcp_m": [.01, -.005, .035], "finger_m": finger}
+
+
 def test_pickup_weighing_requires_a_verified_full_pickup(tmp_path, monkeypatch):
     monkeypatch.setattr("studio.weight.permitted", lambda: True)
     monkeypatch.setattr("studio.weight.refusal", lambda arm="left": None)
     eng = SessionEng(tmp_path)
     w = eng.weight
     w.empty = {"level": (), "down": ()}
+    target = dict(name="mouse", count=2, segment=2, score=.9, box=[1, 2, 3, 4], token="20261228_120000")
+    held = held_sample(target["token"])
     base = dict(source="live", prompt="mouse.", finished=time.time(),
-                stages={"plan": {"status": "done"}}, held_geometry={"size_m": [.1, .04, .03], "centre_tcp_m": [0, 0, .02]})
+                stages={"plan": {"status": "done"}},
+                # an unrelated dry-run envelope must never be used
+                held_geometry={"size_m": [.3, .3, .3], "centre_tcp_m": [0, 0, 0]})
+    good = dict(mode="full", phase="done", raised=True, name="mouse", target=target, held=held)
     cases = [
-        (dict(mode="approach", phase="done", raised=True, name="mouse"), base, "verified pickup"),
-        (dict(mode="full", phase="done", raised=False, name="mouse"), base, "verified pickup"),
-        (dict(mode="full", phase="done", raised=True, name="cup"), base, "verified pickup"),
-        (dict(mode="full", phase="done", raised=True, name="mouse"), {**base, "prompt": "remote control."}, "verified pickup"),
-        (dict(mode="full", phase="done", raised=True, name="mouse"), {**base, "held_geometry": None}, "verified pickup"),
-        (dict(mode="full", phase="done", raised=True, name="mouse"), base, None),
+        (dict(good, mode="approach"), base, "verified pickup"),
+        (dict(good, raised=False), base, "verified pickup"),
+        (dict(good, name="cup"), base, "verified pickup"),
+        (dict(good, target=None), base, "verified pickup"),
+        (dict(good, held=None), base, "verified pickup"),
+        (dict(good, held=dict(held, token="20261228_115959")), base, "verified pickup"),
+        (dict(good, held=dict(held, name="cup")), base, "verified pickup"),
+        (dict(good, held=dict(held, segment=1)), base, "verified pickup"),
+        (dict(good, held=dict(held, size_m=[.1, 0, .03])), base, "verified pickup"),
+        (dict(good, held=dict(held, T_tcp_obj=[[1, 0], [0, 1]])), base, "verified pickup"),
+        (dict(good, held=dict(held, finger_m=.044)), base, "verified pickup"),
+        (dict(good, phase="failed"), base, "verified pickup"),
+        (good, {**base, "prompt": "remote control."}, None),
+        (good, base, None),
+        # a later dry run of another same-name object does not replace the pickup envelope
+        (good, {**base, "held_geometry": {"size_m": [.05, .05, .05], "centre_tcp_m": [9, 9, 9]}}, None),
     ]
     for state, run, error in cases:
         eng.real.state, eng.run = state, run
         if error:
             with pytest.raises(ValueError, match=error):
                 w.prepare("pickup", "mouse")
+            w.request = None
+            if w.recovery:                          # clear state left by a failed prepare, if any
+                w.recovery = None
         else:
             assert w.prepare("pickup", "mouse") == "mouse"
             cfg = json.loads((w.session / "request.json").read_text())
-            assert cfg["geometry"] == base["held_geometry"] and cfg["mode"] == "pickup"
+            assert cfg["geometry"] == held and cfg["mode"] == "pickup"
+            assert cfg["expected_finger_m"] == held["finger_m"]
             w.request = None
+            w.recovery = None
+    # a completed verified pickup leaves the safe recovery state active; weighing after
+    # pickup is still allowed through the target-bound record, unlike hand/empty steps
+    w.recovery = {"active": True, "name": "mouse", "why": "pickup finished", "at": 1.0}
+    eng.real.state, eng.run = good, base
+    with pytest.raises(ValueError, match="Unload"):
+        w.prepare("hand", "mouse")
+    assert w.prepare("pickup", "mouse") == "mouse"
+    w.request, w.recovery = None, None
+    # a pickup record from another name, then a new verified pickup for that name only
+    eng.real.state, eng.run = dict(good, name="cup", target=dict(target, name="cup"),
+                                   held=held_sample(target["token"], name="cup")), base
+    with pytest.raises(ValueError, match="verified pickup"):
+        w.prepare("pickup", "mouse")
+    w.recovery = None
     monkeypatch.setattr("studio.weight.refusal", lambda arm="left": "Left pickup is locked")
+    eng.real.state, eng.run = good, base
     with pytest.raises(ValueError, match="locked"):
         w.prepare("pickup", "mouse")
 

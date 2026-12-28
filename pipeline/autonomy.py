@@ -90,6 +90,10 @@ class NotSent(ExecutionError):
     """Refused before anything was sent to the controller: the arm did not move for this step."""
 
 
+class HoldUncertain(ExecutionError):
+    """The hand may hold the object, but the grasp or lift could not be identified. Never open automatically."""
+
+
 class DescentRefused(ExecutionError):
     """Measured sag says the pads would reach the table. Another candidate at the
     same height would meet the same arm, so this ends the pick instead of retrying."""
@@ -929,11 +933,16 @@ class AutonomyLoop:
         log: Callable[[str], None] = print,
         sleep: Callable[[float], None] = time.sleep,
         pre_motion_check: Optional[Callable[[GraspCandidate, PickPlan], Tuple[bool, str]]] = None,
+        hold_on_uncertain: bool = False,
     ) -> None:
         # (candidate, plan) -> (ok, reason): the rest of the task (lift, carry, drop) planned and guarded for THIS
         # grasp, BEFORE the first motion of the attempt. A refusal moves nothing: the grasp is re-planned (first
         # the same pose afresh, then the next candidate) and checked again.
         self.pre_motion_check = pre_motion_check
+        # Studio pickup: if the jaws may hold something but its identity or the lift is uncertain,
+        # do not open, retreat or retry. The arm holds where it is for supervised recovery.
+        self.hold_on_uncertain = bool(hold_on_uncertain)
+        self.selected_perception: Optional[Perception] = None
         self.perceive = perceive
         self.execute = execute
         self.hand_eye = hand_eye
@@ -1041,6 +1050,10 @@ class AutonomyLoop:
                     ok, reason = self._attempt(
                         prompt, candidate, plan, perception, rec, attempt
                     )
+                except HoldUncertain as exc:
+                    rec.outcome, rec.reason = "hold_uncertain", str(exc)
+                    self.log(f"  holding without automatic opening, retreat or retry: {exc}")
+                    return self._finish(attempts, "aborted", "hold_uncertain", perception)
                 except DescentRefused as exc:
                     rec.outcome, rec.reason = "descent_refused", str(exc)
                     self.log(f"  refused to descend: {exc}")
@@ -1209,6 +1222,10 @@ class AutonomyLoop:
         if not verdict.likely:
             rec.outcome = "grasp_not_verified"
             rec.reason = verdict.reason
+            # In the Studio path a close that did not settle cleanly could still be resting on an object.
+            if self.hold_on_uncertain and not (verdict.settled and verdict.shortfall_m <= SHORTFALL_MIN_M):
+                raise HoldUncertain(f"{verdict.reason}. The hand may be resting on something; "
+                                    "no automatic opening, retreat or retry")
             self._release()
             self._retreat()
             return False, rec.reason
@@ -1218,15 +1235,29 @@ class AutonomyLoop:
         self.execute.move("lift_short", plan.lift_short)
         after = self.perceive(prompt, attempt=attempt, purpose="verify")
         tcp_delta = plan.lift_short[:3, 3] - plan.grasp[:3, 3]
-        lift_verdict = verify_lift(pre, after.object_centroid_base, tcp_delta)
+        from .pick_target import lift_centroid
+        picker = getattr(self.perceive, "lift_centroid", None)
+        if callable(picker):
+            post = picker(after, pre, tcp_delta)
+        elif getattr(after, "segments", None):
+            nm = prompt.rstrip(". ").strip() if prompt.count(".") == 1 else None
+            post = lift_centroid(after, pre, tcp_delta, nm, strict=False)
+        else:
+            post = after.object_centroid_base
+        lift_verdict = verify_lift(pre, post, tcp_delta)
         rec.lift_verdict = lift_verdict.to_dict()
         if not lift_verdict.passed:
             rec.outcome = "lift_not_verified"
             rec.reason = lift_verdict.reason
+            if self.hold_on_uncertain:
+                # The jaws may hold the object. Leave the arm holding where it is and stop.
+                raise HoldUncertain(f"{lift_verdict.reason}. Identity or lift not confirmed; "
+                                    "no automatic opening, retreat or retry")
             self._release()
             self._retreat()
             return False, rec.reason
 
+        self.selected_perception = perception
         rec.outcome = "succeeded"
         rec.reason = f"{verdict.reason}; {lift_verdict.reason}"
         self._commit(plan)

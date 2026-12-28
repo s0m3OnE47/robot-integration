@@ -171,9 +171,11 @@ def make_handler(eng: Engine):
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
                 if why:
                     return self.js({"error": why}, 409)
+                if r["mode"] in ("full", "approach") and getattr(getattr(eng, "weight", None), "recovery", None):
+                    return self.js({"error": "An object may still be held. Support it and use Unload first"}, 409)
                 try:
                     if r["mode"] == "weigh":
-                        name = eng.weight.prepare(r.get("step"), r.get("prompt"))
+                        name = eng.weight.prepare(r.get("step"), r.get("prompt"), r.get("release_confirm"))
                     else:
                         name = object_name(r.get("prompt")) if r["mode"] in ("full", "approach") else OBJECT
                 except ValueError as e:
@@ -238,6 +240,8 @@ def main() -> None:
     from studio.weight import Weights
     eng = Engine()
     eng.weight = Weights(eng, a.weight_demo)
+    if not a.weight_demo:
+        eng.real.on_touch = eng.weight.note_go
     if a.weight_demo:
         eng.robot.status = lambda *args: dict(state="off", lines=[], note="Offline simulation")
         eng.real.checks = lambda: [dict(ok=False, text="Offline", fix="Simulation only")] * 3

@@ -227,13 +227,24 @@ class ChainModel:
         """Link name -> 4x4 pose in openarm_body_link0, for 7 encoder angles."""
         return self._fk(q if self.correction is None else self.link_joints(q))
 
-    def fk_fits(self, q: Sequence[float]) -> Dict[str, Dict[str, np.ndarray]]:
-        """{fit name: link poses} for every fit of the correction, or {"": poses} without one. For clearances."""
-        if self.correction is None:
-            return {"": self._fk(q)}
+    def link_fits(self, q: Sequence[float], load: Optional[Sequence[float]] = None) -> Dict[str, np.ndarray]:
+        """{fit name: :meth:`link_joints` of that fit}, or {"": q} without a correction.
+
+        ``load`` is the torque that a held object adds to each joint (N m). The arm bends under it as under its
+        own weight, so the hand sits lower than the joint readings say."""
         qv = np.asarray(q, dtype=np.float64).reshape(7)
+        if self.correction is None:
+            return {"": qv}
         tau = self.gravity_torques(qv)
-        return {f.name: self._fk(self._link_joints(qv, f, tau)) for f in self.correction.fits}
+        if load is not None:
+            tau = tau + np.asarray(load, dtype=np.float64).reshape(7)
+        return {f.name: self._link_joints(qv, f, tau) for f in self.correction.fits}
+
+    def fk_fits(self, q: Sequence[float], load: Optional[Sequence[float]] = None) -> Dict[str, Dict[str, np.ndarray]]:
+        """{fit name: link poses} for every fit of the correction, or {"": poses} without one. For clearances.
+
+        ``load`` as in :meth:`link_fits`."""
+        return {name: self._fk(joints) for name, joints in self.link_fits(q, load).items()}
 
     def _fk(self, q: Sequence[float]) -> Dict[str, np.ndarray]:
         if self._fk_static is None:

@@ -51,10 +51,16 @@ class Sample:
 
 
 def load_vector(model, q, centre=(0, 0, 0)):
-    """Nm/kg. Shift the translational Jacobian from tool tip to estimated mass centre."""
-    T, J = model.tcp_jacobian6(q)
-    shift = T[:3, :3] @ np.asarray(centre, dtype=float)
-    return G * (J[2] + np.cross(J[3:].T, shift)[:, 2])
+    """Nm/kg of a mass at ``centre`` in the tool frame: how much it rises per radian of each joint.
+
+    Taken from the joint axes where the links really are. Small steps of the joint readings would also contain
+    the change of the arm's own bend, which is no lever of a motor, and they take ten times longer.
+    """
+    frames = model.fk(q)
+    axes, origins = model.joint_axes_world(q, frames)
+    T = frames[model.tcp_link]
+    d = T[:3, :3] @ np.asarray(centre, dtype=float) + T[:3, 3] - origins
+    return G * (axes[:, 0] * d[:, 1] - axes[:, 1] * d[:, 0])
 
 
 def equilibrium(model, command, kg, centre=(0, 0, 0)):
@@ -70,10 +76,12 @@ def equilibrium(model, command, kg, centre=(0, 0, 0)):
 
 
 def sag_mm(model, q, kg, centre=(0, 0, 0)):
-    """Extra fingertip drop from the object, excluding the arm's own sag."""
-    cmd = q + (model.gravity_torques(q) + kg * load_vector(model, q, centre)) / NOMINAL_KP
+    """Extra fingertip drop from the object, excluding the arm's own sag. With the bend of a corrected arm."""
+    load = kg * load_vector(model, q, centre)
+    cmd = q + (model.gravity_torques(q) + load) / NOMINAL_KP
     empty = equilibrium(model, cmd, 0)
-    return float(1000 * (model.tcp_pose(empty)[2, 3] - model.tcp_pose(q)[2, 3]))
+    loaded = next(iter(model.fk_fits(q, load).values()))     # the fit the arm aims with
+    return float(1000 * (model.tcp_pose(empty)[2, 3] - loaded[model.tcp_link][2, 3]))
 
 
 def unavailable(state, reason):
@@ -85,8 +93,8 @@ def _solve(model, q, centre, residual, lever, precise, referenced):
     # Treat a centre error as one common unknown force moment, not seven
     # independent errors. Otherwise a vertical wrist with a tiny lever can
     # dominate the answer. Use the shoulders for an initial mass estimate.
-    J = model.tcp_jacobian6(q)[1]
-    moment = G * np.column_stack((-J[4], J[3]))
+    axes, _ = model.joint_axes_world(q)
+    moment = G * np.column_stack((-axes[:, 1], axes[:, 0]))
     sd = FRICTION * (.16 if precise else (1.42 if referenced else 1.65))
     base = sd**2 + STEP**2 / 6
     if not referenced:

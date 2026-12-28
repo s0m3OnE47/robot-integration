@@ -11,7 +11,7 @@ from uuid import uuid4
 import numpy as np
 
 from pipeline.held_weight import held_weight, unavailable
-from pipeline.pick_target import object_name
+from pipeline.pick_target import object_name, valid_held
 from pipeline.pickup_guard import refusal
 from pipeline.weight_calibration import Calibration
 from pipeline.weight_feedback import passive
@@ -26,6 +26,7 @@ DEMO = {
     "warm": ("level", 250, "warm"), "frozen": ("level", 250, "frozen"),
     "disagree": ("level", 250, "disagree"), "old reading": ("level", 250, "old"),
 }
+RELEASE_CONFIRM = ("stationary", "support")
 
 
 class Weights:
@@ -34,6 +35,7 @@ class Weights:
         self.demo = demo
         self.lock = threading.RLock()
         self.root = Path(root) / "demo" / uuid4().hex if demo else Path(root)
+        self.recovery_path = self.root / "recovery.json"
         self.cal = Calibration(self.root, "left")
         self.session = self.root / "sessions" / uuid4().hex
         self.empty = None
@@ -43,8 +45,66 @@ class Weights:
         self.scene = "ok"
         self.weighed = None
         self.cache = None
+        self.recovery = None if demo else self._read_recovery()
         if demo:
             self.simulate("ok")
+
+    # -- safe recovery state: never geometry, never automatic release -------------
+    def _read_recovery(self):
+        try:
+            raw = json.loads(self.recovery_path.read_text())
+            if (isinstance(raw, dict) and raw.get("active") is True and isinstance(raw.get("name"), str)
+                    and isinstance(raw.get("why"), str) and np.isfinite(float(raw.get("at")))):
+                return raw
+        except (OSError, ValueError, TypeError):
+            pass
+        return None
+
+    def _write_recovery(self):
+        if self.demo:
+            return
+        if self.recovery is None:
+            try:
+                self.recovery_path.unlink()
+            except FileNotFoundError:
+                pass
+            return
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = self.recovery_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.recovery, allow_nan=False))
+        tmp.replace(self.recovery_path)
+
+    def _enter_recovery(self, name, why):
+        """The hand may hold an object: only a separately confirmed, supported unload may open it."""
+        if self.demo:
+            return
+        self.recovery = {"active": True, "name": str(name or "object"), "why": str(why), "at": time.time()}
+        self._write_recovery()
+
+    def _clear_recovery(self):
+        self.recovery = None
+        self._write_recovery()
+
+    def note_go(self, mode):
+        """Called when a full pickup sends its first GO, before any motion."""
+        if self.demo or mode != "full":
+            return
+        with self.lock:
+            name = getattr(self.eng.real, "name", None) or self.eng.real.state.get("name") or "object"
+            self._enter_recovery(name, "pickup GO sent; the hand may hold the object")
+
+    def note_real(self, mode):
+        """Called after a full pickup run. An interrupted or finished pickup leaves the hand possibly held."""
+        if self.demo or mode != "full":
+            return
+        with self.lock:
+            st = self.eng.real.state
+            phase = st.get("phase")
+            if st.get("raised") and phase in ("done", "failed", "stopped"):
+                why = ("pickup finished; the hand may hold the object, so unload before anything else"
+                       if phase == "done" else
+                       f"pickup ended as {phase}; the hand may hold the object. Support it before unloading")
+                self._enter_recovery(st.get("name") or "object", why)
 
     def simulate(self, scene):
         from pipeline.weight_sim import Arm
@@ -100,7 +160,9 @@ class Weights:
             return dict(reading=r, last=self.last, empty=self.empty is not None,
                         cal=self.cal.view(pose), pose=pose, demo=self.demo,
                         scene=self.scene if self.demo else None,
-                        enabled=self.demo or permitted(), can_release=self.can_release,
+                        enabled=self.demo or permitted(),
+                        can_release=self.can_release or bool(self.recovery),
+                        recovery=None if self.demo else self.recovery,
                         pickup_locked=bool(refusal()), busy=self.eng.real.active())
 
     def change(self, data):
@@ -142,7 +204,7 @@ class Weights:
             self.cal.lock(result, name)
         self.last = dict(result, name=name, at=time.time())
 
-    def prepare(self, step, prompt):
+    def prepare(self, step, prompt, release_confirm=None):
         """Everything except the object name and step is selected by the server."""
         with self.lock:
             if self.demo or not permitted():
@@ -156,23 +218,42 @@ class Weights:
                 raise ValueError("Start the robot separately before weighing")
             if step != "release" and self.cal.pending:
                 raise ValueError("Finish the locked scale reading")
-            if step != "empty" and self.empty is None:
+            if step == "release":
+                if not (self.can_release or self.recovery):
+                    raise ValueError("No weighing to unload")
+                if (not isinstance(release_confirm, dict)
+                        or not all(release_confirm.get(k) is True for k in RELEASE_CONFIRM)):
+                    raise ValueError("Confirm that the arm is stationary and that the object is supported outside "
+                                     "its reach before unloading")
+            elif self.recovery and step != "pickup":
+                # The hand may still hold something. Do not start a new pose or empty check.
+                # Weighing after a completed pickup is allowed only through the verified
+                # target-bound record checked below; a failed pickup has no such state.
+                raise ValueError("An object may still be held. Support it and use Unload first")
+            if step in ("hand", "pickup") and self.empty is None:
                 raise ValueError("Take an empty reading first")
-            if step == "release" and not self.can_release:
-                raise ValueError("No weighing to unload")
-            name = object_name(prompt) if step in ("hand", "pickup") else step
+            name = object_name(prompt) if step in ("hand", "pickup") else (
+                self.recovery["name"] if step == "release" and self.recovery else step)
             cfg = dict(mode=step, name=name, fit=self.cal.current["active"])
             if step == "pickup":
                 if why := refusal():
                     raise ValueError(why)
                 r = self.eng.real.state
-                run = self.eng.run
-                if (r["mode"] != "full" or r["phase"] != "done" or not r["raised"] or
-                        r["name"] != name or not dry_run_ok(run, name=name)["ok"] or not run.get("held_geometry")):
-                    raise ValueError("A verified pickup with matching geometry is required")
-                cfg["geometry"] = run["held_geometry"]
+                target, held = r.get("target"), r.get("held")
+                if (r.get("mode") != "full" or r.get("phase") != "done" or not r.get("raised")
+                        or r.get("name") != name or not valid_held(held, target, name)):
+                    raise ValueError("A verified pickup of this confirmed object is required; "
+                                     "the measured geometry must come from that pickup")
+                # The envelope of the confirmed object from the actual pickup only. No dry-run
+                # geometry, no other same-name object and no record from an earlier session.
+                cfg["geometry"] = held
+                cfg["expected_finger_m"] = held["finger_m"]
             if step == "empty":
                 self.empty = None
+            if step in ("hand", "pickup"):
+                # Persist before motion: a stop, refusal, Studio crash or restart still leaves a
+                # way to unload, but only with the explicit supported-unload confirmation.
+                self._enter_recovery(name, f"weighing step '{step}' started; the hand may hold the object")
             self.session.mkdir(parents=True, exist_ok=True)
             (self.session / "request.json").write_text(json.dumps(cfg, allow_nan=False))
             self.request = cfg
@@ -185,17 +266,31 @@ class Weights:
             if not permitted() or self.demo:
                 raise ValueError("Supervised weighing is disabled")
             if not real.run("weigh", ["scripts/weigh_object.py", step, "--session", str(self.session)]):
+                # Refusal or Stop: keep the recovery state so the object can be supported and unloaded.
                 return
             with self.lock:
                 if step == "empty":
                     self.empty = load_tare(self.session / "empty.json")
                     self.can_release = False
+                    self._clear_recovery()
                 elif step == "release":
+                    if not getattr(real, "release_ok", False):
+                        why = (self.recovery or {}).get("why", "the hand may hold the object")
+                        self._enter_recovery(self.request["name"], why)
+                        raise ValueError("Gripper opening was not confirmed. Keep supporting the object")
                     self.can_release = False
+                    self._clear_recovery()
+                    if isinstance(getattr(real, "state", None), dict):
+                        real.state["held"] = None       # old envelope can never be reused for weighing
+                        real.state["target"] = None
                 else:
                     if not real.weigh_result:
+                        why = (self.recovery or {}).get("why", "the hand may hold the object")
+                        self._enter_recovery(self.request["name"], why)
                         raise ValueError("The weighing script returned no weight reading")
                     self.can_release = True
+                    self._enter_recovery(self.request["name"],
+                                         "weighed and still held; support the object before unloading")
                     self.record(real.weigh_result, self.request["name"])
         finally:
             with self.lock:

@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
@@ -141,6 +142,12 @@ def build_real_backend(args, world: S.WorldState, scene: LiveScene, log):
                          world=world, arm=args.arm, velocity_scale=args.speed,
                          acceleration_scale=args.speed, labeller=perceiver.labeller, log=log, box=box,
                          support_z=lambda: scene.get().table_top_z)
+    if getattr(args, "confirmed_target", None):
+        # Studio's confirmed object: bind the measured envelope to it and never open or retry
+        # when the hand may hold something but its identity or lift is uncertain.
+        real.studio_target = args.confirmed_target
+        real.hold_on_uncertain = True
+        real.held_record_path = os.environ.get("OPENARM_HELD_RECORD") or None
     return real, executor, guard
 
 

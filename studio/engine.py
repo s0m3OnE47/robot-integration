@@ -447,6 +447,11 @@ class Engine:
             traceback.print_exc()
             self.log(f"[real] {type(e).__name__}: {e}")
             real.fail(str(e))
+        finally:
+            # A finished or interrupted pickup leaves the hand possibly holding: persist the safe
+            # recovery state, separate from the measured envelope used for weighing.
+            if mode == "full" and callable(getattr(getattr(self, "weight", None), "note_real", None)):
+                self.weight.note_real(mode)
 
     def _live_dry_run(self) -> None:
         real = self.real

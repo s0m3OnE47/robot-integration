@@ -184,6 +184,7 @@ addEventListener('weigh-request', e => {
   if (!S || S.real.active) return;
   weighing = e.detail;
   checks().forEach(c => { c.checked = false; });
+  $('relStationary').checked = $('relSupport').checked = false;
   $('weight').close();
   real();
   $('rp').showModal();
@@ -199,7 +200,8 @@ $('stop').onclick = $('rpStop').onclick = stopArm;
 $('rp').oncancel = (e) => { if (S?.real.active) e.preventDefault(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && S?.real.active) { e.preventDefault(); stopArm(); } }, true);
 const yes = () => Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked]));
-$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), step: weighing?.step, prompt: weighing?.name || $('prompt').value, confirm: yes() });
+$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), step: weighing?.step, prompt: weighing?.name || $('prompt').value, confirm: yes(),
+  release_confirm: weighing?.step === 'release' ? {stationary: $('relStationary').checked, support: $('relSupport').checked} : undefined });
 $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
   else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
@@ -239,9 +241,12 @@ function real() {
       && Date.now()/1000-run.finished <= 600 && Object.values(run.stages).every(x => x.status === 'done');
     req[3] = {ok, auto:true, text:`Live dry run of the ${name} in the last 10 minutes`, fix:`A new dry run will look for the ${name}.`};
   }
+  const releasing = isWeight && weighing?.step === 'release';
+  $('rpRelease').hidden = !releasing;
+  const releaseOk = !releasing || ($('relStationary').checked && $('relSupport').checked);
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   $('safe').textContent = { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping' }[r.phase] || (r.raised ? 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised);
-  $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.busy || !checks().every((c) => c.checked);
+  $('stop').hidden = $('rpStop').hidden = !r.active; $('rpForm').hidden = r.active; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || !releaseOk || S.busy || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;

@@ -97,13 +97,36 @@ Precise move (`scripts/weigh_object.py`, `pipeline/weighing.py:measure`):
   path: joint limits, table and obstacle clearance with the object envelope, and rated torque.
 - After weighing the arm stays raised and keeps its grip. **Unload** asks for GO and opens
   the gripper only after you confirm you support the object; the arm itself stays still.
+  Since the combined-Studio update it also needs two separate tick boxes: the arm is
+  stationary and the object is supported outside the gripper and its reach. The script checks
+  two fresh samples at least 0.8 s apart for an unchanged command, joint position and jaw,
+  then asks for GO, opens, and confirms the jaw reached open before Studio marks Unload done.
+- **Safe recovery state.** Before a hand-loading or pickup step starts, and before a pickup's
+  first GO, Studio saves a small `outputs/weight/recovery.json` saying only that the hand may
+  hold something. It never contains object geometry. A refused weighing, Stop, robot-off
+  status, error or Studio restart keeps it. While it is active, Empty, Load by hand and pickup
+  start are refused; **Unload** remains available with the two confirmations, and needs no
+  empty reading. It clears only after a confirmed open or a completed empty reading. New
+  pickups are also refused while it is active.
 - In hand-loading mode the arm opens at the level loading pose. When you let go the hand sinks
   about 7 mm per 100 g. Support the object outside the jaws, keep fingers clear, and step away
   before GO. The card and the GO message say this before the gripper closes.
 - Two ways in: **Load by hand** (no pickup needed), or **Weigh after pickup** (only after a
-  verified Full pickup of the same object in the last 10 minutes, with its measured geometry).
+  verified Full pickup of the object the operator confirmed). From the combined-Studio update
+  the envelope (`size_m`, pose in the grasp frame, finger opening) is written by the pickup
+  script as `STUDIO_HELD` from the actual capture and executed grasp for the confirmed target
+  token, and is never taken from a dry run. A dry run of another same-name object, a missing
+  target, a wrong token or segment, or a finger opening that differs from the record at
+  weighing is refused before motion.
   The left pickup lock still refuses every Approach and Full pickup, so today only hand loading
   can run on the robot; that path has never run on hardware either.
+- **Poses.** `level` (also the hand-loading pose) and `down` are now stored joint poses:
+  left level `[47, 0, 0, 109, 0, 0, -21]`, right level `[-46, 0, 0, 107, 0, 0, -21]`; left
+  down `[-17, -71, 68, 109, -71, -22, -80]`, right down is its mirror. `LoadGuard` checks
+  every fit of the left-hand correction with the real hand points, adds the object's torque to
+  the arm bend, and accepts the measured box envelope for pickup weighing. Checked lowest room
+  on the real scene in `tests/test_weighing_room.py` is at least 100 mm over every sweep,
+  25 mm lift and level-to-down transit, at 0 and full load.
 
 ### States on the card
 
@@ -165,6 +188,17 @@ Code: `pipeline/pick_target.py`, `scripts/auto_session.py`, `scripts/run_instruc
 - The live dry run counts only if it was for the same name; a remote dry run does not
   authorise the mouse. Object size for collision planning comes from the held object's own
   measured point cloud; the known remote dimensions are not used for other objects.
+- In the Studio pickup path, lift verification identifies the confirmed object by its
+  predicted lifted position using the same segment-centroid definition before and after the
+  lift, not by nearest same-name or best candidate. Occlusion (none near the prediction),
+  two matches, or another same-name object still at the old place all fail the check.
+- If the jaws may hold something but the grasp did not settle cleanly or the lift/identity is
+  uncertain, Studio inhibits automatic opening, retreat and retries. Home, lift, place and
+  further grasps are refused in that state too; the arm holds where it is, appears in the safe
+  recovery state, and needs the confirmed Unload. A clearly empty close (fingers reached the
+  command) still releases and retries as before.
+- The pickup script emits `STUDIO_HELD` with the envelope of the confirmed target and the
+  executed grasp. Studio accepts it only for the confirmed target token.
 - After the fresh capture that produces the plan, Studio shows the chosen outline in yellow
   with its detection score and how many objects with that name were found. Before GO you must
   tick "I confirm the outlined …". If more than one was found, the count is shown and the
@@ -190,19 +224,58 @@ Code: `pipeline/pick_target.py`, `scripts/auto_session.py`, `scripts/run_instruc
 | `scripts/weight_benchmark.py` | blinded calibration/test split benchmark |
 | `studio/weight.py` | session preparation, server-side permission, demo simulator |
 | `studio/static/weight.js`, `weight.css` | weight card, calibration view, light/dark theme |
-| `pipeline/pick_target.py` | name rule, outline preview, confirmed-target guard |
+| `pipeline/pick_target.py` | name rule, outline preview, confirmed-target guard, lift identity, held envelope validation |
+| `tests/test_weighing_room.py` | both arms on corrected model, real hand, measured scene, box envelope |
+| `tests/test_studio_integration.py` | combined Studio, lift identity, hold safety, recovery, binding |
 
 Small edits were needed in `studio/app.py` (`/api/weight`, `--weight-demo`), `studio/engine.py`
 (weigh branch), `studio/real_pick.py` (weigh mode), `studio/static/app.js` and
 `index.html` (weight dialog). Arjun's list of files was not edited; none of the pickup lock,
 speed, torque, clearance or joint limit constants changed.
 
+## Combined Studio branch: `studio-air-weigh`
+
+Offline integration only. Branch `studio-air-weigh` merges `left-hand-correction` at
+`e60851a` (which also serves as the `air-camera-checks` baseline at the time) with
+`weigh-any-object` at `47dfce0`, keeping both histories. No newer teammate branch was present
+when this branch was finished; if one arrives it must be merged and the tests repeated.
+
+What changed for the combined branch:
+
+- **The five Studio conflicts** (`studio/app.py`, `engine.py`, `real_pick.py`,
+  `static/app.js`, `static/index.html`) were resolved so GO carries both the confirmed target
+  and the air answer, air and weighing never enter the pickup path, weighing always receives
+  plain `GO`, and Stop is watched in weighing as well as in the air check. Unload got its own
+  two tick boxes; the three original safety ticks remain.
+- **Raised weighing poses and stricter guard** as above: all three correction fits, real hand
+  points, object torque in the bend, measured box for pickup, 80 mm unchanged, motor ratings
+  unchanged. The saved live table file is not trusted: each weighing step runs the same
+  preflight checks as the air observation and measures five fresh desk frames (247 mm ± 5 mm)
+  before its first GO. The desk top used by the guard is the freshly measured one.
+- **Measured pickup envelope bound to the confirmed object.** The pickup script writes its
+  `OPENARM_HELD_RECORD` file from the confirmed segment in the actual capture and the executed
+  grasp, prints `STUDIO_HELD` only for the confirmed token, and Studio's weighing preparation
+  accepts only that record. Dry-run `held_geometry`, earlier pickups, another same-name object
+  and stale tokens are refused. The finger opening at weighing must match the record within
+  1 mm. Dry-run geometry is still shown in the dry-run stage only.
+- **Lift identity and hold safety.** See Part A above. In the Studio path a possible hold with
+  uncertain identity or lift never triggers automatic opening, retreat or retry; the arm holds
+  and the safe recovery state is persisted. The envelope for weighing is not reused as a
+  recovery object: recovery stores only a name and a reason.
+- **Minimum gaps measured offline on the corrected arm and taped table** (`tests/test_weighing_room.py`):
+  every raised-pose sweep, 25 mm lift and level-to-down transit at 0 and full load keeps at
+  least 100 mm on both arms across all fits and real hand points; the guard threshold stays
+  80 mm. Pickup-end check with the remote's measured box (150 × 45 × 11 mm) passes at 92 to
+  102 mm on the sampled poses where the old 75 mm ball refused at 67 to 69 mm; joint limits at
+  2 kg still refuse some pickup-end poses, as in the review.
+
 ## Putting it live (for Aniket)
 
 Nothing below has been done on the live folders or the running service.
 
-1. Merge `weigh-any-object` into `grasp-pose` (Bunty/Aniket review first). The live checkout
-   at `~/Projects/Work/robot-integration` is untouched.
+1. After review and independent replay, merge `studio-air-weigh` (not `weigh-any-object`
+   directly) into the target branch. The live checkout at `~/Projects/Work/robot-integration`
+   is untouched. Hardware weighing stays disabled until Aniket approves it separately.
 2. Restart only Studio. The robot bring-up and MoveIt need no restart.
 
    ```sh
@@ -225,7 +298,9 @@ Nothing below has been done on the live folders or the running service.
 
 4. Open `http://127.0.0.1:8765`, press **Weight**, and keep a hand on the power switch.
    Nothing starts without the three safety tick boxes in the dialog and a typed GO for every
-   move. Weighing does not enable Approach or Full pickup.
+   move. Weighing does not enable Approach or Full pickup. Unload additionally requires the
+   two unload confirmations and a stationary arm check. If a recovery file is present after a
+   restart, unload the supported object before anything else.
 
 ### What the first supervised run must check
 
@@ -261,6 +336,16 @@ These are deliberately first-run checks, not automated tests:
   session logic is tested with stand-ins only.
 - Long holds, hot motors, right arm, and objects hanging far from the grip centre (more than
   3 cm) are outside what has been tested.
+- The combined Studio branch was not run on hardware: no real pickup, air observation,
+  weighing, unload or Stop press. The fresh-desk capture and preflight in the weighing script,
+  the stationary-arm unload check and the box shape attached for the planner have only been
+  exercised offline or by inspection. Real hand-loading and pickup-envelope accuracy under
+  camera noise remain first-run checks.
+- Pickup-end poses near joint limits at the full 2 kg allowance are refused by design; the
+  weighing then offers only the starting-pose estimate and support, not a sweep.
+- If a Studio pickup crashes before its first GO, no recovery file is written because nothing
+  moved yet; if it crashes after GO, recovery is already on disk. A cleared empty reading
+  after robot-off still requires a new empty reading before weighing, but not to unload.
 
 ## Tests and evidence
 
@@ -281,25 +366,36 @@ OPENARM_NO_MOTION=1 /usr/bin/python3 scripts/weight_benchmark.py
   requirement; RealPick weigh mode asks plain GO and captures the result; page assets wired.
 - `tests/test_studio_object.py`: 14 tests. Object name rule, mouse dry-run binding, preview
   outline and count, refusal if the confirmed outline changes, GO requires the confirmation.
+- `tests/test_weighing_room.py`: 8 tests on the merged corrected arm, real hand meshes and
+  taped scene. Both arms, all fits, load bends, 0 and full load, sweep, 25 mm lift, level-down
+  transit, planner request per fit, blind fit error, and the measured pickup box versus ball.
+- `tests/test_studio_integration.py`: 23 tests. Lift identity with swapped segment order,
+  occlusion, ambiguity, differing centroid definitions and another same-name object left
+  behind; no automatic open/retreat/retry/home on uncertain holds; pickup envelope binding and
+  `STUDIO_HELD`; safe recovery across restart, robot-off, refused or unconfirmed release;
+  stationary unload check; fresh desk height and preflight refusal; merged page ids, plain
+  weighing GO and all modes. Run offline in under one second.
 - Simulated arm with calibration (`scripts/weight_benchmark.py`, 6 arms, 3 left and 3 right,
   720 held-out runs). Calibrated on non-test weights, tested at:
 
+Rerun on the combined branch with the raised poses (same 6 simulated arms, 720 held-out runs):
+
 | Weight g | Runs | Flagged too heavy | Mean error before cal. g | Mean error after cal. g | Mean ± g | Truth inside ± |
 |---|---|---|---|---|---|---|
-| 0 | 120 | 0 | 2.6 | 8.4 | 46.4 | 100 % |
-| 100 | 120 | 0 | 8.3 | 9.8 | 48.0 | 100 % |
-| 250 | 120 | 0 | 14.1 | 9.4 | 62.9 | 100 % |
-| 500 | 120 | 0 | 25.8 | 16.2 | 92.0 | 100 % |
-| 1000 | 120 | 0 | 50.0 | 18.7 | 130.2 | 100 % |
-| 2000 | 120 | 81 | 84.3 | 21.9 | 212.9 | 100 % |
-| all | 720 | 81 | 30.8 | 14.1 | 98.7 | 100 % |
+| 0 | 120 | 0 | 2.6 | 8.3 | 46.8 | 100 % |
+| 100 | 120 | 0 | 8.3 | 9.8 | 48.2 | 100 % |
+| 250 | 120 | 0 | 14.1 | 9.7 | 63.2 | 100 % |
+| 500 | 120 | 0 | 25.8 | 16.3 | 92.5 | 100 % |
+| 1000 | 120 | 0 | 53.1 | 20.5 | 135.4 | 100 % |
+| 2000 | 120 | 82 | 85.6 | 24.1 | 216.8 | 100 % |
+| all | 720 | 82 | 31.6 | 14.8 | 100.5 | 100 % |
 
-  At 2000 g the 2 kg pose limit flags 81 of 120 runs **Too heavy** (the upper estimate
+  At 2000 g the 2 kg pose limit flags 82 of 120 runs **Too heavy** (the upper estimate
   crosses 2 kg or a motor is past rated torque). The weighing move then does not sweep or
   lower further; the card still shows the estimate with its ± and the Too heavy warning.
   Calibration lowers the mean error on held-out objects at 250 g and above; at 100 g it is
   1.5 g worse in this run. That is the weak spot: light objects with the hand level are near
-  the friction floor.
+  the friction floor. The raised poses cost about 1 to 2 g of mean error at 1 to 2 kg.
 - Browser check on the isolated Studio copy (`python3 -m studio.app --weight-demo --port 8766`,
   1220 × 950, dark and light). All 14 card states, calibration start/empty/pending/1 pair/
   3 pairs/5 pairs with per-pose fit, applied, undo, remove, outside range and bad scale entry
@@ -308,19 +404,25 @@ OPENARM_NO_MOTION=1 /usr/bin/python3 scripts/weight_benchmark.py
   view 898 px; an error banner in that view scrolls the dialog by about 25 px. Screenshots:
   `weigh/evidence/screens/01-live-ok.png` to `31-light-calibration.png` in the evidence folder.
 
-### Full suite
+### Full suite on the combined branch
 
-Same commands and environment as the baseline runs of `64f3f88` (plain `tests` directory,
-`OPENARM_NO_MOTION=1`, ROS domain 88 on localhost where ROS is sourced):
+Same commands and environment as the earlier baseline runs (`tests`, `OPENARM_NO_MOTION=1`,
+ROS domain 88 on localhost where ROS is sourced, no robot motion):
 
-| Run | `64f3f88` baseline | `470f625` (this branch) |
+| Run | `64f3f88` baseline | `studio-air-weigh` (this branch) |
 |---|---|---|
-| ROS sourced | 950 passed, 13 skipped, 4 errors, 20 subtests (281 s) | **1010 passed, 13 skipped, 4 errors, 20 subtests** (325 s) |
-| System Python | 934 passed, 29 skipped, 4 errors, 20 subtests (281 s) | **994 passed, 29 skipped, 4 errors, 20 subtests** (309 s) |
+| ROS sourced | 950 passed, 13 skipped, 4 errors, 20 subtests | **1088 passed, 27 skipped, 3 failed, 4 errors, 20 subtests** |
+| System Python | 934 passed, 29 skipped, 4 errors, 20 subtests | **1075 passed, 43 skipped, 4 errors, 20 subtests** |
 
-The 4 errors in every run are the same collection errors as before, from optional packages
-missing on this machine: `tests/test_ffs_depth.py`, `tests/test_health_vision.py` and
-`tests/test_trt_backends.py` need `torch`; `tests/test_zero_ui.py` needs `PySide6.QtTest`.
-The difference of +60 passed is the three new test files (26 + 20 + 14). Outputs:
-`weigh/evidence/tests.branch.ros-sourced.txt`, `weigh/evidence/tests.branch.system-python.txt`;
-baselines in `weigh/baseline/`.
+The 4 collection errors in every run are the pre-existing optional-package misses
+(`tests/test_ffs_depth.py`, `tests/test_health_vision.py`, `tests/test_trt_backends.py` need
+`torch`; `tests/test_zero_ui.py` needs `PySide6.QtTest`). The 3 ROS-sourced failures are
+inherited from `left-hand-correction` `e60851a`, not from the weighing changes:
+`tests/test_health_motion.py::test_urdf_deployed_v1_matches_full_planner_snapshot` (both
+snapshots) and `tests/test_obstacles.py::test_chain_file_is_current` compare the corrected
+URDF snapshots in the branch with the older uncorrected URDF still installed in the shared
+`~/Projects/Work/openarm_ros2` bring-up. The same three tests pass on `weigh-any-object`
+(`47dfce0`) against this environment. They will pass once the corrected bring-up is deployed;
+no test, threshold or fixture was edited to hide them. Evidence files:
+`weigh/evidence/integration/tests.ros-sourced.txt`, `tests.system-python.txt`,
+`weight-benchmark.json`.

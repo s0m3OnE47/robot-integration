@@ -174,8 +174,10 @@ def descendants(pid: int) -> List[int]:
 class RealPick:
     def __init__(self, log: Callable[[str], None], bump: Callable[[], None],
                  checks: Callable[[], List[Dict[str, Any]]] = hardware,
-                 command: Callable[[List[str]], List[str]] = lambda a: [str(RUNNER), *a]) -> None:
+                 command: Callable[[List[str]], List[str]] = lambda a: [str(RUNNER), *a],
+                 on_touch: Optional[Callable[[str], None]] = None) -> None:
         self.log, self.bump, self.checks, self.command = log, bump, checks, command
+        self.on_touch = on_touch
         self.lock = threading.Lock()
         self.proc: Optional[subprocess.Popen] = None
         self.helper: Optional[subprocess.Popen] = None
@@ -185,6 +187,7 @@ class RealPick:
         self.name = OBJECT
         self.needs_preview = False
         self.asks = 0
+        self.release_ok = False
         self._hw: Any = (0.0, [])
 
     def active(self) -> bool:
@@ -248,8 +251,9 @@ class RealPick:
         self.name = object_name(name)
         self.needs_preview = False
         self.weigh_result = None
+        self.release_ok = False
         self.set(phase="starting", mode=mode, message="Starting", lines=[], name=self.name, target=None, air=None,
-                 result=None, again=False)
+                 result=None, again=False, held=None)
 
     def say(self, message: str) -> None:
         """What a step before the robot script does."""
@@ -292,7 +296,7 @@ class RealPick:
                 self.proc = subprocess.Popen(cmd, cwd=ROOT, stdin=subprocess.PIPE,
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
-            if mode == "air":
+            if mode in ("air", "weigh"):
                 self._watch_stop(self.proc, self.helper)
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
                      else "Checking the weighing session. The arm is still" if mode == "weigh"
@@ -371,11 +375,22 @@ class RealPick:
         if self.state["mode"] == "weigh" and line.startswith("WEIGH_RESULT "):
             self.weigh_result = json.loads(line.split(" ", 1)[1])
             return
+        if self.state["mode"] == "weigh" and line.strip() == "RELEASE_OK":
+            self.release_ok = True
         if line.startswith("STUDIO_TARGET "):
             target = json.loads(line.split(" ", 1)[1])
             if target["name"] != self.name or not re.fullmatch(r"[0-9]{8}_[0-9]{6}", target["token"]):
                 raise ValueError("Invalid target confirmation")
-            self.set(target=target)
+            self.set(target=target, held=None)
+            return
+        if line.startswith("STUDIO_HELD "):
+            from pipeline.pick_target import valid_held
+            rec = json.loads(line.split(" ", 1)[1])
+            target = self.state.get("target")
+            if target is None or target.get("token") != rec.get("token") or not valid_held(rec, target, self.name):
+                raise ValueError("Held object record does not match the confirmed target")
+            self.set(held=rec)
+            self.log(f"[arm] confirmed object measured: {rec['size_m']} in the grasp frame")
             return
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
@@ -438,6 +453,13 @@ class RealPick:
                 return "observation is not active"
             close = self.state["mode"] == "marker" and "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
+            if self.state["mode"] == "full" and not elbow and self.on_touch is not None:
+                # Persist the safe recovery state before any pickup GO: a crash or restart still
+                # leaves a separately confirmed, supported unload; no automatic opening.
+                try:
+                    self.on_touch("full")
+                except Exception as exc:  # noqa: BLE001
+                    return f"cannot save the safe recovery state: {exc}"
             self.touched = True                              # all of this before the answer: the next question can come at once
             self.state.update(phase="moving", raised=self.state["raised"] or not elbow, message=(
                 "The left elbow is bending" if elbow else "One moment" if again else "The arm is moving"))
