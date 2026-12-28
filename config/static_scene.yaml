@@ -21,14 +21,15 @@ table:
                  # shoulder motor centre (z 0.697) 1396 mm. The camera pose of the left-hand correction sees this
                  # plane at 0.2471, so arm, camera and table change together: scripts/left_hand_correction.py.
                  # Was 0.2385 (2026-11-12, plane fit with the camera pose from before the correction).
-  x_near: 0.161  # operator confirmed the edge at about 0.18 m (2026-11-05), minus 2 cm. x_far and y_* are not taped
-                       # the arm can unfold from hanging without striking the edge.
+  x_near: 0.100  # PROVISIONAL, not confirmed: tape readings of 2026-12-29 put the lip at about 0.105 to 0.107 m,
+                 # rounded towards the robot. Was 0.161. x_far and y_* are not taped. At the normal desk height
+                 # the arm cannot unfold past this edge with the 40 mm transit clearance. The air check starts low.
   x_far: 1.00
   y_min: -0.70
   y_max: 0.70
   thickness: 0.15      # modelled below the top. Thick on purpose: OMPL checks collisions
                        # every ~26 mm of hand travel, so a 12 mm slab can be stepped over.
-  measured: true
+  measured: false      # stays false until the near edge reading is confirmed. preflight refuses until then.
 
 # Clearances used by pipeline/table_guard.py (metres).
 clearance:

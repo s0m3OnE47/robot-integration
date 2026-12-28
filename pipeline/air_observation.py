@@ -12,9 +12,8 @@ from .table_guard import GuardError, StaticScene, check_trajectory
 
 POINTS = ("outer", "inner", "motor")
 MOTION = {"home", "approach", "return"}
-NORMAL_MM = 247.
-DROP_MM = 100.
-MIN_DROP_MM = 80.
+# The operator statement the camera cannot replace: low, and lowered with the motors off.
+LOW_ANSWER = {"low_before_power": True}
 TOLERANCE_MM = 10.
 # Observation acceptance gates, not measured limits of the physical system.
 STILL_RAD = .005
@@ -27,7 +26,7 @@ class Station(Protocol):
     def record(self, data: dict) -> None: ...
     def posture(self) -> air.Posture: ...
     def frames(self) -> list[dict]: ...
-    def target(self, normal_mm: float) -> np.ndarray: ...
+    def target(self, desk_mm: float) -> np.ndarray: ...
     def collisions(self, scene, rows) -> int: ...
     def ask(self, stage: str, text: str, details: dict) -> dict: ...
     def follow(self, leg: air.Leg) -> None: ...
@@ -35,17 +34,33 @@ class Station(Protocol):
 
 
 def desk(frames, initial=None, low=None):
-    """Independent plane and central patch must each see the drop, including observed scatter."""
+    """Independent plane and central patch must each be low, including observed scatter."""
     return gate_frames(frames, initial, low)
 
 
-def matches_saved(live, saved, name):
-    """The desk seen now must also agree with the one-time setup. An extra limit, never a replacement."""
-    for key in ("table_mm", "local_mm"):
-        a, b = live[key], saved[key]
-        if not abs(a["median"] - b["median"]) + a["radius"] + b["radius"] <= DESK_DRIFT_MM:
-            raise GuardError(f"The {name} desk height differs from the saved desk setup. Check the desk display, "
-                             "or press Reinitialize desk in Studio")
+def saved_heights(io):
+    """The one-time desk setup is the only height reference of a run that starts low. Never optional."""
+    setup = getattr(io, "saved_desk", None)
+    try:
+        for name in ("normal", "low"):
+            for key in ("table_mm", "local_mm"):
+                values = [float(setup[name][key][k]) for k in ("median", "radius")]
+                if not np.isfinite(values).all() or values[1] < 0:
+                    raise ValueError
+            if np.shape(setup[name]["normal"]) != (3,) or not np.isfinite(setup[name]["normal"]).all():
+                raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise GuardError("Need the saved desk setup. Press Initialize desk in Studio once") from exc
+    return setup["normal"], setup["low"]
+
+
+def low_start(frames, normal, saved_low):
+    """The desk must already be low: 80 to 120 mm under the saved normal height, and at the saved low height."""
+    try:
+        return desk(frames, normal, saved_low)
+    except GuardError as exc:
+        raise GuardError(f"The desk is not confirmed at the low height: {exc}. Do not move it now. Stop the robot "
+                         "software with both arms hanging, then set the desk display to 846 mm") from exc
 
 
 def predict(model, posture, d):
@@ -109,10 +124,10 @@ def observe(io: Station):
         io.record(evidence)
         check()
 
-    def sample(initial=None, low=None):
+    def sample(gate, reference):
         check()
         frames = io.frames()
-        d = desk(frames, initial, low)
+        d = gate(frames, normal, reference)
         evidence["desks"].append(dict(summary=d, frames=frames))
         save()
         return d
@@ -155,7 +170,7 @@ def observe(io: Station):
         return last
 
     def ruler(stage, p):
-        d = sample(normal, low)
+        d = sample(desk, low)
         rest = read()
         unchanged(start, rest, p.held, p.left)
         expected = predict(model, rest, d)
@@ -164,59 +179,56 @@ def observe(io: Station):
         save()
         values = ask("read_"+stage, "Arm holding at " + stage + ". With everyone clear of the arm, read the "
                      "fixed scales at both rounded front centres and the motor centre. Outer is farther left "
-                     "from the robot's viewpoint. Enter millimetres. Keep the desk low.", dict(prediction_mm=expected))
+                     "from the robot's viewpoint. Enter millimetres. Do not move the desk.", dict(prediction_mm=expected))
         stop.update(compare(expected, values))
         save()
         return stop["within_10_mm"]
 
     try:
         check()
+        normal, saved_low = saved_heights(io)
+        evidence["saved_desk"] = dict(normal=normal, low=saved_low)
+        # The desk was lowered while the motors were off. That travel is outside this
+        # software and is not verified here. No desk travel is part of this run, so
+        # the first look already has to find the desk low.
+        low = sample(low_start, saved_low)
+        # From here on every live camera check, also while waiting for the operator,
+        # keeps the measured plane and central patch inside this low window.
+        io.require_low_desk(low)
         start = read()
         evidence["start"] = snapshot(start)
-        normal = sample()
-        setup = getattr(io, "saved_desk", None)
-        if setup:
-            matches_saved(normal, setup["normal"], "normal")
-        top = normal["table_mm"]["median"]
+        if ask("desk", "The camera sees the desk at the low height. Confirm that the desk display shows 846 mm and that "
+               "the desk was lowered before the motors were switched on. From now on nobody moves the desk until both "
+               "arms hang and the motors are off. If any of this is not true, press Stop.") != LOW_ANSWER:
+            raise GuardError("Low desk before power not confirmed")
+        unchanged(start, read(), start.held, start.left)
+        top = low["table_mm"]["median"]
         scene = air.table(original, top)
         target = io.target(top)
         check()
         unchanged(start, read(), start.held, start.left)
         legs = air.plan(scene, start, target)
-        evidence["normal"] = air.verify(scene, start, legs, io.collisions, stopped=io.stopped)
-        check()
-        air.desk_sweep(scene, start, io.collisions)
-        unchanged(start, read(), start.held, start.left)
-        if ask("desk", "Arm hanging. Check desk travel and clear the sweep. Set the desk display to 846 mm (100 mm lower). "
-               "Keep it low until hanging is confirmed. Verify with the camera when stationary.",
-               evidence["normal"]) != {"lowered": True}:
-            raise GuardError("Desk change not confirmed")
-        low = sample(normal)
-        if setup:
-            matches_saved(low, setup["low"], "low")
-        # Every later camera check must keep the measured plane and central patch
-        # inside this confirmed low window, not only the five-frame stops.
-        io.require_low_desk(low)
-        unchanged(start, read(), start.held, start.left)
         # Guard the low desk at its upper observed height plus allowed drift.
         high = max(low[k]["median"]+low[k]["radius"] for k in ("table_mm", "local_mm")) + DESK_DRIFT_MM
         world = air.table(scene, high)
         evidence["low"] = air.verify(world, start, legs, io.collisions, air=True, stopped=io.stopped)
+        check()
+        unchanged(start, read(), start.held, start.left)
         ask("home", "Low desk confirmed. Clear all scales and people from the sweep. GO to home only.",
             evidence["low"])
-        sample(normal, low)
+        sample(desk, low)
         home = follow(legs[:4], start)
         passed = ruler("home", home)
         last, back = home, legs[6:]
         if passed:
             ask("approach", "Home passed. Desk stays low. Clear scales and people. GO to the open-hand observation.")
-            sample(normal, low)
+            sample(desk, low)
             last = follow(legs[4:5], home)
             passed = ruler("approach", last)
             back = legs[5:]
         ask("return", ("Readings agree. " if passed else "Outside 10 mm. Check failed. ") +
-            "Keep desk low and remove scales. Clear the sweep. GO for the checked return to hanging only.")
-        sample(normal, low)
+            "Do not move the desk. Remove scales. Clear the sweep. GO for the checked return to hanging only.")
+        sample(desk, low)
         end = follow(back, last)
         if np.linalg.norm(end.left - unfold.fold_goal(model)) > unfold.AT_HANGING_RAD:
             raise GuardError("Hanging feedback not confirmed")

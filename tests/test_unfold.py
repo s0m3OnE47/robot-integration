@@ -234,11 +234,14 @@ class TestRealTable:
     """The routes against the table the robot really has. A straight joint line stands in for the
     planner: on 2026-12-25 it gave the same 33.4 mm as MoveIt on the leg that was refused."""
 
+    # The edge these routes were approved with. The configured edge is nearer: see the refusal test below.
+    APPROVED_X_NEAR = 0.161
+
     # the approved height, and runs that measure it higher; from where a fold leaves the arm, and
     # from where it hung on 2026-12-25
     @pytest.mark.parametrize("higher_m", [0.0, 0.0019, 0.006])
     @pytest.mark.parametrize("q_start", [None, (0.880, -0.025, 0.220, 0.119, -0.287, -0.011, -0.116)])
-    def test_unfold_and_fold_clear_the_configured_table(self, higher_m, q_start, monkeypatch) -> None:
+    def test_unfold_and_fold_clear_the_approved_table(self, higher_m, q_start, monkeypatch) -> None:
         from pipeline import unfold as U
         from pipeline.table_guard import StaticScene, TrajectoryGuard
 
@@ -251,6 +254,7 @@ class TestRealTable:
 
         monkeypatch.setattr(U, "_robot_state", lambda _arm, q: q)      # the leg's start, without ROS messages
         raw = yaml.safe_load((ROOT / "config" / "static_scene.yaml").read_text())
+        raw["table"]["x_near"] = self.APPROVED_X_NEAR
         raw["table"]["top_z"] += higher_m
         scene = StaticScene.from_dict(raw)
         guard = TrajectoryGuard(scene, "left", log=lambda *_: None)
@@ -262,6 +266,27 @@ class TestRealTable:
         for q_up in (l.q_to for l in plan.legs[-2:]):
             fold = U.plan_fold_from(Line(), guard, U.settled(m, q_up), top_z=scene.table_top_z, model=m, q_held=q_up)
             assert fold.ok, fold.reason
+
+    def test_configured_edge_refuses_unfold_and_lower_at_normal_height(self, monkeypatch) -> None:
+        """Known limit of the provisional edge, on purpose not relaxed. Pickup, the bench and Lower the arm use the
+        normal height, so they refuse, also after a Stop with the desk low (docs/AIR_OBSERVATION.md)."""
+        from pipeline import unfold as U
+        from pipeline.table_guard import StaticScene, TrajectoryGuard
+
+        class Line:
+            def plan_joints(self, arm, positions, start_state=None):
+                traj = type("T", (), {})()
+                traj.joint_names = [f"openarm_{arm}_joint{i}" for i in range(1, 8)]
+                traj.points = [type("P", (), {"positions": list(q)})() for q in np.linspace(start_state, positions, 40)]
+                return True, traj, "ok"
+
+        monkeypatch.setattr(U, "_robot_state", lambda _arm, q: q)
+        scene = StaticScene.load()
+        guard = TrajectoryGuard(scene, "left", log=lambda *_: None)
+        m = _model()
+        assert not plan_unfold(Line(), guard, q_start=U.settled(m, fold_goal(m)), top_z=scene.table_top_z, model=m).ok
+        home = U.home_joints(m, U.DEFAULT_HOME_XYZ)
+        assert not U.plan_fold_from(Line(), guard, U.settled(m, home), top_z=scene.table_top_z, model=m, q_held=home).ok
 
 
 class TestFold:

@@ -661,7 +661,7 @@ print('AIR_END within_tolerance', flush=True)
                 assert ask("POST", "/api/real/stop")[0] == 200
                 assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":{"go":True}}})[0] == 409
                 break
-            data = {"lowered":True} if stage == "desk" else {"go":True}
+            data = {"low_before_power":True} if stage == "desk" else {"go":True}
             if stage.startswith("read_"):
                 data = {"outer":150,"inner":160,"motor":280}
             assert ask("POST", "/api/real/go", {"air":{"token":stage,"data":data}})[0] == 200

@@ -246,7 +246,7 @@ $('rpGo').onclick = async () => {
   let body = {grip: +$('gripN').value, target: $('targetYes').checked ? S.real.target?.token : null};
   if (a) {
     let data = {go: true};
-    if (a.stage === 'desk') data = {lowered: true};
+    if (a.stage === 'desk') data = {low_before_power: true};
     if (a.stage.startsWith('read_')) {
       if (!landmarks.every(k => $(k).valueAsNumber > 0 && $(k).validity.valid)) return toast('Enter three readings in mm');
       data = Object.fromEntries(landmarks.map(k => [k, $(k).valueAsNumber]));
@@ -290,7 +290,7 @@ function real() {
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
   $('rpAir').hidden = !a;
-  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Desk lowered, check camera' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
+  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Yes, it was lowered with the motors off' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
   if (a && real.token !== a.token) {
     real.token = a.token;
     landmarks.forEach(k => { $(k).value = ''; });

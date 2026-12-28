@@ -26,20 +26,38 @@ def frames(top):
 def target():
     # Rounded location of the remote in capture 20261228_022056, no room photos.
     T = np.diag([1., -1., -1., 1.])
-    T[:3, 3] = [.2496914, .1778479, .335]
+    T[:3, 3] = [.2496914, .1778479, .235]              # 100 mm lower, with the desk
     return T
+
+
+def summary(top):
+    return obs.desk(frames(247)) if top == 247 else obs.desk(frames(top), obs.desk(frames(247)))
+
+
+def saved(normal=247, low=147):
+    return dict(normal=summary(normal), low=summary(low))
+
+
+@pytest.fixture(autouse=True)
+def confirmed(monkeypatch):
+    """The near edge is not confirmed yet, so the real config refuses. These tests look past that one flag only."""
+    load = StaticScene.load.__func__
+    monkeypatch.setattr(StaticScene, "load", classmethod(lambda cls, *a: replace(load(cls, *a), measured=True)))
+    return load
 
 
 @pytest.fixture(scope="module")
 def path():
-    return air.plan(StaticScene.load(), START, target())
+    return air.plan(air.table(replace(StaticScene.load(), measured=True), 147), START, target())
 
 
 class StandIn:
-    def __init__(self, *, stop=None, miss=None, missing=None, low=147):
+    def __init__(self, *, stop=None, miss=None, missing=None, low=147, desk="saved", answer=obs.LOW_ANSWER):
         self.here = START
         self.events = []
         self.stop, self.miss, self.missing, self.low = stop, miss, missing, low
+        self.saved_desk = saved() if desk == "saved" else desk
+        self.answer = answer
         self.aborted = False
         self.count = 0
         self.data = {}
@@ -64,10 +82,11 @@ class StandIn:
     def frames(self):
         self.count += 1
         self.visit("camera"+str(self.count))
-        return frames(247 if self.count == 1 else self.low)
+        heights = self.low if isinstance(self.low, (list, tuple)) else [self.low]
+        return frames(heights[min(self.count, len(heights)) - 1])
 
-    def target(self, normal_mm):
-        assert normal_mm == 247
+    def target(self, desk_mm):
+        assert desk_mm == 147 and self.low_desk is not None
         self.visit("plan")
         return target()
 
@@ -81,7 +100,8 @@ class StandIn:
     def ask(self, stage, text, details):
         self.visit(stage)
         if stage == "desk":
-            return {"lowered": True}
+            assert self.low_desk is not None and "846" in text and "before the motors" in text
+            return self.answer
         if stage in obs.MOTION:
             return {"go": True}
         values = details["prediction_mm"].copy()
@@ -103,7 +123,6 @@ def fast(monkeypatch, path):
     # The full verification has its own tests. Exercise the actual state machine at every interruption.
     monkeypatch.setattr(air, "plan", lambda *_: path)
     monkeypatch.setattr(air, "verify", lambda *a, **kw: {})
-    monkeypatch.setattr(air, "desk_sweep", lambda *_: None)
 
 
 @corrected
@@ -112,16 +131,17 @@ def test_orientation_join_metrology_and_exact_reverse(path):
     result = obs.observe(fake)
     assert result["hanging"] and result["result"] == "within_tolerance" and pickup_guard.refusal()
     assert result["completed"] == list(air.NAMES + air.BACK)
-    assert result["normal"]["paired_states"] > 7500
-    assert result["low"]["paired_states"] == result["normal"]["paired_states"]
+    assert result["low"]["paired_states"] > 7500 and result["low"]["table_mm"] == 152
+    assert "normal" not in result and result["saved_desk"]["normal"]["table_mm"]["median"] == 247
+    assert fake.events[:4] == ["camera1", "desk", "plan", "home"]      # low before anything else
     assert fake.low_desk is not None and fake.low_desk["table_mm"]["median"] == 147
-    for p in (result["normal"], result["low"]):
-        assert max(r["settled_j3_max"] for r in p["legs"].values()) < 1.533
-        assert all(r["stress_margin_rad"] > .01 for r in p["legs"].values())
-    assert min(result["normal"]["legs"]["approach"]["room_mm"].values()) == pytest.approx(40.43, abs=.2)
+    legs = result["low"]["legs"].values()
+    assert max(r["settled_j3_max"] for r in legs) < 1.533 and all(r["stress_margin_rad"] > .01 for r in legs)
+    rooms = {k: min(v["room_mm"].values()) for k, v in result["low"]["legs"].items()}
+    assert rooms["approach"] == pytest.approx(74.44, abs=.2) and min(rooms.values()) == rooms["approach"]
     assert np.array_equal(fake.here.held, START.held)
     assert np.array_equal(path[4].q[::-1], path[5].q)
-    for label, motor in (("home", 274.), ("approach", 309.2)):
+    for label, motor in (("home", 274.), ("approach", 208.85)):
         r = result["stops"][label]
         assert r["prediction_mm"]["motor"] == pytest.approx(motor, abs=.2)
         assert len(r["posture"]["left"]) == 7 and r["posture"]["jaw_mm"] == 87.82
@@ -130,7 +150,7 @@ def test_orientation_join_metrology_and_exact_reverse(path):
 
 
 @corrected
-@pytest.mark.parametrize("event", ["camera1", "plan", "desk", "camera2", "home", "camera3",
+@pytest.mark.parametrize("event", ["camera1", "desk", "plan", "home", "camera2", "camera3",
                                     "read_home", "approach", "read_approach", "return",
                                     *["leg_"+k for k in air.NAMES+air.BACK]])
 def test_stop_latches_without_return_or_release(fast, event):
@@ -142,12 +162,103 @@ def test_stop_latches_without_return_or_release(fast, event):
 
 
 @corrected
-@pytest.mark.parametrize("top", [247, 196.6, 167.01, 125, float("nan")])
+@pytest.mark.parametrize("top", [247, 196.6, 167.01, 152.1, 141.9, 125, float("nan")])
 def test_wrong_height_never_reaches_first_go(fast, top):
+    """Also the normal height: the run never asks for desk travel, because the motors are on."""
     fake = StandIn(low=top)
-    with pytest.raises(GuardError):
+    with pytest.raises(GuardError, match="Do not move it now. Stop the robot software with both arms hanging"):
         obs.observe(fake)
-    assert "home" not in fake.events and not fake.data["completed"]
+    assert fake.events == ["camera1"] and not fake.data["completed"] and fake.low_desk is None
+
+
+@corrected
+def test_no_prompt_ever_asks_to_move_the_desk(fast):
+    fake, texts = StandIn(), []
+    ask = fake.ask
+    fake.ask = lambda stage, text, details: (texts.append(text), ask(stage, text, details))[1]
+    obs.observe(fake)
+    assert len(texts) == 6 and not any(w in t.lower() for t in texts for w in ("set the desk", "lower the desk", "100 mm"))
+
+
+@corrected
+@pytest.mark.parametrize("heights, last", [
+    ([147, 152.1], "camera2"), ([147, 141.9], "camera2"), ([147, 247], "camera2"),      # moved before the first leg
+    ([147, 147, 153], "camera3"), ([147, 147, 147, 160], "camera4")])                   # rising with the arm raised
+def test_a_moving_desk_ends_the_run_without_return(fast, heights, last):
+    fake = StandIn(low=heights)
+    with pytest.raises(GuardError, match="Desk height changed|confirm a drop"):
+        obs.observe(fake)
+    assert fake.events[-1] == last and "return" not in fake.events and fake.data["result"] == "incomplete"
+    assert ("leg_unfold" in fake.events) == (last != "camera2")
+
+
+@corrected
+def test_desk_travelling_during_the_first_look_is_refused(fast):
+    fake = StandIn()
+    fake.frames = lambda: [dict(f, table_mm=147 + 1.5*i, local_mm=147 + 1.5*i) for i, f in enumerate(frames(147))]
+    with pytest.raises(GuardError, match="not stationary"):
+        obs.observe(fake)
+    assert not fake.events
+
+
+@corrected
+@pytest.mark.parametrize("change", [
+    None, {}, {"normal": None}, {"low": None}, "no low", "nan", "negative", "no direction", "other low", "other normal"])
+def test_missing_or_wrong_saved_setup_refuses_before_any_prompt(fast, change):
+    desk = change
+    if isinstance(change, str) or change and "low" in change or change and "normal" in change:
+        desk = saved()
+    if isinstance(change, dict) and change:
+        desk.update(change)
+    elif change == "no low":
+        del desk["low"]
+    elif change == "nan":
+        desk["low"]["local_mm"]["median"] = float("nan")
+    elif change == "negative":
+        desk["normal"]["table_mm"]["radius"] = -1.
+    elif change == "no direction":
+        del desk["normal"]["normal"]
+    elif change == "other low":
+        desk["low"] = summary(153)
+    elif change == "other normal":                            # the low height no longer is an 80 to 120 mm drop
+        for key in ("table_mm", "local_mm"):
+            desk["normal"][key]["median"] = 220.
+    fake = StandIn(desk=desk)
+    with pytest.raises(GuardError, match="saved desk setup|not confirmed at the low height"):
+        obs.observe(fake)
+    assert not set(fake.events) - {"camera1"} and pickup_guard.refusal()
+
+
+def test_a_station_without_a_saved_setup_is_refused():
+    with pytest.raises(GuardError, match="Initialize desk"):
+        obs.saved_heights(NS())
+
+
+@corrected
+@pytest.mark.parametrize("answer", [None, {}, {"lowered": True}, {"low_before_power": False}, {"go": True}])
+def test_operator_must_confirm_the_desk_was_lowered_without_motor_power(fast, answer):
+    fake = StandIn(answer=answer)
+    with pytest.raises(GuardError, match="Low desk before power not confirmed"):
+        obs.observe(fake)
+    assert fake.events == ["camera1", "desk"]
+
+
+@corrected
+def test_unconfirmed_edge_refuses_before_the_first_go(confirmed, monkeypatch):
+    """preflight refuses first. If it were skipped, the path code refuses as well."""
+    monkeypatch.setattr(StaticScene, "load", classmethod(confirmed))
+    assert not StaticScene.load().measured, "the edge is confirmed now: remove this test and the fixture above"
+    fake = StandIn()
+    with pytest.raises(GuardError, match="Need a measured table"):
+        obs.observe(fake)
+    assert "plan" not in fake.events and "home" not in fake.events
+
+
+@corrected
+def test_powered_desk_travel_stays_refused_at_this_edge():
+    """The limit is not lowered. The run has no powered travel, so it does not need this check to pass."""
+    with pytest.raises(GuardError, match="Desk sweep too close"):
+        air.desk_sweep(air.table(StaticScene.load(), 247), START, lambda _scene, rows: len(rows))
 
 
 @corrected
@@ -202,7 +313,7 @@ def test_discontinuity_and_wrong_return_refused(path):
     changed = path[0].q.copy()
     changed[0, 0] += .001
     first = replace(path[0], q=changed)
-    scene = StaticScene.load()
+    scene = air.table(StaticScene.load(), 147)
     with pytest.raises(GuardError, match="exact reverse"):
         air.verify(scene, START, [first, *path[1:]], no)
     with pytest.raises(GuardError, match="Discontinuous"):
@@ -221,8 +332,10 @@ def test_both_arms_jaws_and_measured_j3(path):
         replace(START, jaw_mm=50).validate(scene)
     with pytest.raises(GuardError):
         obs.unchanged(START, replace(START, right=START.right+.01), START.held, START.left)
+    far = replace(scene, table=replace(scene.table, center=(.5805, *scene.table.center[1:]),
+                                       size=(.839, *scene.table.size[1:])))          # an edge at 161 mm has room
     with pytest.raises(GuardError, match="incomplete"):
-        air.desk_sweep(scene, START, lambda *_: 2)
+        air.desk_sweep(far, START, lambda *_: 2)
 
 
 def test_no_motion_worker_refuses_before_preflight(monkeypatch):
@@ -249,11 +362,14 @@ def test_studio_never_activates_or_accepts_ordinary_go():
     rp.proc, rp.helper = NS(stdin=io.StringIO()), NS(poll=lambda: None)
     rp._helper_alive = lambda: True
     rp._verify_rest = lambda timeout=5.0: (rp._clear_latch(), True)[1]
-    for stage, data in (("desk", {"lowered": True}), ("home", {"go": True}),
+    for stage, data in (("desk", obs.LOW_ANSWER), ("home", {"go": True}),
                         ("read_home", dict.fromkeys(obs.POINTS, 142)), ("approach", {"go": True}),
                         ("read_approach", dict.fromkeys(obs.POINTS, 172)), ("return", {"go": True})):
         rp._line("AIR " + json.dumps(dict(stage=stage, token=stage, text="question")))
         assert rp.go() and rp.go(air={"token":"other", "data":data})
+        if stage == "desk":                                      # also the answer of a page left open before the update
+            for bad in ({"lowered": True}, {"low_before_power": 1}, {"go": True}, None):
+                assert "before the motors" in rp.go(air={"token": stage, "data": bad})
         if stage.startswith("read"):
             assert rp.go(air={"token":stage, "data":{"outer":22}})
         assert rp.go(air={"token":stage, "data":data}) is None

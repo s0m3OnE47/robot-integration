@@ -127,13 +127,15 @@ These cannot be produced or proved offline:
    desk travel from a fixed reference (for example a tape or scale outside the
    arm sweep) with the robot stationary, record instrument precision, and confirm
    it agrees with the display and camera. Record any return discrepancy.
-3. **Near edge, lip and highest surface across both arm sweeps.** The camera
-   central patch sees about 140 to 143 mm forward, while `config/static_scene.yaml`
-   still configures `x_near: 0.161` m from an earlier operator estimate. The
-   actual edge/lip and highest point along both arm sweeps must be measured on
-   the real desk; at a hypothetical 115 mm edge the right hanging arm's modeled
-   room during desk travel fell from 82.7 to 37.3 mm, below the 40 mm transit
-   requirement.
+3. **Near edge, lip and highest surface across both arm sweeps.** The
+   camera sees nothing nearer than about 140 to 143 mm forward, so no live check can
+   confirm the edge. `config/static_scene.yaml` has `x_near: 0.100` m with
+   `measured: false`: a provisional value from tape readings that put the lip at about
+   105 to 107 mm. preflight refuses until the reading is confirmed. The highest point
+   along both arm sweeps must be measured too. With the edge at 100 mm the desk passes
+   the hanging right arm with 22.7 mm of modeled room, below the 40 mm transit
+   requirement, so the desk may travel only with the motors off, by hand, watched
+   (`docs/AIR_OBSERVATION.md`).
 4. **Lateral camera alignment.** A level desk cannot establish sideways camera
    alignment. Measure three fiducials at known body-frame positions with the arms
    stationary and compare residuals; the camera pose, arm offsets and table

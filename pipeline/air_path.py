@@ -1,7 +1,7 @@
 """A single open-hand observation, from hanging and back. No ROS or actuator interface.
 
-Plan once in the original desk frame. Lowering the desk changes the collision
-world, never the chosen pose. The only return is the verified reverse path.
+Plan once, on the desk where it is. The desk does not travel during a run. The
+only return is the verified reverse path.
 """
 from __future__ import annotations
 
@@ -94,14 +94,14 @@ def segment(name, start, end, step):
     return Leg(name, q, float(duration/n))
 
 
-def from_capture(run: Path, observed_top_mm: float):
+def from_capture(run: Path, observed_top_mm: float, scene=None):
     """Use the existing deterministic mask sampler. No GPU service, relabelling or stored plan."""
     from .obstacles import load_T_body_cam
     from .perceive import DEFAULT_WORKSPACE, perception_from_run
 
     if hand_correction.require_whole() != hand_correction.CORRECTED:
         raise GuardError("Observation requires the complete corrected model")
-    scene = table(StaticScene.load(), observed_top_mm)
+    scene = table(scene or StaticScene.load(), observed_top_mm)
     p = perception_from_run(run, load_T_body_cam(None),
                             box=replace(DEFAULT_WORKSPACE, zmin=workspace_zmin(scene)),
                             table_top_z=scene.table_top_z, scene=scene, only_label="remote control",
@@ -150,7 +150,12 @@ def plan(scene, posture, target):
 
 
 def desk_sweep(scene, posture, collision):
-    """A stationary pair must clear the entire volume swept by a 0 to 120 mm drop."""
+    """A stationary pair must clear the entire volume swept by a 0 to 120 mm drop.
+
+    Required before any desk travel with the motors on. The air check has none: it
+    starts with the desk already low, so it does not call this and claims nothing
+    about the travel made by hand while the motors were off.
+    """
     box = scene.table
     volume = replace(box, center=(*box.center[:2], box.center[2] - .060),
                      size=(*box.size[:2], box.size[2] + .120))

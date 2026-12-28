@@ -8,6 +8,7 @@ import re
 import shutil
 import threading
 import time
+from dataclasses import replace
 from types import SimpleNamespace as NS
 
 import numpy as np
@@ -643,7 +644,26 @@ def _frames(xyz=(0.0, 0.0, 0.0), yaw=0.0, **change):
                    moving={"openarm_left_link1"}, model_publishers=1, static_publishers=1), **change}
 
 
+def _confirmed(monkeypatch):
+    """Look past the one open point of the real config, the unconfirmed near edge. It has its own test below."""
+    load = StaticScene.load.__func__
+    monkeypatch.setattr(StaticScene, "load", classmethod(lambda cls, *a: replace(load(cls, *a), measured=True)))
+
+
+def test_preflight_keeps_refusing_while_the_near_edge_is_not_confirmed(monkeypatch):
+    """Everything else agrees: right box, right frame. The config flag alone must refuse."""
+    scene = StaticScene.load()
+    text = _scene_text(scene, frame="world")
+    preflight.FAIL.clear(); preflight.WARN.clear()
+    monkeypatch.setattr(preflight.subprocess, "run", lambda *a, **k: NS(stdout=text, returncode=0))
+    monkeypatch.setattr(preflight, "read_live_frames", _frames)
+    preflight.check_collision_world()
+    assert preflight.FAIL == ["config/static_scene.yaml table extents are not marked measured"]
+
+
 def _check_world(monkeypatch, text, frames):
+    _confirmed(monkeypatch)
+
     def read():
         if isinstance(frames, Exception):
             raise frames
@@ -666,6 +686,7 @@ def test_parse_planning_scene_strict_box_fields():
 
 
 def test_check_collision_world_rejects_timeout_bad_response_and_wrong_geometry(monkeypatch):
+    _confirmed(monkeypatch)
     scene = StaticScene.load()
     preflight.FAIL.clear(); preflight.WARN.clear()
     good = NS(stdout=_scene_text(scene), returncode=0)

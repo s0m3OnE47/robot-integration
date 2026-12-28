@@ -433,17 +433,6 @@ def test_engine_checks_the_saved_setup_again(monkeypatch):
     assert ran == ["air"]
 
 
-def _summary(top, radius=.5):
-    return {k: dict(median=top, radius=radius, span=1.) for k in ("table_mm", "local_mm")}
-
-
-def test_live_desk_must_also_match_the_saved_setup():
-    obs.matches_saved(_summary(248.), _summary(247.), "normal")
-    for live in (_summary(252.), _summary(242.), _summary(float("nan")), _summary(250., 2.)):
-        with pytest.raises(GuardError, match="Reinitialize desk"):
-            obs.matches_saved(live, _summary(247.), "normal")
-
-
 # ------------------------------------------------------------------ with the real camera backend
 
 @pytest.fixture

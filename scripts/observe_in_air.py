@@ -64,7 +64,7 @@ def pair(controllers, js, names):
 
 
 def saved_desk(expected):
-    """The one-time desk setup, checked again here. Only a reference: every live desk check still runs."""
+    """The one-time desk setup, checked again here. The height reference of the run: every live desk check still runs."""
     from studio.desk_session import DeskSession
     try:
         session = DeskSession()
@@ -124,7 +124,7 @@ class StudioStation:
         return [dict(row["B"], **{k: v for k, v in row.items() if k != "B"})
                 for row in verify_desk.capture(self.session, {"B": self.scene_watch.expected.T_body_cam}, (450, 0))]
 
-    def target(self, normal_mm):
+    def target(self, desk_mm):
         from pipeline.perception_client import warm_capture_detail
         from pipeline.calib import load_capture_depth
         start = time.time()
@@ -136,9 +136,9 @@ class StudioStation:
         scene_guard.verify_capture_params(params, self.scene_watch.expected)
         p = np.asarray(params["P1"]).reshape(3, 4)
         plane = desk_verification.measure(depth, p, self.scene_watch.expected.T_body_cam)
-        if abs(plane["table_mm"]-normal_mm) > obs.DESK_DRIFT_MM or not np.allclose(p, self.session.settings[2]):
+        if abs(plane["table_mm"]-desk_mm) > obs.DESK_DRIFT_MM or not np.allclose(p, self.session.settings[2]):
             raise GuardError("Target and desk captures disagree")
-        return air.from_capture(run, normal_mm)
+        return air.from_capture(run, desk_mm)
 
     def collisions(self, scene, rows):
         return paired(scene, rows, workspace=None, installed=True, checker=CHECKER)
@@ -306,5 +306,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        print(f"STOP: {exc}. Keep the desk low if the arm is raised. Pickup remains locked.", flush=True)
+        print(f"STOP: {exc}. Do not move the desk while the motors are on. Pickup remains locked.", flush=True)
         sys.exit(1)

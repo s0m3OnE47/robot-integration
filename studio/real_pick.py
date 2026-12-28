@@ -709,13 +709,14 @@ class RealPick:
                     text = ("Six readings within 10 mm." if result == "within_tolerance" else
                             "Measurement outside 10 mm. Check failed.")
                     self.set(phase="done" if result == "within_tolerance" else "failed", raised=False,
-                             air=None, message=text + " Hanging confirmed. Pickup remains locked.")
+                             air=None, message=text + " Hanging confirmed. Do not move the desk until "
+                             "the robot software is stopped. Pickup remains locked.")
                 elif result in ("within_tolerance", "miss"):
                     code = 1
-                    self.set(phase="failed", message="Stop was not confirmed. Keep the desk low and check the arm")
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
                 else:
                     code = 1
-                    self.fail("Incomplete observation. Keep the desk low")
+                    self.fail("Incomplete observation. Do not move the desk while the motors are on")
             elif code == 0 and mode == "elbow":
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
@@ -829,8 +830,8 @@ class RealPick:
             if not isinstance(data, dict) or set(data) != {"go"} or data["go"] is not True:
                 return "explicit GO required for this leg"
         elif stage == "desk":
-            if not isinstance(data, dict) or set(data) != {"lowered"} or data["lowered"] is not True:
-                return "confirm the lowered desk first"
+            if not isinstance(data, dict) or set(data) != {"low_before_power"} or data["low_before_power"] is not True:
+                return "confirm that the desk was lowered before the motors were switched on"
         elif stage not in ("read_home", "read_approach") or not valid_readings(data):
             return "enter all three ruler readings in mm"
         if moving:

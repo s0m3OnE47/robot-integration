@@ -37,46 +37,63 @@ limits.
   scatter rule as the stop gate. A rising desk cancels the active goal and blocks
   continuation.
 - The desk was initialized once with **Initialize desk** in Studio (`studio/README.md`). Studio refuses Start without a
-  valid saved setup, and the worker checks it again, with the present camera settings. The live desk heights must also
-  agree with the saved ones within 5 mm, including scatter. This is an extra limit only: the saved setup never replaces a live
-  check, a GO or the lowering in this run.
+  valid saved setup, and the worker checks it again, with the present camera settings. It is the only height reference of
+  the run and cannot be left out. It never replaces a live check or a GO.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name. MoveIt reports
   objects in its planning frame (`world`), so preflight converts them to
   `openarm_body_link0` first, and only with a transform that the running model's fixed
   joints and live `/tf_static` both give. Missing, moving or conflicting frames refuse.
-- The desk starts at the normal height, table top 247 mm (desk display 946), and must
-  be able to go down by 80 to 120 mm (100 mm requested, target top about 147 mm). At
-  the current desk setting, top 196.6 mm / display 896, the first camera check refuses
-  before the first GO; raise the desk to the normal height first. The static table
-  config must be the fitted 247 mm value; any unrelated table height is refused as an
-  unknown/mixed model. The low desk stays low until the arm is confirmed hanging again.
-  A camera-only normal-lower-return session can be recorded first with
-  `scripts/verify_desk.py --live` and checked with `--verify`; see
-  `docs/DESK_VERIFICATION.md` and the physical evidence still needed in
-  `docs/AIR_CAMERA_CHECKS.md`.
+- **The desk is already low before the motors are switched on.** With the robot software off and both arms hanging, set
+  the desk display to 846 mm (table top about 147 mm). Then start the robot software. The desk stays there until the run
+  is over, both arms hang again and the robot software is stopped. There is no desk travel while the motors are on.
+  At any other height, also the normal one, the first camera check refuses before the first prompt. Do not correct the
+  height then: stop the robot software first. The static table config stays the fitted 247 mm value; any unrelated table
+  height is refused as an unknown/mixed model.
+- The near desk edge in `config/static_scene.yaml` is confirmed (`measured: true`). **Today it is not:** `x_near: 0.100`
+  is provisional, so preflight refuses, and the path code refuses as well.
+
+### The desk travel by hand is not checked by software
+
+Both the way down before the run and the way up after it happen with the motors off. The software does not see or
+verify them. In the model, with the edge at 100 mm, the desk passes the hanging right arm with 22.7 mm of room and the
+left arm with 36.3 mm. That is under the 40 mm limit, so `desk_sweep()` still refuses such travel with the motors on
+and its limit is unchanged. By hand, one person watches both arms along the whole way and stops the desk if an arm is
+closer than expected, swings or touches.
+
+The run does not call `desk_sweep()`, because it contains no desk travel to check. If somebody moves the desk anyway,
+the live camera check cancels the move and ends the run. It cannot stop the desk.
+
+### What is lost by not seeing the desk go down in the run
+
+Before, one run saw the desk at both heights with the same camera, so a constant camera error cancelled out in the
+80 to 120 mm drop. Now the drop is measured against the saved normal height. This is what covers it:
+
+- five fresh live frames must be 80 to 120 mm below the saved normal height, and within 5 mm of the saved low height,
+  both with scatter, on the fitted plane and on the central patch, with the tilt changed by 1 degree at most;
+- the saved setup must have the same camera calibration, arm model and camera settings;
+- the operator confirms 846 mm on the desk display, which does not depend on the camera;
+- the home stop has more than 130 mm of predicted room, and its ruler readings do not depend on the camera. A camera
+  height error above 10 mm shows there, before the arm goes closer.
+
+What stays open: a camera moved since the setup in a way that still shows both the right height and tilt. A sideways
+shift is such a case. If the camera, head or desk was touched, initialize the desk again. The software also cannot see
+whether the desk moved between switching the motors on and pressing Start. Only the operator's answer covers that.
 
 ## Sequence
 
-1. **Normal-height look and plan, arm hanging.** Five camera frames measure the table
-   and a central patch; both must agree within 5 mm and with the 247 mm normal height
-   (allowing observed scatter), with tilt below 2°, plane rms below 4 mm and stable
-   slope. One visible remote is located from a fresh capture and a top-down
-   observation pose 75 mm above it is solved.
-2. **Whole path shown before moving.** Outbound legs `unfold`, `edge`, `above_home`,
-   `home`, `approach`; return legs `back_to_home`, `raise`, `back_over_edge`, `fold`,
-   `lower` are the exact reverse. Every leg is checked for speed and acceleration,
-   held-command continuity, both arms paired in MoveIt, command and settled encoder
-   limits (including the 1.533 rad J3 settled cap), every fit A, B and AB with the
-   observed start residual carried as a stress case, and the hanging arms clear the
-   whole volume swept by a 0 to 120 mm desk drop. A minimum predicted room of 40 mm
-   (the transit clearance) is required everywhere.
-3. **Lower the desk.** The operator sets the desk display to 846 mm (100 mm lower); the camera must confirm a drop of
-   80 to 120 mm, including observed scatter, on both the plane and the central patch,
-   and the desk must stay still. Each stop requires five new valid frames from the
-   expected calibrated camera; an unobstructed local patch and calibration identity
-   are enforced before and during this check.
+1. **Low desk first.** Before any prompt, five camera frames must show the desk at the saved low height (see above). From
+   then on every live check keeps the desk inside a 5 mm window, also while waiting for an answer.
+2. **Confirm.** The operator confirms the display at 846 mm, lowered before the motors were switched on. Anything else is
+   a Stop.
+3. **Whole path shown before moving.** One visible remote is located from a fresh capture and a top-down observation pose
+   75 mm above it is solved, on the low desk where it lies. Outbound legs `unfold`, `edge`, `above_home`, `home`,
+   `approach`; return legs `back_to_home`, `raise`, `back_over_edge`, `fold`, `lower` are the exact reverse. Every leg is
+   checked for speed and acceleration, held-command continuity, both arms paired in MoveIt, command and settled encoder
+   limits (including the 1.533 rad J3 settled cap) and every fit A, B and AB with the observed start residual carried as
+   a stress case. The desk is taken at its highest observed point plus 5 mm. A minimum predicted room of 40 mm (the
+   transit clearance) is required everywhere, also for the hanging right arm.
 4. **GO home.** The arm moves only to home and holds. Studio then waits at least
    0.5 s and reads five simultaneous stationary samples of both arms' feedback, held
    references and output, and both jaw openings. It saves the resting left encoder
@@ -90,7 +107,7 @@ limits.
    asks for three more readings.
 6. **Return, separately.** Whether the readings passed or not, one more GO runs the
    exact reverse path to hanging. A miss does not allow approach. Stop at any point
-   stops; there is no automatic return, and the desk must stay low.
+   stops; there is no automatic return, and nobody moves the desk while the motors are on.
 
 **Pass rule, fixed before the run:** all six readings (home and approach, three points
 each) within 10 mm of the corrected prediction. A pass saves `within_tolerance`; a
@@ -102,7 +119,30 @@ Evidence is written after every step to
 postures, predictions, readings, errors, table summaries and completed legs. No room
 photos are stored by this worker.
 
-## Offline result on capture 20261228_022056
+## Offline result with the desk low from the start
+
+From `scripts/check_air_approach.py`: near edge 100 mm (**provisional**), the starting posture of 28 December and the
+remote of capture 20261228_022056 moved down with the desk. No capture with the desk low and the remote on it exists yet.
+The smallest predicted room per leg in mm, lowest of fits A, B and AB, against the desk plus 5 mm:
+
+| leg, and its way back | desk top 142 mm | 147 mm | 152 mm |
+|---|---:|---:|---:|
+| unfold, lower | 78.89 | 78.89 | 78.89 |
+| edge, fold | 119.82 | 115.14 | 110.47 |
+| above_home, back_over_edge | 198.11 | 193.11 | 188.11 |
+| home, raise | 141.56 | 136.56 | 131.56 |
+| approach, back_to_home | 74.38 | 74.44 | 75.40 |
+| hanging left arm | 78.97 | 78.97 | 78.97 |
+| hanging right arm | 65.36 | 64.75 | 64.40 |
+
+Paired MoveIt states checked: 7668, 7689 and 8830. Smallest stress room 75.55 mm, smallest stress joint margin
+0.0266 rad, largest settled J3 1.394 rad. Expected ruler heights at a 147 mm desk: home outer 147.5, inner 147.5,
+motor 274.0 mm; approach outer 82.3, inner 82.4, motor 208.8 mm. The page shows the prediction for the measured posture.
+
+## Earlier result with the desk lowered during the run (replaced)
+
+Near edge 161 mm, capture 20261228_022056. Kept as history. The run no longer works this way.
+
 
 The captured starting posture (simultaneous controller sample of 28 December) and the
 remote in that capture were planned at two desk heights with the corrected hand. Both
@@ -140,11 +180,12 @@ bound on tracking during motion.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
-  leg, wrong desk height (247, 196.6, 167.01, 125, NaN), missing reading, reading just
+  leg, wrong desk height at the start (247, 196.6, 167.01, 152.1, 141.9, 125, NaN), desk
+  moving or rising before and during the legs, missing or wrong saved setup, missing
+  confirmation, unconfirmed near edge, missing reading, reading just
   outside 10 mm at home or approach, discontinuity and non-mirrored return, jaw and arm
-  bounds, paired fixtures. Exact reverse and synthetic saved predictions:
-  home outer 147.5, inner 147.5, motor 274.0 mm; approach outer 182.9, inner 182.9,
-  motor 309.4 mm at a 147 mm desk.
+  bounds, paired fixtures. Exact reverse and the
+  predictions above.
 - Loopback Studio HTTP test: each air stage accepts only its typed answer and token;
   Stop at desk, home, read_home, approach, read_approach and return leaves the phase
   stopped and the pickup lock intact. Ordinary GO is refused in this mode.
@@ -166,12 +207,13 @@ bound on tracking during motion.
   wrong calibration or a mixed model cause a refusal, not a retry. The guard proves
   frame freshness and calibration consistency, not per-frame exposure controls or
   physical lateral alignment; markers and a fixed reference are still needed.
-- Desk travel must reach 80 mm or more below the normal height. If the desk cannot,
-  the check refuses before GO. If the normal-height camera check does not confirm the
-  247 mm table within 5 mm, end the check with the arm hanging. The earlier recorded
-  896 to 846 to 896 session only shows 50 mm and is not a full-travel proof; a new
-  single-session normal-lower-return capture and independent fixed-reference check
-  are still required (`docs/DESK_VERIFICATION.md`).
+- Finding the remote on the low desk was checked only by geometry: it stays well inside the camera picture. No picture of
+  it exists yet.
+- **After a Stop with the arm raised, Lower the arm refuses.** It plans for the normal 247 mm desk height. With the edge
+  at 100 mm it finds no way down from any raised pose of this check, and at the approach stop the hand is already below
+  that height. The arm keeps holding. The way out is by hand: one person supports the arm, then the arm power is switched
+  off (see "Stop, uncertainty and recovery"). A checked return for a low desk does not exist yet.
+- At the normal desk height the edge at 100 mm also refuses the unfold of pickup and bench runs. Nothing was relaxed.
 - A passing result is one measurement at two poses with the arm stationary. It does
   not validate grasps, descent, loaded hand deflection or any pickup.
 
@@ -238,7 +280,7 @@ bound on tracking during motion.
 
 ## Installing this change safely (after approval only)
 
-Both arms must be hanging, the desk low, and Studio and the robot software stopped.
+Both arms must be hanging and Studio and the robot software stopped.
 Do not mix old and new workers: the camera worker, Studio worker and Stop helper
 must be restarted together.
 

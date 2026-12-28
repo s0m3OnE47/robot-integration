@@ -61,8 +61,9 @@ found when the air check starts.
   between readings also ends the session. You can refresh the same tab without losing the current step.
   The first measurement of a new setup retires the old one, so an unfinished repeat leaves the desk not initialized.
 - While it runs, no robot job can start, and it cannot start while one runs or while a Stop is not confirmed.
-- **The saved setup is not proof of where the desk is now.** The air check still needs the desk at 946 mm, one lowering to
-  846 mm in that run and the live camera check at both heights. It only no longer asks for the setup or for typed heights.
+- **The saved setup is not proof of where the desk is now.** The air check needs the desk at 846 mm before the
+  robot software is started, and checks that height live from its first look until the arm hangs again. Move the desk only
+  while the robot software is off and both arms hang, and watch both arms while it passes them.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
 
