@@ -201,10 +201,27 @@ bound on tracking during motion.
   of a Stop wait does not clear a move that was sent but never seen: that move
   stays open for ever and the latch stays too, because acceptance may come later.
 - **Documented safe recovery.** If the controller stays silent, press **Stop
-  robot** only when both arms hang or are supported. After the robot software is
-  confirmed off and both arms hang, Studio clears the latch because no motor can
-  move the arms; starting the robot software again switches the motors on where
+  robot** only when both arms hang or are supported. Studio clears the latch only
+  if the controller ended in order and its own log says that it switched off both
+  arms. That log shows the command, not the motors' answer. Ended or killed
+  software is no proof: the latch stays, and the way out is to start the robot
+  software and stop it again with both arms hanging. Starting the robot software again switches the motors on where
   the arms are. Do not cut arm power while an arm is raised: it goes limp and falls.
+- **Arm power already off.** Only for power that was cut by hand. `POST
+  /api/real/power_off` with exactly `{"confirm": {"power_off": true,
+  "both_hang_empty": true}, "since": <real.latch_since>}` clears that one Stop.
+  `since` ties the two answers to the Stop on the page: a Stop pressed meanwhile
+  renews it, and the old answer is refused. 200 means cleared; 409 gives the reason
+  and the Stop stays open. It is refused while Studio has a job, a run, a Stop in
+  progress or a live Stop helper; while the robot unit is not surely inactive or has
+  a queued start; while any robot program runs (controller, MoveIt of the robot,
+  launch, robot script, calibration, Stop helper, another Studio); while a CAN packet
+  counter moves within half a second; and when any of this cannot be read. A Studio
+  start of the robot software waits until the check is over. Nothing is sent on ROS or
+  CAN and nothing is started or ended. `held` on `/api/robot/stop` never clears a Stop
+  by itself. Software cannot see the power switch: this trusts the operator's two
+  answers, so the page asks them one by one and stores neither. A Stop helper that
+  still runs without a controller keeps this refused; Studio does not end it here.
 - **Fallback.** `scripts/estop.py` (and `scripts/stop.sh`) now always sends a
   cancel-all, uses the action-status QoS profile and waits for the same proof
   before reporting success. A non-zero exit means "not confirmed", not "nothing to

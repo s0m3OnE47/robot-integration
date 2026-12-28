@@ -82,12 +82,20 @@ and live motor-bus traffic. A reply, a cancel count or a shorter wait is never a
 arrives, the page says "Stop not confirmed", keeps STOP and Esc available, refuses any new run or GO, and remembers the
 doubt in `stop_latch.json` across a Studio restart. Closing the browser tab, losing the Stop helper or losing the
 worker also triggers a Stop. If the controller stays silent, press **Stop robot** only when both arms hang or are
-supported; once the robot software is off and both arms hang, press Stop again to clear the latch. It is a software
+supported; Studio clears the latch only if the controller then reports that it switched off both arms. It is a software
 stop and does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
 
 **Start robot** and **Stop robot** in the same window do only step 1. The robot software runs as its own background unit
 (`openarm-robot`), so the motors keep holding when the Studio restarts. Stopping makes both arms limp: it is refused while
-an arm is raised or a robot job runs. Its log is `outputs/studio/robot.log`.
+an arm is raised or a robot job runs. Studio calls the arms limp only if the controller's own log says that it switched
+off both arms. After a crash or a kill it says "Motors not confirmed off". Its log is `outputs/studio/robot.log`.
+
+**Clear the open Stop** is the way out when somebody already switched the arm power off by hand, so no controller can
+prove anything any more. The button shows only while a Stop is open and the robot software is off. It asks two separate
+questions: is the arm power physically off, and do both arms hang freely with nothing in either gripper. Studio then
+only looks (user unit, processes, CAN packet counters) and keeps the Stop open if anything still runs, moves or cannot
+be read. It never starts, drives or asks a motor, and it opens no other lock: the pickup lock and an object that may
+still be held stay as they were. Do not use it while the arm power is on. Contract: `docs/AIR_OBSERVATION.md`.
 
 Tested offline with simulated controllers and fake feedback only (including the 28 review Stop cases and camera
 failure tests). Real stopping time, stopping distance and real controller late acceptance have not been measured:

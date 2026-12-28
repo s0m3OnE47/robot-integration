@@ -20,8 +20,9 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
+from studio import power_off
 from studio.desk import BUSY as DESK_BUSY, DeskControl
-from studio.real_pick import RealPick, dry_run_ok, hardware
+from studio.real_pick import POWER_OFF, RealPick, dry_run_ok, hardware
 from studio.robot import Robot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -393,11 +394,38 @@ class Engine:
 
     def stop_robot(self) -> None:
         try:
-            self.robot.stop()
+            proved = self.robot.stop()
         except RuntimeError:                                # the page shows robot.note
             return
-        if self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
+        # Ended software is no proof: an unconfirmed Stop stays open until the controller switched both arms off.
+        if proved is True and self.robot.status(True)["state"] == "off" and hasattr(self.real, "note_robot_off"):
             self.real.note_robot_off()
+
+    def power_already_off(self, confirm: Any, since: Any) -> str:
+        """Clear an open Stop when the arm power was cut by hand, so no controller can prove anything any more.
+
+        Returns why not, or nothing. The motors are neither started nor asked; every doubt keeps the Stop open."""
+        if not isinstance(confirm, dict) or set(confirm) != set(POWER_OFF) or any(v is not True for v in confirm.values()):
+            return "Confirm both points: the arm power is off, and both arms hang empty"
+        if not self.robot.lock.acquire(blocking=False):      # held until the end, so no start can slip in
+            return "The robot software is starting or stopping. Wait until it is off"
+        try:
+            def doubt() -> str:
+                if self.busy or not self.jobs.empty():
+                    return "Studio is still working on a job. Wait until it is done"
+                if self.robot.stopping or self.robot.status(True)["state"] != "off":
+                    return "The robot software is not off. Use Stop robot"
+                return self.real.not_recoverable(since)
+
+            why = doubt() or power_off.look() or doubt() or self.real.note_power_off(since)
+            if not why:
+                self.robot.note = ""                         # it told the user to start the motors for a proof
+        except Exception as e:  # noqa: BLE001 - any surprise keeps the Stop open
+            why = f"The check failed ({type(e).__name__})"
+        finally:
+            self.robot.lock.release()
+        self.log(f"[robot] arm power already off, confirmed by the operator: {why or 'open Stop cleared'}")
+        return why
 
     def _mark_failed(self, e: Exception) -> None:
         with self.lock:
