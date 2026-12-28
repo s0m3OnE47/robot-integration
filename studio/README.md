@@ -36,9 +36,9 @@ before **First approach in the air**. Nothing in it moves the arm or the desk: y
 
 1. Load the models, so that the camera is live. The 3D tab does not have to be open.
 2. Tick the three boxes: the desk path is clear, both arms hang empty and still, no robot job runs. The heights show only then.
-3. Desk display **946 mm**, press **Measure**.
-4. Desk display **846 mm**, press **Measure**. Two separate measurements run by themselves. Do not move the desk.
-5. Back to **946 mm**, press **Measure**. The page shows "Desk is initialized".
+3. Desk display **946 mm**, press the measure button.
+4. Desk display **846 mm**, press the measure button. Two separate measurements run by themselves. Do not move the desk.
+5. Back to **946 mm**, press the measure button. The page says "Done. The desk is initialized and saved."
 
 After that the button says **Reinitialize desk**. The setup stays saved after closing the page, restarting the Studio or
 restarting the computer. Do it again only when the page says the saved setup cannot be used (the camera calibration

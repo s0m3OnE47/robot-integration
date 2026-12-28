@@ -9,6 +9,7 @@
 #dkSaved[data-state=valid] b{color:var(--teal)}
 #dkSaved[data-state=invalid] b{color:var(--red)}
 #dkSteps{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px;padding:0}
+#dkSteps[hidden]{display:none}
 #dkSteps li{border-top:3px solid var(--line);padding-top:6px;color:var(--mute)}
 #dkSteps b{display:block;font-size:14px;font-variant-numeric:tabular-nums}
 #dkSteps span{font-size:12px}

@@ -486,6 +486,8 @@ def test_page_has_every_part_and_hides_heights_until_confirmed():
         assert f'id="{i}"' in html, i
     assert set(re.findall(r'data-d="(\w+)"', html)) == set(desk.CONFIRM)
     box = html[html.index('<dialog id="desk"'):html.index('<dialog id="rp"')]
+    assert re.search(r'id="dkSteps"[^>]*hidden', box) and "946" not in box and "846" not in box
+    assert "$('dkSteps').hidden = !on" in js
     assert re.search(r'id="dkRun"[^>]*hidden', box) and "STOP ARM" in box and "Cancel setup" in box
     assert "type=\"number\"" not in box                           # nothing to type in
     assert "$('stop').click()" in js and "S?.desk?.active" in (ROOT / "studio/static/app.js").read_text()

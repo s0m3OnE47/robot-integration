@@ -21,6 +21,7 @@ import pytest
 REAL = re.compile(r"\bsudo\b|teardown\.sh|openarm_pick\.zsh|\bsystemd-run\b|\bsystemctl\b|openarm-can-|\bip link set\b|\bcan(send|gen|play)\b|(^|/)ssh ")
 
 REAL_LIVE = "/dev/shm/openarm_studio"
+REAL_DESK = os.path.expanduser("~/.local/state/openarm-studio")     # the saved desk setup
 TOUCHED = []
 WATCHED = {"open", "os.remove", "os.rename", "os.rmdir", "os.mkdir", "os.utime", "os.truncate", "os.link", "os.symlink",
            "os.chmod", "os.listdir", "os.scandir", "shutil.rmtree"}
@@ -30,7 +31,7 @@ def in_real_live(path):
     if not isinstance(path, (str, bytes, os.PathLike)):
         return False
     path = os.path.abspath(os.fsdecode(path))
-    return path == REAL_LIVE or path.startswith(REAL_LIVE + "/")
+    return any(path == real or path.startswith(real + "/") for real in (REAL_LIVE, REAL_DESK))
 
 
 def _guard_live(event, args):
@@ -41,7 +42,9 @@ def _guard_live(event, args):
 
 os.environ["OPENARM_NO_MOTION"] = "1"
 os.environ["OPENARM_STUDIO_LIVE"] = tempfile.mkdtemp(prefix="openarm-tests-live-")
-atexit.register(shutil.rmtree, os.environ["OPENARM_STUDIO_LIVE"], ignore_errors=True)
+os.environ["OPENARM_DESK_STATE"] = tempfile.mkdtemp(prefix="openarm-tests-desk-")
+for _tmp in ("OPENARM_STUDIO_LIVE", "OPENARM_DESK_STATE"):
+    atexit.register(shutil.rmtree, os.environ[_tmp], ignore_errors=True)
 sys.addaudithook(_guard_live)
 
 

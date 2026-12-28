@@ -34,7 +34,7 @@ function render() {
   text('dkT', had && !on ? 'Reinitialize desk' : 'Initialize desk');
 
   $('dkSaved').dataset.state = s.state;
-  text('dkSavedT', {valid: 'Saved and ready', missing: 'Not saved yet', invalid: 'Saved, but cannot be used', running: 'Being replaced'}[s.state]);
+  text('dkSavedT', {valid: 'Saved and ready', missing: 'Not saved yet', invalid: 'Saved, but cannot be used', running: 'In progress'}[s.state]);
   text('dkSavedN', s.state === 'valid'
     ? `${s.normal_mm} mm normal, ${s.low_mm} mm low. Checked on ${when(s.created)}. You do not need to do this again.`
     : s.state === 'missing' ? 'Do this once. Studio keeps the result after a restart.'
@@ -44,6 +44,7 @@ function render() {
   text('dkNowN', on ? 'Nothing is saved until the last check passes.' : 'The saved setup does not tell where the desk is now. Each arm run checks that live.');
 
   $('dkAsk').hidden = on; $('dkRun').hidden = !on;
+  $('dkSteps').hidden = !on && D.state !== 'verified';           // no height before the path is confirmed clear
   const done = on ? D.step - 1 : D.state === 'verified' ? D.steps : 0;
   STEPS.forEach((_, i) => {
     const li = $('dkSteps').children[i];
@@ -60,7 +61,7 @@ function render() {
   const ended = !on && ['failed', 'cancelled', 'verified'].includes(D.state);
   $('dkEnd').hidden = !ended; $('dkEnd').className = D.state === 'verified' ? 'ok' : 'err';
   if (ended) text('dkEnd', D.state === 'verified' ? 'Done. The desk is initialized and saved.'
-    : [D.state === 'failed' ? 'Setup did not pass.' : 'Setup cancelled. Nothing new was saved.', D.error ? D.error + '.' : '', D.state === 'failed' ? 'Start again at 946 mm.' : ''].filter(Boolean).join(' '));
+    : [D.state === 'failed' ? 'Setup did not pass.' : 'Setup cancelled. Nothing new was saved.', D.error ? D.error + '.' : '', D.state === 'failed' ? 'Start again from the beginning.' : ''].filter(Boolean).join(' '));
   text('dkBlock', !on && D.blocked ? D.blocked + '.' : '');
   text('dkLost', lost ? 'Studio is not answering. This page may be out of date.' : '');
 
