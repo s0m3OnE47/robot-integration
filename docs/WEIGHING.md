@@ -310,6 +310,17 @@ OPENARM_NO_MOTION=1 /usr/bin/python3 scripts/weight_benchmark.py
 
 ### Full suite
 
-Results against `64f3f88` are in the delivery message and under
-`weigh/evidence/tests.branch.ros-sourced.txt` (baseline
-`weigh/baseline/tests.ros-sourced.64f3f88.txt`).
+Same commands and environment as the baseline runs of `64f3f88` (plain `tests` directory,
+`OPENARM_NO_MOTION=1`, ROS domain 88 on localhost where ROS is sourced):
+
+| Run | `64f3f88` baseline | `470f625` (this branch) |
+|---|---|---|
+| ROS sourced | 950 passed, 13 skipped, 4 errors, 20 subtests (281 s) | **1010 passed, 13 skipped, 4 errors, 20 subtests** (325 s) |
+| System Python | 934 passed, 29 skipped, 4 errors, 20 subtests (281 s) | **994 passed, 29 skipped, 4 errors, 20 subtests** (309 s) |
+
+The 4 errors in every run are the same collection errors as before, from optional packages
+missing on this machine: `tests/test_ffs_depth.py`, `tests/test_health_vision.py` and
+`tests/test_trt_backends.py` need `torch`; `tests/test_zero_ui.py` needs `PySide6.QtTest`.
+The difference of +60 passed is the three new test files (26 + 20 + 14). Outputs:
+`weigh/evidence/tests.branch.ros-sourced.txt`, `weigh/evidence/tests.branch.system-python.txt`;
+baselines in `weigh/baseline/`.
