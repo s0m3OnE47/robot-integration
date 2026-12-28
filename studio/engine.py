@@ -403,6 +403,9 @@ class Engine:
         Each step is skipped when it is already done. Nothing moves without a GO, and Stop works in every step."""
         real = self.real
         try:
+            if mode == "weigh":
+                self.weight.run()
+                return
             if mode not in ("lower", "marker"):
                 from pipeline.pickup_guard import require_pickup
                 require_pickup("left")

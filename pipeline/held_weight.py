@@ -195,10 +195,14 @@ def held_weight(model, loaded, empty=None, *, pose, centre=(0, 0, 0), fit=None, 
         sink = sag_mm(model, sample.q, kg, centre)
     except ValueError:
         return unavailable("unreliable", "Unstable sag prediction")
+    # An empty hand or an over-limit reading is not a calibrated weight, so the
+    # calibration range does not apply to it.
+    outside = bool(fit and state in ("ok", "heavy", "too light to weigh")
+                   and not fit["low_g"] <= value <= fit["high_g"])
     return dict(state=state, reason=why, grams=round(value), plus_minus_g=half, raw_g=raw,
                 upper_g=int(np.ceil(upper * 1000)), extra_sag_mm=round(sink, 1),
                 used=used, pose=pose, precise=precise, referenced=empty is not None,
                 temperature_c=None if sample.temperature is None else float(max(sample.temperature)),
-                calibrated=bool(fit), outside_range=bool(fit and not fit["low_g"] <= value <= fit["high_g"]),
+                calibrated=bool(fit), outside_range=outside,
                 motors=motor_rows(sample.tau, need, sample.temperature), most_loaded=f"J{tight+1}",
                 rated_limit_kg=capacity, limiting=f"J{np.argmin(caps)+1}", limit_kg=limit)

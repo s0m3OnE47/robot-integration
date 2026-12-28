@@ -42,6 +42,7 @@ MODES = {
     "approach": ("Approach only", []),
     "full": ("Full pickup", []),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
+    "weigh": ("Weigh the object", []),
     "marker": ("Measure the arm", ["scripts/fiducial_calib.py", "collect"]),
 }
 
@@ -195,7 +196,7 @@ class RealPick:
     def requirements(self, run: Dict[str, Any], mode: str = "full") -> List[Dict[str, Any]]:
         if time.time() - self._hw[0] > 1.5:
             self._hw = (time.time(), self.checks())
-        if mode in ("lower", "marker"):
+        if mode in ("lower", "marker", "weigh"):
             return self._hw[1]
         rows = self._hw[1] + [dry_run_ok(run, name=self.name)]
         if why := pickup_guard.refusal():
@@ -213,7 +214,7 @@ class RealPick:
             return "confirm all three safety points first"
         self._hw = (0.0, [])                                 # look again, not at the cached answer
         rows = self.requirements(run, mode)
-        if mode == "lower" and any(r.get("auto") and not r["ok"] for r in rows):
+        if mode in ("lower", "weigh") and any(r.get("auto") and not r["ok"] for r in rows):
             return NOT_HELD
         return next((r["fix"] for r in rows if not r["ok"] and not r.get("auto")), None)
 
@@ -245,6 +246,7 @@ class RealPick:
         self.stopped = self.touched = False
         self.name = object_name(name)
         self.needs_preview = False
+        self.weigh_result = None
         self.set(phase="starting", mode=mode, message="Starting", lines=[], name=self.name, target=None)
 
     def say(self, message: str) -> None:
@@ -269,6 +271,11 @@ class RealPick:
             if why := pickup_guard.refusal():
                 self.fail(why)
                 return False
+        if mode == "weigh":
+            from scripts.weigh_object import permitted
+            if not permitted() or not args:
+                self.fail("Supervised weighing disabled")
+                return False
         if mode in ("approach", "full"):
             args = pickup_args(mode, self.name)
         self.set(message="Connecting the Stop button to the arm")
@@ -284,6 +291,7 @@ class RealPick:
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                              start_new_session=True)
             self.set(phase="checking", message="Checking the left elbow. The arm is not moving" if mode == "elbow"
+                     else "Checking the weighing session. The arm is still" if mode == "weigh"
                      else "Checking the camera and planning the poses. The arm is not moving" if mode == "marker"
                      else "Checking, capturing and planning. The arm is not moving")
             for line in self.proc.stdout:
@@ -301,6 +309,7 @@ class RealPick:
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
                 self.set(phase="done", message={
+                    "weigh": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result"),
                     "marker": next((x.strip() for x in reversed(self.state["lines"]) if "RESULT: " in x), "No result")
                     + " Take the block away, then lower the arm.",
                     "approach": f"The arm is holding above the {self.name}", "lower": "The arm is down",
@@ -322,6 +331,9 @@ class RealPick:
         return code == 0 and not self.stopped
 
     def _line(self, line: str) -> None:
+        if self.state["mode"] == "weigh" and line.startswith("WEIGH_RESULT "):
+            self.weigh_result = json.loads(line.split(" ", 1)[1])
+            return
         if line.startswith("STUDIO_TARGET "):
             target = json.loads(line.split(" ", 1)[1])
             if target["name"] != self.name or not re.fullmatch(r"[0-9]{8}_[0-9]{6}", target["token"]):
@@ -331,7 +343,7 @@ class RealPick:
         self.log(f"[arm] {line}")
         self.state["lines"] = (self.state["lines"] + [line])[-300:]
         self.bump()
-        marker = self.state["mode"] == "marker" and "elbow" not in line
+        marker = self.state["mode"] in ("marker", "weigh") and "elbow" not in line
         if "Type GO and press Enter" in line and (self.state["phase"] == "checking" or marker):
             self.asks += 1
             ask, p, wait = self.asks, self.proc, BLOCK_S if marker else GO_S
@@ -361,7 +373,7 @@ class RealPick:
                 return bad
             if self.helper is None or self.helper.poll() is not None:
                 return "the Stop button lost its connection to the arm. Start again"
-            close = "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
+            close = self.state["mode"] == "marker" and "The gripper closes" in self.state["message"] and type(grip) in (int, float) and 0 < grip < 100
             elbow = any("elbow will bend" in x for x in self.state["lines"][-3:])
             self.touched = True                              # all of this before the answer: the next question can come at once
             self.state.update(phase="moving", raised=self.state["raised"] or not elbow, message=(

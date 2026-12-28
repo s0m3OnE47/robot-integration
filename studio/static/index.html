@@ -6,6 +6,7 @@
 <title>OpenArm Studio</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="weight.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -13,6 +14,7 @@
   <h1>OpenArm Studio</h1>
   <span class="safe" id="safe">Arm not moving</span>
   <div id="services"></div>
+  <button type="button" id="weightOpen">Weight</button>
   <form id="run">
     <label for="prompt">Object</label>
     <input id="prompt" value="remote control" maxlength="80" autocomplete="off" spellcheck="false">
@@ -49,20 +51,24 @@
     <div id="detail"></div>
   </aside>
 </main>
+<dialog id="weight" aria-labelledby="wtTitle"></dialog>
 <dialog id="rp" aria-labelledby="rpT">
-  <h2 id="rpT">Pick up the <span data-object></span> for real</h2>
-  <p>One press on Start does it all: robot software, live dry run, a fresh measurement and the plan. The left arm moves at 5 % speed, and only after you press GO.</p>
+  <h2 id="rpT"><span id="pickTitle">Pick up the <span data-object></span> for real</span><span id="weighTitle" hidden></span></h2>
+  <p id="pickInfo">One press on Start does it all: robot software, live dry run, a fresh measurement and the plan. The left arm moves at 5 % speed, and only after you press GO.</p>
   <h3>Robot software</h3>
   <div class="row" id="rob"><span id="robT" role="status"></span><button type="button" id="robB"></button></div>
   <h3>Steps</h3>
   <ul id="req"></ul>
   <div id="rpForm">
+    <p id="weighInfo" hidden></p>
+    <div id="pickOptions">
     <h3>Move</h3>
     <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the <span data-object></span>. Do this on the first real run</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the <span data-object></span>, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
     <label class="opt"><input type="radio" name="mode" value="marker"> <span><b>Measure the arm</b>, with the printed marker block. About 5 minutes, and it asks for GO four times. The result is only saved, not applied</span></label>
     <p>If the left elbow rests on its stop, it first bends about 4° so a move can be planned. That has its own GO.</p>
+    </div>
     <h3>Safety</h3>
     <label class="opt"><input type="checkbox" data-c="clear"> <span>Hands, cables and people are out of the arm's reach</span></label>
     <label class="opt"><input type="checkbox" data-c="beside"> <span>I am beside the arm and watching it</span></label>
@@ -84,5 +90,6 @@
 </dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
+<script type="module" src="weight.js"></script>
 </body>
 </html>
