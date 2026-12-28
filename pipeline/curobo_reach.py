@@ -342,7 +342,9 @@ class CuroboReach:
                   solvers: Optional[Sequence[str]] = None) -> Dict[str, int]:
         """Table cuboid (top at ``table_top_z``), camera head boxes, scene voxels minus the target,
         and ``extra_cuboids`` (exact solids such as a box's walls; ``{"name", "dims", "pose"}``)."""
-        t = dict(x_near=0.161, x_far=1.00, y_min=-0.70, y_max=0.70, thickness=0.15)
+        from .table_guard import desk_table
+
+        t = {k: float(v) for k, v in desk_table().items() if k in ("x_near", "x_far", "y_min", "y_max", "thickness")}
         t.update(table or {})
         cub = [{"name": "table", "dims": [t["x_far"] - t["x_near"], t["y_max"] - t["y_min"], t["thickness"]],
                 "pose": [(t["x_near"] + t["x_far"]) / 2, (t["y_min"] + t["y_max"]) / 2,

@@ -351,12 +351,166 @@ def _balanced_blocks(text: str, marker: str):
         pos = k + 1
 
 
+# One pose is (position xyz, unit quaternion xyzw). Plain Python: preflight must not depend on more than ROS.
+IDENTITY = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+SAME_TF = 1e-6             # the running model and live tf must give the same transform (m, and per quaternion part)
+
+
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def _rotate(q, v):
+    return _qmul(_qmul(q, (*v, 0.0)), (-q[0], -q[1], -q[2], q[3]))[:3]
+
+
+def compose(a, b):
+    """Pose ``b``, given in the frame ``a`` places, in the frame ``a`` is given in."""
+    return tuple(x + y for x, y in zip(a[0], _rotate(a[1], b[0]))), _qmul(a[1], b[1])
+
+
+def inverse(a):
+    q = (-a[1][0], -a[1][1], -a[1][2], a[1][3])
+    return tuple(-x for x in _rotate(q, a[0])), q
+
+
+def checked_pose(xyz, quat, label: str):
+    """The pose as floats. ValueError unless it is finite with a unit quaternion."""
+    xyz, quat = tuple(float(v) for v in xyz), tuple(float(v) for v in quat)
+    if len(xyz) != 3 or len(quat) != 4 or not all(math.isfinite(v) for v in xyz + quat):
+        raise ValueError(f"{label}: position or orientation is not finite")
+    norm = math.sqrt(sum(v * v for v in quat))
+    if abs(norm - 1.0) > 1e-4:
+        raise ValueError(f"{label}: orientation is not a unit quaternion")
+    return xyz, tuple(v / norm for v in quat)
+
+
+def same_pose(a, b, tol: float = SAME_TF) -> bool:
+    sign = 1.0 if sum(x * y for x, y in zip(a[1], b[1])) >= 0 else -1.0
+    return (max(abs(x - y) for x, y in zip(a[0], b[0])) <= tol
+            and max(abs(x - sign * y) for x, y in zip(a[1], b[1])) <= tol)
+
+
+def fixed_joints(urdf: str) -> list[tuple]:
+    """(parent, child, pose) of every FIXED joint. A chain over a joint that can move is never found."""
+    import xml.etree.ElementTree as ET
+
+    def nums(el, key):
+        return [float(v) for v in ((el.get(key) if el is not None else None) or "0 0 0").split()]
+
+    out = []
+    for j in ET.fromstring(urdf).findall("joint"):
+        if j.get("type") != "fixed":
+            continue
+        origin = j.find("origin")
+        r, p, y = (v / 2 for v in nums(origin, "rpy"))
+        q = _qmul(_qmul((0.0, 0.0, math.sin(y), math.cos(y)), (0.0, math.sin(p), 0.0, math.cos(p))),
+                  (math.sin(r), 0.0, 0.0, math.cos(r)))
+        out.append((j.find("parent").get("link"), j.find("child").get("link"),
+                    checked_pose(nums(origin, "xyz"), q, f"joint {j.get('name')}")))
+    return out
+
+
+def fixed_transform(edges: list[tuple], frame: str, body: str, source: str):
+    """(pose of ``body`` in ``frame``, links on the way), walking up from the body. ValueError if not proven."""
+    pose, link, chain = IDENTITY, body, [body]
+    while link != frame:
+        up = [e for e in edges if e[1] == link]
+        if not up:
+            raise ValueError(f"no fixed transform from frame {frame!r} to {body!r} in {source}")
+        if any(e[0] != up[0][0] or not same_pose(e[2], up[0][2]) for e in up):
+            raise ValueError(f"{source} gives conflicting transforms for {link!r}")
+        pose, link = compose(up[0][2], pose), up[0][0]
+        if link in chain:
+            raise ValueError(f"{source} has a loop at {link!r}")
+        chain.append(link)
+    return pose, chain
+
+
+def verified_transform(frame: str, body: str, live: dict):
+    """Pose of ``body`` in ``frame``, proven twice: fixed joints of the running model AND live static tf.
+
+    A frame name alone proves nothing. ValueError when either source is missing, stale, or conflicting,
+    when the two disagree, or when any link on the way is also published as moving.
+    """
+    models = sorted(set(live["models"]))
+    if not models or not live["model_publishers"]:
+        raise ValueError("the running model (/robot_description) is missing or its publisher is gone")
+    if not live["static"] or not live["static_publishers"]:
+        raise ValueError("live /tf_static is missing or its publisher is gone")
+    model, chain = fixed_transform(fixed_joints(models[0]), frame, body, "the running model")
+    for other in models[1:]:
+        if not same_pose(model, fixed_transform(fixed_joints(other), frame, body, "the running model")[0]):
+            raise ValueError("two running models give conflicting transforms")
+    static = [(p, c, checked_pose(xyz, q, f"tf {p} to {c}")) for p, c, xyz, q in live["static"]]
+    tf, tf_chain = fixed_transform(static, frame, body, "live /tf_static")
+    moving = sorted(((set(chain) | set(tf_chain)) - {frame}) & set(live["moving"]))
+    if moving:
+        raise ValueError(f"{', '.join(moving)} is also published on /tf as moving")
+    if not same_pose(model, tf):
+        raise ValueError(f"the running model places {body!r} in {frame!r} at {model}, live tf at {tf}")
+    return model
+
+
+def read_live_frames(timeout: float = 8.0, settle: float = 1.0) -> dict:
+    """What the running robot software says about its frames right now. Reads only.
+
+    Both topics are latched and a latched message comes only from a publisher that is alive. After the first
+    answers it listens ``settle`` seconds longer, so a second, conflicting publisher is seen too.
+    """
+    import rclpy
+    from rclpy.context import Context
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.node import Node
+    from rclpy.qos import DurabilityPolicy, QoSProfile
+    from std_msgs.msg import String
+    from tf2_msgs.msg import TFMessage
+
+    models: list[str] = []
+    static: list[tuple] = []
+    moving: set[str] = set()
+
+    def on_static(m):
+        for t in m.transforms:
+            p, q = t.transform.translation, t.transform.rotation
+            static.append((t.header.frame_id, t.child_frame_id, (p.x, p.y, p.z), (q.x, q.y, q.z, q.w)))
+
+    ctx = Context()
+    rclpy.init(context=ctx)
+    try:
+        node = Node("openarm_preflight_frames", context=ctx)
+        ex = SingleThreadedExecutor(context=ctx)
+        ex.add_node(node)
+        latched = QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        node.create_subscription(String, "/robot_description", lambda m: models.append(m.data), latched)
+        node.create_subscription(TFMessage, "/tf_static", on_static, latched)
+        node.create_subscription(TFMessage, "/tf", lambda m: moving.update(t.child_frame_id for t in m.transforms), 100)
+        end, done = time.monotonic() + timeout, None
+        while time.monotonic() < (end if done is None else done):
+            ex.spin_once(timeout_sec=0.05)
+            if done is None and models and static:
+                done = time.monotonic() + settle
+        out = dict(models=models, static=static, moving=moving,
+                   model_publishers=node.count_publishers("/robot_description"),
+                   static_publishers=node.count_publishers("/tf_static"))
+        ex.shutdown()
+        node.destroy_node()
+        return out
+    finally:
+        rclpy.shutdown(context=ctx)
+
+
 def parse_planning_scene_objects(text: str) -> list[dict]:
     """Parse world CollisionObject boxes from ``ros2 service call`` output.
 
     Deliberately strict: anything that does not prove frame, pose, orientation,
     box type and dimensions raises ValueError, so preflight fails closed instead
-    of accepting a substring match for the right object name.
+    of accepting a substring match for the right object name. ``position`` and
+    ``orientation`` are those of the box itself (object pose, then primitive pose)
+    in ``frame``, the frame the response names.
     """
     import re
 
@@ -369,6 +523,17 @@ def parse_planning_scene_objects(text: str) -> list[dict]:
             raise ValueError(f"non-finite {label}")
         return v
 
+    def pose(block: str, label: str):
+        mpos = re.search(r"position=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+)\)", block)
+        if not mpos:
+            raise ValueError(f"{label}: no pose position")
+        mquat = re.search(r"orientation=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+),"
+                          r"\s*w=([^,()]+)\)", block)
+        if not mquat:
+            raise ValueError(f"{label}: no pose orientation")
+        return checked_pose([number(x, "position") for x in mpos.groups()],
+                            [number(x, "orientation") for x in mquat.groups()], label)
+
     if "GetPlanningScene_Response" not in text and "PlanningScene(" not in text:
         raise ValueError("response is not a GetPlanningScene response")
     objects = []
@@ -376,35 +541,37 @@ def parse_planning_scene_objects(text: str) -> list[dict]:
         mid = re.search(r"\bid=['\"]([^'\"]+)['\"]", block)
         if not mid:
             raise ValueError("collision object has no id")
+        name = mid.group(1)
         mframe = re.search(r"\bframe_id=['\"]([^'\"]+)['\"]", block)
         if not mframe:
-            raise ValueError(f"{mid.group(1)}: no frame_id")
-        mop = re.search(r"\boperation=(\d+)", block)
-        if mop and int(mop.group(1)) != 0:
+            raise ValueError(f"{name}: no frame_id")
+        # ROS prints this byte field as b'\x00'
+        mop = re.search(r"\boperation=(?:b['\"]\\x([0-9a-f]{2})['\"]|(\d+))", block)
+        if not mop:
+            raise ValueError(f"{name}: no readable operation")
+        if int(mop.group(1) or "0", 16) or int(mop.group(2) or 0):
             continue                                    # not an ADD object
-        mpos = re.search(r"position=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+)\)", block)
-        if not mpos:
-            raise ValueError(f"{mid.group(1)}: no pose position")
-        position = tuple(number(x, "position") for x in mpos.groups())
-        mquat = re.search(r"orientation=[^()]*\(x=([^,()]+),\s*y=([^,()]+),\s*z=([^,()]+),"
-                          r"\s*w=([^,()]+)\)", block)
-        if not mquat:
-            raise ValueError(f"{mid.group(1)}: no pose orientation")
-        qx, qy, qz, qw = (number(x, "orientation") for x in mquat.groups())
-        if abs(qx) > 1e-4 or abs(qy) > 1e-4 or abs(qz) > 1e-4 or abs(abs(qw) - 1.0) > 1e-4:
-            raise ValueError(f"{mid.group(1)}: box orientation is not identity")
+        mpose = re.search(r"\bpose=", block)
+        own = _balanced_blocks(block[mpose.end():], "Pose(") if mpose else []
+        if not own:
+            raise ValueError(f"{name}: no pose position")
         prims = _balanced_blocks(block, "SolidPrimitive(")
         if len(prims) != 1:
-            raise ValueError(f"{mid.group(1)}: expected one box primitive, found {len(prims)}")
+            raise ValueError(f"{name}: expected one box primitive, found {len(prims)}")
+        mpp = re.search(r"\bprimitive_poses=\[([^\]]*)\]", block)
+        inner = _balanced_blocks(mpp.group(1), "Pose(") if mpp else []
+        if len(inner) != 1:
+            raise ValueError(f"{name}: expected one primitive pose, found {len(inner)}")
+        position, orientation = compose(pose(own[0], name), pose(inner[0], f"{name} primitive"))
         mtype = re.search(r"\btype=(\d+)", prims[0])
         mdims = re.search(r"\bdimensions=\[([^\]]+)\]", prims[0])
         if not mtype or int(mtype.group(1)) != 1 or not mdims:
-            raise ValueError(f"{mid.group(1)}: collision primitive is not a box")
+            raise ValueError(f"{name}: collision primitive is not a box")
         dims = [number(x, "dimension") for x in mdims.group(1).split(",") if x.strip()]
         if len(dims) != 3 or min(dims) <= 0:
-            raise ValueError(f"{mid.group(1)}: box dimensions are not three positive sizes")
-        objects.append(dict(id=mid.group(1), frame=mframe.group(1), position=position,
-                            orientation=(qx, qy, qz, qw), size=tuple(dims)))
+            raise ValueError(f"{name}: box dimensions are not three positive sizes")
+        objects.append(dict(id=name, frame=mframe.group(1), position=position,
+                            orientation=orientation, size=tuple(dims)))
     return objects
 
 
@@ -442,6 +609,23 @@ def check_collision_world() -> None:
         return
     if not scene.measured:
         fail("config/static_scene.yaml table extents are not marked measured")
+    # MoveIt answers in its planning frame, the root link of the model, whatever frame an object was sent in.
+    to_body = {scene.frame: IDENTITY}
+    live = None
+    for frame in sorted({obj["frame"] for obj in objects} - {scene.frame}):
+        try:
+            live = live or read_live_frames()
+            to_body[frame] = inverse(verified_transform(frame, scene.frame, live))
+        except Exception as e:  # noqa: BLE001
+            fail(f"cannot verify frame {frame!r} against {scene.frame!r}: {e}")
+            return
+        ok(f"frame {frame!r}: transform to {scene.frame!r} proven by the running model and live tf")
+    for obj in objects:
+        obj["position"], obj["orientation"] = compose(to_body[obj["frame"]], (obj["position"], obj["orientation"]))
+        qx, qy, qz, qw = obj["orientation"]
+        if abs(qx) > 1e-4 or abs(qy) > 1e-4 or abs(qz) > 1e-4 or abs(abs(qw) - 1.0) > 1e-4:
+            fail(f"{obj['id']}: box orientation is not identity in {scene.frame}")
+            return
     by_id: dict[str, list[dict]] = {}
     for obj in objects:
         by_id.setdefault(obj["id"], []).append(obj)
@@ -454,10 +638,6 @@ def check_collision_world() -> None:
             scene_ok = False
             continue
         obj = found[0]
-        if obj["frame"] != scene.frame:
-            fail(f"{box.id}: frame {obj['frame']!r} != {scene.frame!r}")
-            scene_ok = False
-            continue
         if max(abs(a - b) for a, b in zip(obj["position"], box.center)) > 1e-4:
             fail(f"{box.id}: position {obj['position']} does not match configured {box.center}")
             scene_ok = False

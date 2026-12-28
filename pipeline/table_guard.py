@@ -182,6 +182,18 @@ class StaticScene:
         return out
 
 
+def desk_table(path: Optional[Path] = None) -> Dict[str, Any]:
+    """The ``table`` block of ``config/static_scene.yaml``: the only place that says where the desk is."""
+    import yaml
+
+    return dict(yaml.safe_load(Path(path or DEFAULT_SCENE).read_text())["table"])
+
+
+def desk_box(top_z: float) -> Box:
+    """The configured desk with its top at ``top_z`` (a height the camera measured)."""
+    return StaticScene.from_dict({"table": {**desk_table(), "top_z": float(top_z)}}).table
+
+
 # ------------------------------------------------------------------ points
 
 

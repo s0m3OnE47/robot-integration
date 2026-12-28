@@ -597,27 +597,63 @@ def test_worker_target_refuses_wrong_calibration(tmp_path, monkeypatch):
 
 # ---------------------------------------------------------------- planning scene checks
 
-def _scene_text(scene, *, frame=None, boxes=None, operation=0, rotated=False, duplicate=False):
+def _pose_text(xyz, quat=(0.0, 0.0, 0.0, 1.0)):
+    return ("geometry_msgs.msg.Pose(position=geometry_msgs.msg.Point(x={}, y={}, z={}), "
+            "orientation=geometry_msgs.msg.Quaternion(x={}, y={}, z={}, w={}))".format(*xyz, *quat))
+
+
+def _scene_text(scene, *, frame=None, boxes=None, operation=0, rotated=False, duplicate=False, quat=None,
+                inner="[" + _pose_text((0.0, 0.0, 0.0)) + "]"):
+    """The exact text ``ros2 service call /get_planning_scene`` prints on Lyrical."""
     boxes = scene.boxes if boxes is None else boxes
     frame = scene.frame if frame is None else frame
+    quat = quat or (0.1 if rotated else 0.0, 0.0, 0.0, 1.0)
+    head = "header=std_msgs.msg.Header(stamp=builtin_interfaces.msg.Time(sec=0, nanosec=0), frame_id='{}')"
     objs = []
     for box in boxes:
-        cx, cy, cz = box.center
-        sx, sy, sz = box.size
         objs.append(
-            "moveit_msgs.msg.CollisionObject("
-            "header=std_msgs.msg.Header(stamp=builtin_interfaces.msg.Time(sec=1, nanosec=0), "
-            f"frame_id='{frame}'), "
-            f"pose=geometry_msgs.msg.Pose(position=geometry_msgs.msg.Point(x={cx}, y={cy}, z={cz}), "
-            f"orientation=geometry_msgs.msg.Quaternion(x={0.1 if rotated else 0.0}, y=0.0, z=0.0, w=1.0)), "
-            f"id='{box.id}', type=0, primitives=[moveit_msgs.msg.SolidPrimitive(type=1, "
-            f"dimensions=[{sx}, {sy}, {sz}])], operation={operation})"
-        )
+            f"moveit_msgs.msg.CollisionObject({head.format(frame)}, pose={_pose_text(box.center, quat)}, id='{box.id}', "
+            "type=object_recognition_msgs.msg.ObjectType(key='', db=''), primitives=[shape_msgs.msg.SolidPrimitive("
+            f"type=1, dimensions={[float(v) for v in box.size]}, polygon=geometry_msgs.msg.Polygon(points=[]))], "
+            f"primitive_poses={inner}, meshes=[], mesh_poses=[], planes=[], plane_poses=[], subframe_names=[], "
+            f"subframe_poses=[], operation=b'\\x{operation:02x}')")
     if duplicate and scene.boxes:
         objs.append(objs[0])
-    return ("requester: making request: moveit_msgs.srv.GetPlanningScene_Request()\n\nresponse:\n"
-            "moveit_msgs.srv.GetPlanningScene_Response(scene=moveit_msgs.msg.PlanningScene("
-            "name='', world=moveit_msgs.msg.WorldCollisionObjects(collision_objects=[" + ", ".join(objs) + "])))")
+    return ("requester: making request: moveit_msgs.srv.GetPlanningScene_Request("
+            "components=moveit_msgs.msg.PlanningSceneComponents(components=0))\n\nresponse:\n"
+            "moveit_msgs.srv.GetPlanningScene_Response(scene=moveit_msgs.msg.PlanningScene(name='', "
+            f"robot_state=moveit_msgs.msg.RobotState(joint_state=sensor_msgs.msg.JointState({head.format('')}, name=[], "
+            "position=[], velocity=[], effort=[]), attached_collision_objects=[], is_diff=False), "
+            "robot_model_name='openarm', world=moveit_msgs.msg.PlanningSceneWorld(collision_objects=["
+            + ", ".join(objs) + f"], octomap=octomap_msgs.msg.OctomapWithPose({head.format('')}, "
+            f"origin={_pose_text((0.0, 0.0, 0.0))}, octomap=octomap_msgs.msg.Octomap({head.format('')}, binary=False, "
+            "id='', resolution=0.0, data=[]))), is_diff=False))")
+
+
+def _urdf(xyz=(0.0, 0.0, 0.0), yaw=0.0, kind="fixed", parent="world"):
+    return (f"<robot name='r'><link name='{parent}'/><link name='openarm_body_link0'/><joint name='j' type='{kind}'>"
+            f"<parent link='{parent}'/><child link='openarm_body_link0'/>"
+            f"<origin xyz='{xyz[0]} {xyz[1]} {xyz[2]}' rpy='0 0 {yaw}'/></joint></robot>")
+
+
+def _frames(xyz=(0.0, 0.0, 0.0), yaw=0.0, **change):
+    """What the running system says when world -> body is this transform."""
+    q = (0.0, 0.0, float(np.sin(yaw / 2)), float(np.cos(yaw / 2)))
+    return {**dict(models=[_urdf(xyz, yaw)], static=[("world", "openarm_body_link0", tuple(xyz), q)],
+                   moving={"openarm_left_link1"}, model_publishers=1, static_publishers=1), **change}
+
+
+def _check_world(monkeypatch, text, frames):
+    def read():
+        if isinstance(frames, Exception):
+            raise frames
+        return frames
+
+    preflight.FAIL.clear(); preflight.WARN.clear()
+    monkeypatch.setattr(preflight.subprocess, "run", lambda *a, **k: NS(stdout=text, returncode=0))
+    monkeypatch.setattr(preflight, "read_live_frames", read)
+    preflight.check_collision_world()
+    return list(preflight.FAIL)
 
 
 def test_parse_planning_scene_strict_box_fields():
@@ -667,6 +703,102 @@ def test_check_collision_world_rejects_timeout_bad_response_and_wrong_geometry(m
         assert preflight.FAIL, name
         assert not preflight.WARN, name
         assert re.search(msg, " ".join(preflight.FAIL)), (name, preflight.FAIL)
+
+
+def test_collision_world_accepts_the_live_answer_in_the_planning_frame(monkeypatch):
+    """29 December: MoveIt answered in 'world'. The real model file and live tf both make it the body frame."""
+    scene = StaticScene.load()
+    model = (preflight.Path(preflight.__file__).parents[1] / "pipeline/model/openarm_v10_bimanual.urdf").read_text()
+    assert _check_world(monkeypatch, _scene_text(scene, frame="world"), _frames(models=[model])) == []
+
+
+def _moved(scene, xyz, yaw):
+    """The configured box, as MoveIt would state it in a world frame that is not the body frame."""
+    q = (0.0, 0.0, float(np.sin(yaw / 2)), float(np.cos(yaw / 2)))
+    c, s = np.cos(yaw), np.sin(yaw)
+    centre = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ scene.table.center + xyz
+    return [NS(id=scene.table.id, center=tuple(centre), size=scene.table.size)], q
+
+
+def test_collision_world_applies_a_transform_that_is_not_identity(monkeypatch):
+    scene, xyz, yaw = StaticScene.load(), (0.3, -0.2, 0.7), 0.5
+    boxes, q = _moved(scene, xyz, yaw)
+    right = _scene_text(scene, frame="world", boxes=boxes, quat=q)
+    assert _check_world(monkeypatch, right, _frames(xyz, yaw)) == []
+    # the same numbers with the wrong transform, and a box that was never converted
+    assert "position" in _check_world(monkeypatch, right, _frames((0.3, -0.2, 0.7002), yaw))[0]
+    assert "orientation" in _check_world(monkeypatch, right, _frames(xyz, 0.501))[0]
+    assert "orientation" in _check_world(monkeypatch, _scene_text(scene, frame="world"), _frames(xyz, yaw))[0]
+    assert "position" in _check_world(monkeypatch, _scene_text(scene, frame="world"), _frames(xyz))[0]
+    # size and count are still checked behind a transform
+    boxes[0].size = (*boxes[0].size[:2], 0.05)
+    assert "dimensions" in _check_world(monkeypatch, _scene_text(scene, frame="world", boxes=boxes, quat=q),
+                                        _frames(xyz, yaw))[0]
+    assert "entries" in _check_world(monkeypatch, _scene_text(scene, frame="world", duplicate=True), _frames())[0]
+
+
+@pytest.mark.parametrize("frames,why", [
+    (_frames(models=[]), "missing"), (_frames(static=[]), "missing"),
+    (_frames(model_publishers=0), "gone"), (_frames(static_publishers=0), "gone"),
+    (TimeoutError("no answer"), "no answer"),
+    (_frames(static=[("world", "camera", (0., 0., 0.), (0., 0., 0., 1.))]), "no fixed transform"),
+    (_frames(models=[_urdf(kind="revolute")]), "no fixed transform"),
+    (_frames(moving={"openarm_body_link0"}), "moving"),
+    (_frames(static=[("world", "openarm_body_link0", (0.01, 0., 0.), (0., 0., 0., 1.))]), "live tf at"),
+    (_frames(static=_frames()["static"] + _frames((0.01, 0., 0.))["static"]), "conflicting"),
+    (_frames(models=[_urdf(), _urdf((0.01, 0., 0.))]), "conflicting"),
+    (_frames(static=[("world", "openarm_body_link0", (float("nan"), 0., 0.), (0., 0., 0., 1.))]), "finite"),
+    (_frames(static=[("world", "openarm_body_link0", (0., 0., 0.), (0., 0., 0., 0.))]), "unit quaternion"),
+    (_frames(models=["not a model"]), "cannot verify frame")])
+def test_collision_world_refuses_an_unproven_transform(monkeypatch, frames, why):
+    fails = _check_world(monkeypatch, _scene_text(StaticScene.load(), frame="world"), frames)
+    assert len(fails) == 1 and "cannot verify frame 'world'" in fails[0] and why in fails[0]
+
+
+@pytest.mark.parametrize("frame", ["map", "/world", "openarm_left_link7", "World"])
+def test_collision_world_refuses_an_unknown_frame(monkeypatch, frame):
+    fails = _check_world(monkeypatch, _scene_text(StaticScene.load(), frame=frame), _frames())
+    assert len(fails) == 1 and f"cannot verify frame {frame!r}" in fails[0]
+
+
+def test_collision_world_uses_the_pose_of_the_box_inside_the_object(monkeypatch):
+    """An object pose that looks right does not hide a box that is shifted, turned or doubled inside it."""
+    scene = StaticScene.load()
+    for inner, why in (("[" + _pose_text((0.02, 0.0, 0.0)) + "]", "position"),
+                       ("[" + _pose_text((0., 0., 0.), (0., 0., float(np.sin(.1)), float(np.cos(.1)))) + "]", "orientation"),
+                       ("[" + ", ".join([_pose_text((0., 0., 0.))] * 2) + "]", "primitive pose"), ("[]", "primitive pose")):
+        for frame in ("world", scene.frame):
+            fails = _check_world(monkeypatch, _scene_text(scene, frame=frame, inner=inner), _frames())
+            assert fails and why in fails[0], (frame, fails)
+
+
+def test_every_planner_reads_the_one_desk_edge(monkeypatch):
+    """cuRobo, the collision checks of Studio, the bench and the drawing follow config/static_scene.yaml."""
+    from pipeline import curobo_reach, table_guard
+    from scripts import bench_grasp_curobo as bench
+
+    desk = {**table_guard.desk_table(), "x_near": 0.222}
+    monkeypatch.setattr(table_guard, "desk_table", lambda path=None: dict(desk))
+    sent = []
+    reach = object.__new__(curobo_reach.CuroboReach)
+    monkeypatch.setattr(reach, "_call", sent.append, raising=False)
+    reach.set_world(table_top_z=0.2)
+    table = next(c for c in sent[0]["cuboids"] if c["name"] == "table")
+    for centre, size in ((table["pose"], table["dims"]),
+                         *((b.center, b.size) for b in (table_guard.desk_box(0.2), bench._scene_and_boxes(0.2)[0].table,
+                                                        bench.pipeline_boxes(0.2)[0].table))):
+        assert centre[0] - size[0] / 2 == pytest.approx(0.222)
+        assert centre[0] + size[0] / 2 == pytest.approx(desk["x_far"])
+        assert centre[2] + size[2] / 2 == pytest.approx(0.2)
+
+
+def test_no_copy_of_the_desk_edge_is_left_in_the_code():
+    root = preflight.Path(preflight.__file__).parents[1]
+    files = [p for d in ("pipeline", "scripts", "studio") for x in ("*.py", "*.js", "*.zsh") for p in (root / d).rglob(x)]
+    assert files
+    for p in files:
+        assert not re.search(r"(?<![\d.])0?\.(161|5805|839|130)\b(?=\s*[,\])]).*(1\.4|table|x_far)|x_near[\"']?\s*[:=]\s*0?\.1[3-9]",
+                             p.read_text(errors="ignore")), p
 
 
 def test_preflight_hand_eye_checks_camera_and_table_consistency(monkeypatch):

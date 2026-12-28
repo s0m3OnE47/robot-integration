@@ -157,6 +157,7 @@ class Robot:
             if arm_release.processes(arm_release.STACK):
                 arm_release.teardown(self._say)
             proved = self.off_sent = arm_release.off_sent(before)
+            self.expected = unit_active()                    # an ordered end is not "It ended by itself"
             self._say(arm_release.OFF_SENT if proved else arm_release.UNCONFIRMED)
             return proved
         except (OSError, subprocess.TimeoutExpired) as e:

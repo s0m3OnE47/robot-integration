@@ -86,7 +86,7 @@ function drawFrames() {
   const K = cal.P1, z = .16, c = [[0, 0], [640, 0], [640, 400], [0, 400]].map(([u, v]) => new THREE.Vector3((u - K[0][2]) * z / K[0][0], (v - K[1][2]) * z / K[1][1], z).applyMatrix4(T).toArray());
   const o = new THREE.Vector3().applyMatrix4(T).toArray(); G.frames.add(line([...c, c[0]], 0xf2c14e)); c.forEach((p) => G.frames.add(line([o, p], 0xf2c14e)));
 }
-function drawTable(z) { wipe(G.table); if (z == null) return; const m = new THREE.Mesh(new THREE.PlaneGeometry(.839, 1.4), new THREE.MeshBasicMaterial({ color: 0x3f6f8f, transparent: true, opacity: .2, side: THREE.DoubleSide, depthWrite: false })); m.position.set(.5805, 0, z); G.table.add(m); }
+function drawTable(z) { wipe(G.table); if (z == null || !cal?.desk) return; const { center: c, size: d } = cal.desk, m = new THREE.Mesh(new THREE.PlaneGeometry(d[0], d[1]), new THREE.MeshBasicMaterial({ color: 0x3f6f8f, transparent: true, opacity: .2, side: THREE.DoubleSide, depthWrite: false })); m.position.set(c[0], c[1], z); G.table.add(m); }
 function drawGrasps(list) {
   wipe(G.grasps); if (!list?.length) return; const ss = list.map((g) => g.score), lo = Math.min(...ss), hi = Math.max(...ss);
   list.forEach((g, i) => { const T = mat34(g.T), w = g.width_mm / 2000, b = .045, k = (g.score - lo) / (hi - lo || 1), on = i === grasp;

@@ -42,7 +42,10 @@ limits.
   check, a GO or the lowering in this run.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
-  geometry or missing table instead of only checking the object name.
+  geometry or missing table instead of only checking the object name. MoveIt reports
+  objects in its planning frame (`world`), so preflight converts them to
+  `openarm_body_link0` first, and only with a transform that the running model's fixed
+  joints and live `/tf_static` both give. Missing, moving or conflicting frames refuse.
 - The desk starts at the normal height, table top 247 mm (desk display 946), and must
   be able to go down by 80 to 120 mm (100 mm requested, target top about 147 mm). At
   the current desk setting, top 196.6 mm / display 896, the first camera check refuses

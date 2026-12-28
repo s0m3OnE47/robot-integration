@@ -580,6 +580,22 @@ def test_robot_stop_only_when_nothing_can_fall(box):
     assert not box.unit and box.r.status(True)["state"] == "off"
 
 
+def test_an_ordered_stop_is_not_reported_as_ended_by_itself(box):
+    """29 December: move_group crashed while it was being stopped and no page asked for the state meanwhile."""
+    box.r.start()
+    assert box.r.status(True)["state"] == "starting"
+    robot.LOG.write_text("[ERROR] [move_group-6]: process has died [pid 1, exit code -11]\nBring-up stopped.\n")
+    box.r.stop()
+    s = box.r.status(True)
+    assert s["state"] == "off" and s["note"] in (robot.arm_release.OFF_SENT, robot.arm_release.UNCONFIRMED)
+    # the next bring-up is watched again
+    box.r.start()
+    box.r.status(True)
+    robot.LOG.write_text("[ERROR] [move_group-6]: process has died [pid 2, exit code -11]\n")
+    box.unit = False
+    assert "ended by itself" in box.r.status(True)["note"]
+
+
 def test_robot_stop_ends_a_terminal_bring_up_like_ctrl_c(box):
     box.stack, box.script = [(5, "x")], [(7, "zsh")]
     assert box.r.status(True) == {"state": "on", "where": "terminal", "lines": [], "note": "", "off_sent": False}

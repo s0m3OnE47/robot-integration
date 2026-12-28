@@ -142,10 +142,14 @@ def draw_arm(model, gm, plan, body_obj, body_scene, top, title, path):
     ax = fig.add_subplot(1, 2, 1, projection="3d")
     ax2 = fig.add_subplot(1, 2, 2)
     # table plane
-    xs, ys = np.array([0.16, 0.65]), np.array([-0.35, 0.40])
+    from pipeline.table_guard import StaticScene
+
+    near = StaticScene.load().table
+    near = near.center[0] - near.size[0] / 2
+    xs, ys = np.array([near, 0.65]), np.array([-0.35, 0.40])
     X, Y = np.meshgrid(xs, ys)
     ax.plot_surface(X, Y, np.full_like(X, top), color="tan", alpha=0.25)
-    ax2.fill_between([0.161, 0.65], [top - 0.02, top - 0.02], [top, top], color="tan", alpha=0.5, label="table")
+    ax2.fill_between([near, 0.65], [top - 0.02, top - 0.02], [top, top], color="tan", alpha=0.5, label="table")
     # FFS voxels (2 cm) above the table, target cut out
     if len(body_scene):
         v = np.unique(np.floor(body_scene / 0.02), axis=0) * 0.02 + 0.01

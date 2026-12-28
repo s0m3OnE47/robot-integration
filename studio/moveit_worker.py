@@ -35,6 +35,7 @@ def main() -> None:
     from shape_msgs.msg import SolidPrimitive
 
     from pipeline.moveit_client import ARM_GROUPS, MoveItPickClient
+    from pipeline.table_guard import desk_box
 
     rclpy.init()
     node = MoveItPickClient("openarm_studio_moveit", planning_time=2.0)
@@ -64,9 +65,10 @@ def main() -> None:
     def set_table(top_z: float) -> bool:
         co = CollisionObject()
         co.header.frame_id, co.id, co.operation = "openarm_body_link0", "table", CollisionObject.ADD
-        box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[0.839, 1.4, 0.15])
+        desk = desk_box(top_z)
+        box = SolidPrimitive(type=SolidPrimitive.BOX, dimensions=[float(v) for v in desk.size])
         p = Pose()
-        p.position.x, p.position.y, p.position.z = 0.5805, 0.0, top_z - 0.075
+        p.position.x, p.position.y, p.position.z = (float(v) for v in desk.center)
         p.orientation.w = 1.0
         co.primitives, co.primitive_poses = [box], [p]
         req = ApplyPlanningScene.Request()

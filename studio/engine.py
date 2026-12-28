@@ -562,12 +562,15 @@ class Engine:
         return np.asarray(self.params["P1"], float).reshape(3, 4)
 
     def calibration(self) -> Dict[str, Any]:
-        p = self.params
+        from pipeline.table_guard import StaticScene
+
+        p, desk = self.params, StaticScene.load().table
         keys = ["K1", "D1", "K2", "D2", "R", "T", "E", "F", "R1", "R2", "P1", "P2", "Q", "left_rms", "right_rms", "stereo_rms",
                 "baseline_measured_m", "baseline_expected_m", "num_pairs_used", "eye_width", "eye_height",
                 "calib_image_width", "calib_image_height"]
         return jsonable({**{k: p[k] for k in keys if k in p}, "T_body_cam": self.T_body_cam,
-                         "T_cam_body": np.linalg.inv(self.T_body_cam), "frames": ["openarm_body_link0", "left_camera"]})
+                         "T_cam_body": np.linalg.inv(self.T_body_cam), "frames": ["openarm_body_link0", "left_camera"],
+                         "desk": {"center": desk.center, "size": desk.size}})
 
     def pixel(self, u: int, v: int, live: bool = False) -> Dict[str, Any]:
         with self.lock:

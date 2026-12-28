@@ -419,10 +419,9 @@ def step_e2e() -> None:
 # ------------------------------------------------------------------ guard chain + cuRobo
 def _scene_and_boxes(top: float):
     from pipeline.autonomy import DEFAULT_WORKSPACE, WorkspaceBox
-    from pipeline.table_guard import StaticScene
+    from pipeline.table_guard import StaticScene, desk_table
 
-    scene = StaticScene.from_dict({"table": {"top_z": top, "x_near": 0.161, "x_far": 1.0, "y_min": -0.70,
-                                             "y_max": 0.70, "measured": True}})
+    scene = StaticScene.from_dict({"table": {**desk_table(), "top_z": top, "measured": True}})
     wide = WorkspaceBox(xmin=0.05, xmax=0.90, ymin=-0.70, ymax=0.70, zmin=top, zmax=0.70)
     return scene, DEFAULT_WORKSPACE, wide
 
@@ -1133,10 +1132,9 @@ def safe_home(R, gm, xyz) -> Dict[str, Any]:
 def pipeline_boxes(top: float):
     """auto_session's box (zmin = max(0.15, workspace_zmin)) and a wide box with the same floor."""
     from pipeline.autonomy import WorkspaceBox
-    from pipeline.table_guard import StaticScene, workspace_zmin
+    from pipeline.table_guard import StaticScene, desk_table, workspace_zmin
 
-    scene = StaticScene.from_dict({"table": {"top_z": top, "x_near": 0.161, "x_far": 1.0, "y_min": -0.70,
-                                             "y_max": 0.70, "measured": True}})
+    scene = StaticScene.from_dict({"table": {**desk_table(), "top_z": top, "measured": True}})
     floor = max(WorkspaceBox().zmin, workspace_zmin(scene))
     default = WorkspaceBox(zmin=floor)
     wide = WorkspaceBox(xmin=0.05, xmax=0.90, ymin=-0.70, ymax=0.70, zmin=floor, zmax=0.70)
