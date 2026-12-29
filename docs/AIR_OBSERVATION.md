@@ -389,8 +389,7 @@ bound on tracking during motion.
 - Tools that a person starts by hand (`fold_arm.py`, `bend_elbow.py`, `goto_zero.py`, `fiducial_calib.py`, `droop_sweep.py`,
   `droop_sweep_fk.py`, `joint_probe.py`, `openarm_smoke_move.py`, `table_touchoff.py --execute`) do not measure the desk. They
   now say so before they move, with the height they assume: the configured 247 mm, for the touch-off the height of its camera
-  session. A higher desk would be hit. `goto_zero.py`, `joint_probe.py` and `openarm_smoke_move.py` start to move right after
-  that line, without asking for GO. `run_instruction.py --execute` refuses without a desk measured for that run (`--run-table`).
+  session. A higher desk would be hit. Each of them moves only after a typed GO and refuses while `OPENARM_NO_MOTION` is set. `run_instruction.py --execute` refuses without a desk measured for that run (`--run-table`).
 - Preflight listens for 6 s for a second sender of the robot's frames. A sender that repeats more slowly can be missed.
 - Finding the remote on the low desk was checked only by geometry: it stays well inside the camera picture. No picture of
   it exists yet.

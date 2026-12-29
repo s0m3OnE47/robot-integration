@@ -116,7 +116,7 @@ python3 -m pipeline.execute_pick --run-dir outputs/grasp_runs/<ts> --arm left --
 python3 scripts/show_plan.py --run-dir <ts> --box XMIN XMAX YMIN YMAX ZMIN ZMAX
 
 # approach only: pregrasp, then stop
-python3 scripts/approach_only.py --run-dir <ts> --execute
+python3 scripts/approach_only.py --run-dir <ts> --execute   # asks for GO, refuses while OPENARM_NO_MOTION is set
 
 # full pick (only after the above are verified)
 python3 -m pipeline.execute_pick --run-dir <ts> --arm left --speed 0.05 --execute

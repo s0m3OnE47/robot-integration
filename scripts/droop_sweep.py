@@ -234,15 +234,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("\nrun with --execute (human present) to record the real sweep.")
         return 0
 
+    from pipeline.hand_go import go, locked
+    if locked():
+        return 2
     if not sys.stdin.isatty():
         print("refusing --execute without a terminal: this moves the arm",
               file=sys.stderr)
         return 2
     print(f"About to move the {args.arm} arm through {args.poses} poses at "
-          f"speed {args.speed}. Arm clear, e-stop in reach. Enter to start.")
+          f"speed {args.speed}. Arm clear.")
     from pipeline.table_guard import StaticScene, unmeasured_desk
     print(unmeasured_desk(StaticScene.load()), flush=True)
-    input()
+    if not go(f"The {args.arm} arm will move through {args.poses} poses."):
+        return 2
 
     sweep = Sweep(arm=args.arm, settle=args.settle, velocity_scale=args.speed)
     records: List[DroopRecord] = []

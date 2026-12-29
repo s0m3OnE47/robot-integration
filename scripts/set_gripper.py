@@ -9,6 +9,7 @@ control_msgs/ParallelGripperCommand carrying a JointState (name + position).
     python3 scripts/set_gripper.py --arm both --position 0.020
     python3 scripts/set_gripper.py --arm left --position 0.020 --dry-run
 
+Moves only after a typed GO, never with OPENARM_NO_MOTION set.
 Refuses to move if the requested position is outside [-0.002, 0.044].
 """
 
@@ -17,12 +18,16 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from pathlib import Path
 
 import rclpy
 from control_msgs.action import ParallelGripperCommand
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline.hand_go import go  # noqa: E402
 
 GRIPPER_JOINT = {
     "left": "openarm_left_finger_joint1",
@@ -100,6 +105,9 @@ def main(argv=None) -> int:
     if not (MIN_POS <= args.position <= MAX_POS):
         print(f"--position must be within [{MIN_POS}, {MAX_POS}], got {args.position}",
               file=sys.stderr)
+        return 2
+    if not args.dry_run and not go(f"The {' gripper, then the '.join(sides)} gripper will move to {args.position * 1000:.0f} mm "
+                                   "(0 = closed). Hands and objects clear of the fingers."):
         return 2
 
     rclpy.init()

@@ -10,6 +10,7 @@ calls this).
 Refusals, in order:
   * no ``--yes`` -> refuses. The human is present and watching; that flag is the
     record that they said so.
+  * ``OPENARM_NO_MOTION`` is set, or no typed GO -> refuses.
   * the plan's first leg does not start where the arm is now (0.15 rad, per
     joint) -> refuses. A chained plan is only valid from the pose it was
     planned from; replaying it from anywhere else is how a plan becomes a
@@ -63,8 +64,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--start-at", default=None,
                     help="begin at this leg (earlier legs are assumed already done)")
     args = ap.parse_args(argv)
+    from pipeline.hand_go import go, locked
     from pipeline.pickup_guard import blocked
-    if args.yes and blocked(args.arm):
+    if args.yes and (blocked(args.arm) or locked()):
         return 2
 
     if not args.yes:
@@ -102,6 +104,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         require_trajectories(args.arm, (legs_all[name] for name in order))
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
+        return 2
+    if not go(f"The {args.arm} arm will run {', '.join(order)}."):
         return 2
 
     import rclpy
