@@ -79,6 +79,9 @@ found when the air check starts.
   then stays, so do not hold it, push it or switch anything off. Studio looks where the arm is now, searches a checked way
   down, shows the closest gap and asks for one GO. If there is no checked way, nothing moves and Studio says how two people
   bring the arm down by hand. Details: "Lower after a Stop" in `docs/AIR_OBSERVATION.md`.
+- **Open left gripper** opens the empty left jaw to about 87 mm for the air check, slowly, with one GO, while both arms hang. Do
+  it after the robot software is started and leave the software on. Without power the jaw is limp. Details: "Open left
+  gripper" in `docs/AIR_OBSERVATION.md`.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
 

@@ -259,7 +259,7 @@ class StudioStation:
             raise GuardError("Expired observation prompt")
         return answer["data"]
 
-    def posture(self):
+    def posture(self, any_width=False):
         """A half-second stationary window, after settling. No reuse of a cached reading."""
         def stamp(msg):
             return msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
@@ -278,7 +278,7 @@ class StudioStation:
                 raise GuardError("Stale joint feedback")
             last = max(stamps)
             p = pair(self.controllers, self.js, self.names)
-            p.validate(StaticScene.load())
+            p.validate(StaticScene.load(), **({"any_width": True} if any_width else {}))
             samples.append((last, p))
             if len(samples) >= 5 and last-samples[0][0] >= .5:
                 for _, previous in samples:
@@ -287,27 +287,33 @@ class StudioStation:
                 return p
         raise GuardError("No simultaneous resting feedback from both arms")
 
-    def monitor(self):
-        if self.stopped():
-            raise GuardError("Studio disconnected")
-        self.check_scene()
+    def fresh(self):
+        """All joint positions now. Refuses missing or old messages from the joints and both arm controllers."""
         if set(self.controllers) != {"left", "right"} or self.js is None:
             raise GuardError("Missing joint feedback")
         # These subscriptions run on the executor's spin loop during the leg.
         for msg in [self.js, *self.controllers.values()]:
             if not 0 <= time.time() - (msg.header.stamp.sec + msg.header.stamp.nanosec/1e9) <= .5:
                 raise GuardError("Lost joint updates")
-        pos = dict(zip(self.js.name, self.js.position))
-        right = [pos[j] for j in self.names["right"]["joints"]]
-        right_msg = self.controllers["right"]
-        values = [dict(zip(right_msg.joint_names, x.positions))
-                  for x in (right_msg.feedback, right_msg.reference, right_msg.output)]
-        measured, ref, output = ([v[j] for j in self.names["right"]["joints"]] for v in values)
-        if (not np.allclose(self.last.right, right, atol=obs.STILL_RAD, rtol=0) or
-                not np.allclose(self.last.right, measured, atol=obs.STILL_RAD, rtol=0) or
-                not np.allclose(self.last.right_held, ref, atol=1e-7, rtol=0) or
-                not np.allclose(self.last.right_held, output, atol=1e-7, rtol=0)):
-            raise GuardError("Right arm moved")
+        return dict(zip(self.js.name, self.js.position))
+
+    def arm_still(self, side, pos, q, held):
+        """An arm that nobody commands: measured where it was, and its controller still holds the same point."""
+        joints, msg = self.names[side]["joints"], self.controllers[side]
+        values = [dict(zip(msg.joint_names, x.positions)) for x in (msg.feedback, msg.reference, msg.output)]
+        measured, ref, output = ([v[j] for j in joints] for v in values)
+        if (not np.allclose(q, [pos[j] for j in joints], atol=obs.STILL_RAD, rtol=0) or
+                not np.allclose(q, measured, atol=obs.STILL_RAD, rtol=0) or
+                not np.allclose(held, ref, atol=1e-7, rtol=0) or
+                not np.allclose(held, output, atol=1e-7, rtol=0)):
+            raise GuardError(f"{side.capitalize()} arm moved")
+
+    def monitor(self):
+        if self.stopped():
+            raise GuardError("Studio disconnected")
+        self.check_scene()
+        pos = self.fresh()
+        self.arm_still("right", pos, self.last.right, self.last.right_held)
         for side, width in (("left", self.last.jaw_mm), ("right", self.last.right_jaw_mm)):
             if not abs(2000 * pos[self.names[side]["gripper_joint"]] - width) <= 1:
                 raise GuardError("Jaw opening changed")
@@ -349,7 +355,7 @@ def main():
     supervised(obs.observe)
 
 
-def supervised(job):
+def supervised(job, station=None):
     """Run one job behind every start check. The other Studio workers with this protocol come through here as well."""
     if (os.environ.get("OPENARM_NO_MOTION") or FD not in os.environ or len(sys.argv) != 1 or
             not stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode) or
@@ -377,7 +383,7 @@ def supervised(job):
     from pipeline.autonomy import MoveItExecutor
     executor = MoveItExecutor(arm="left", velocity_scale=air.SPEED, acceleration_scale=air.SPEED)
     try:
-        station = StudioStation(executor)
+        station = (station or StudioStation)(executor)
         result = job(station)
         station.done.set()
         print("AIR_END " + result["result"], flush=True)

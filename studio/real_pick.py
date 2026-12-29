@@ -35,8 +35,10 @@ UNWATCHED = (". The desk height is no longer watched. Nobody moves the desk whil
              "use Lower after a Stop, or one person supports it by hand before its power is switched off")
 CONFIRM = ("clear", "beside", "power")
 POWER_OFF = ("power_off", "both_hang_empty")            # the only two answers that recover an open Stop without the controller
-AIR_MODES = ("air", "air_down")                         # workers with the AIR protocol: camera on, desk low and watched
+AIR_MODES = ("air", "air_down", "air_open")             # workers with the AIR protocol: camera on, desk low and watched
 DOWN = {"hanging": "The arm is down", "already_hanging": "The arm already hangs. Nothing moved"}
+OPEN = {"open": "The left jaw is open", "already_open": "The left jaw is already open. Nothing moved"}
+JAW_LEFT = ". The left jaw stays about where it stopped. Once Stop is confirmed, Open left gripper can be started again"
 
 
 def pickup_args(mode: str, name: str) -> List[str]:
@@ -50,6 +52,7 @@ ELBOW = ["scripts/bend_elbow.py"]
 MODES = {
     "air": ("First approach in the air", ["scripts/observe_in_air.py"]),
     "air_down": ("Lower after a Stop", ["scripts/lower_in_air.py"]),
+    "air_open": ("Open left gripper", ["scripts/open_left_gripper.py"]),
     "approach": ("Approach only", []),
     "full": ("Full pickup", []),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
@@ -632,7 +635,7 @@ class RealPick:
         self.weigh_result = None
         self.release_ok = False
         self.set(phase="starting", mode=mode, message="Starting", lines=[], name=self.name, target=None, air=None,
-                 result=None, again=False, held=None)
+                 result=None, again=False, held=None, jaw_mm=None)
 
     def say(self, message: str) -> None:
         """What a step before the robot script does."""
@@ -747,6 +750,20 @@ class RealPick:
                     code = 1
                     self.fail("The way down did not finish. Do not move the desk while the motors are on"
                               + self._unwatched())
+            elif code == 0 and mode == "air_open":
+                result, jaw = self.state.get("result"), self.state.get("jaw_mm")
+                if result in OPEN and self.state.get("latch"):
+                    self._verify_rest(timeout=6.5)
+                if result in OPEN and jaw is not None and 84 <= jaw <= 88 and not self.state.get("latch"):
+                    self.set(phase="done", air=None, message=f"{OPEN[result]}: {jaw:.1f} mm, read from the live joint. Both "
+                             "arms hang. Leave the robot software on and go on with First approach in the air. Do not move "
+                             "the desk until the robot software is stopped")
+                elif result in OPEN and self.state.get("latch"):
+                    code = 1
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
+                else:
+                    code = 1
+                    self.fail("The left jaw is not confirmed open. Do not move the desk while the motors are on")
             elif code == 0 and mode == "elbow":
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
@@ -810,6 +827,9 @@ class RealPick:
                     self._place_open = False
                 self.set(phase="waiting_go", message=request["text"], air=request)
                 return
+            if line.startswith("AIR_JAW "):
+                self.set(jaw_mm=float(line.split()[1]))
+                return
             if line.startswith("AIR_END "):
                 self.set(result=line.split()[-1])
                 return
@@ -864,7 +884,8 @@ class RealPick:
         moving = stage in MOTION
         if moving:
             if not valid_go(stage, data):
-                return ("confirm that nothing sticks out of the left hand, then press GO" if stage in ("home", "lower") else
+                return ("confirm that the left gripper is empty, then press GO" if stage == "open" else
+                        "confirm that nothing sticks out of the left hand, then press GO" if stage in ("home", "lower") else
                         "explicit GO required for this leg")
         elif stage == "desk":
             if not isinstance(data, dict) or set(data) != {"low_before_power"} or data["low_before_power"] is not True:
@@ -877,8 +898,9 @@ class RealPick:
         if moving:
             self._set_latch("motion in progress")
         self.touched |= moving
-        self.set(phase="moving" if moving else "checking", raised=self.state["raised"] or moving, air=None,
-                 message="Checking the desk and joints before moving" if moving else
+        self.set(phase="moving" if moving else "checking", raised=self.state["raised"] or (moving and stage != "open"), air=None,
+                 message="The left gripper opens slowly, about 11 seconds. Both arms stay hanging" if stage == "open" else
+                 "Checking the desk and joints before moving" if moving else
                  "Checking the whole path, this can take a minute or two. The arm is not moving" if stage == "place" else
                  "Checking the measurement")
         try:
@@ -890,6 +912,8 @@ class RealPick:
 
     def _unwatched(self) -> str:
         """The live desk check ends with the arm script. Say so while the arm of the air check is raised."""
+        if self.state["mode"] == "air_open" and self.touched and not self.state["raised"]:
+            return JAW_LEFT
         return UNWATCHED if self.state["mode"] in AIR_MODES and self.state["raised"] else ""
 
     def _verify_rest(self, timeout: float = 5.0) -> bool:

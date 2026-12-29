@@ -35,11 +35,12 @@ class Posture:
     jaw_mm: float
     right_jaw_mm: float
 
-    def validate(self, scene):
+    def validate(self, scene, any_width=False):
+        """``any_width``: only for opening the left jaw, which starts wherever it is. A closed one may read just under 0."""
         for arm, positions in (("left", (self.left, self.held)), ("right", (self.right, self.right_held))):
             bounds(scene, unfold.arm_model(arm), np.array(positions))
-        if not (84 <= self.jaw_mm <= 88 and 0 <= self.right_jaw_mm <= 88):
-            raise GuardError("Need an already open left jaw and two valid measured jaw openings")
+        if not ((-1 if any_width else 84) <= self.jaw_mm <= 88 and 0 <= self.right_jaw_mm <= 88):
+            raise GuardError(("Need" if any_width else "Need an already open left jaw and") + " two valid measured jaw openings")
         if np.max(abs(self.left - self.held)) > hold_start.MAX_HELD_OFFSET_RAD:
             raise GuardError("Left feedback is too far from its held command")
         if np.max(abs(self.right - self.right_held)) > hold_start.MAX_HELD_OFFSET_RAD:

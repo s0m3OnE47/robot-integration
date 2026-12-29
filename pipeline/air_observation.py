@@ -11,11 +11,13 @@ from .desk_verification import gate_frames, summarize
 from .table_guard import GuardError, StaticScene, check_trajectory
 
 POINTS = ("outer", "inner", "motor")
-MOTION = {"home", "approach", "return", "lower"}
+MOTION = {"home", "approach", "return", "lower", "open"}
 # The operator statement the camera cannot replace: low, and lowered with the motors off.
 LOW_ANSWER = {"low_before_power": True}
 # Before the arm moves for the first time. The camera view check draws the hand without a wrist camera or cables.
 HOME_ANSWER = {"go": True, "left_hand_clear": True}
+# Before the left jaw opens. No sensor can tell that nothing is held in it.
+JAW_ANSWER = {"go": True, "jaw_empty": True}
 # Where the remote lies, by tape: from the front edge of the desk, and to the robot's left of its centre line.
 PLACE = ("from_edge", "left")
 TOLERANCE_MM = 10.
@@ -108,7 +110,7 @@ def compare(expected, values):
 
 def valid_go(stage, data):
     """Every move needs its own GO. The first one of a run also needs the operator's word about the left hand."""
-    want = HOME_ANSWER if stage in ("home", "lower") else {"go": True}
+    want = JAW_ANSWER if stage == "open" else HOME_ANSWER if stage in ("home", "lower") else {"go": True}
     return isinstance(data, dict) and set(data) == set(want) and all(x is True for x in data.values())
 
 

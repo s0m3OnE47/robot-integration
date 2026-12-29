@@ -13,7 +13,8 @@ limits.
   (`pipeline/hand_correction.py`, `scripts/preflight.py`: arm URDF, camera pose,
   table, cuRobo files). A mix is refused before any motion.
 - Both arms are already powered and held; the left arm hangs and the left jaw is
-  already open between 84 and 88 mm (the observed open width is about 87.8 mm). The
+  already open between 84 and 88 mm (the observed open width is about 87.8 mm). If it is not, use
+  "Open left gripper", below, after the robot software is started. The
   right arm is watched to stay still and within 0.005 rad of its start pose.
 - The live Studio camera is already running from the updated worker and publishes
   frame identity and calibration fields in `scene.npz` (`pipeline/scene_guard.py`).
@@ -348,6 +349,9 @@ bound on tracking during motion.
 - `tests/test_air_return.py`: Lower after a Stop from every part of the route, a second Stop at every step and the new try
   after it, a hand on the arm, an arm sunk too low, desk not low or rising, lost camera, old readings, unconfirmed edge,
   failed preflight, double click, second tab, page reload in a real browser.
+- `tests/test_jaw_open.py`: Open left gripper with a stand-in finger and controller: step size and push, friction, an
+  obstacle, a jumping or wrong-way reading, the time limit, Stop at every step, lost camera, desk rising, old readings,
+  either arm moving, missing tick, double click, second tab, page reload in a real browser.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
@@ -519,6 +523,47 @@ The desk stays where it is.
 4. Press Stop robot and follow what Studio says. If a Stop is still open, use "Clear the open Stop".
 
 This has not been practised. Try it once with the arm low and an empty hand before the first real run.
+
+## Open left gripper
+
+A separate choice in Studio (`scripts/open_left_gripper.py`, `pipeline/jaw_open.py`). It opens the left jaw to about 87 mm, so
+that the air check, which needs 84 to 88 mm, can follow. No arm joint is commanded and the right gripper is not touched.
+It has never run on the robot.
+
+### Order
+
+1. Robot software off, both arms hanging: lower the desk to 846 mm, take the tape readings, write them down.
+2. Start the robot software. Take care that the left gripper is empty.
+3. **Open left gripper**: tick the three safety points, press Start, tick that the gripper is empty, press GO. About 11 seconds.
+4. Leave the robot software on. Start **First approach in the air**.
+
+### What it checks and does
+
+- The same start checks as the air check, with the **confirmed near edge** and the saved desk setup. Both arms must hang and rest, the
+  desk must be proven low, and its height is watched until the end.
+- Before GO: the hand with every jaw width up to fully open must keep 40 mm to the desk, and the two arms are checked against each other.
+- The gripper has no speed or force setting. So the command goes ahead of the live finger in steps of 0.4 mm, ten times a
+  second (4 mm/s per finger, the speed of the supervised closing), and never more than 1.2 mm ahead. That is a push of about 10 N per finger, the
+  least grip force Studio uses. Calculated from the motor stiffness, not measured.
+- Before and after every step: Studio connected, camera and desk height, readings younger than half a second, both arms
+  where they were at GO with an unchanged held command, right jaw unchanged. Anything else ends it.
+- It stops when the jaw does not move for half a second under 84 mm, when the reading jumps or goes the wrong way, and after 25 seconds. On a
+  stall the push is taken away. Friction above about 10 N looks like an obstacle and refuses. The limit is not raised for it.
+- It ends as open only when a **new resting reading** says 84 to 88 mm and both arms still hang. The page shows that number. A jaw that is
+  already open is only reported. Nothing moves then.
+
+### Stop, power off and on
+
+| Situation | What the jaw does |
+| --- | --- |
+| Stop while it opens | the last small step is cancelled and the motor holds where the fingers are. The proof of standstill covers both arms and that no gripper command is active. It does not measure the fingers. In the worst case the last command is 1.2 mm ahead, with 10 N |
+| Page that pressed Start closed or reloaded | Studio stops the run after about two seconds |
+| After it finished, robot software on | stays where it is, held by the motor |
+| Robot software or arm power off | limp. Only friction keeps it open. It can be pushed closed, and whether it stays open by itself is not tested |
+| Motors on again | holds the opening it has at that moment. It does not go back to 87 mm |
+
+So the air check can follow directly with the motors left on. After power off and on it may still work: the air check reads the
+jaw again and refuses under 84 mm. Then use Open left gripper once more.
 
 ## Installing this change safely (after approval only)
 
