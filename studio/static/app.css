@@ -44,6 +44,7 @@ nav{border-right:1px solid var(--line);overflow:auto;padding:8px}
 #phases{display:flex;height:15px;font-size:10.5px;color:var(--mute);gap:2px}
 #phases div{overflow:hidden;white-space:nowrap;border-bottom:2px solid var(--line);padding-left:2px}#phases div.on{color:var(--ink);border-color:var(--orange)}
 #images{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:8px;border-top:1px solid var(--line)}
+#tapeFirst{grid-column:1/-1;margin:0;font-size:12px;color:var(--mute)}#tapeFirst b{color:var(--ink)}
 figure{margin:0;min-width:0}figcaption{display:flex;justify-content:space-between;align-items:center;height:24px;gap:6px;font-size:12px;white-space:nowrap}
 .tog{color:var(--mute);display:flex;gap:4px;align-items:center;cursor:pointer}
 .im{position:relative;aspect-ratio:640/400;background:#0b0e0f;border-radius:5px;overflow:hidden}

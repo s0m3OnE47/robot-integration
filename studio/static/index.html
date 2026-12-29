@@ -43,6 +43,7 @@
       </div>
     </div>
     <div id="images">
+      <p id="tapeFirst"><b>Before First approach in the air:</b> write both tape readings of the remote down before you click the picture, or look at the 3D view, the depth picture or a dry run. They show where the camera sees it.</p>
       <figure><figcaption><b id="leftT">Left, live</b><span id="ovl"></span></figcaption><div class="im"><img id="imL" alt="Left rectified camera image"><canvas id="cvL"></canvas></div></figure>
       <figure><figcaption><b id="rightT">Right, live</b><span><label class="tog" title="Shows that a point is on the same row in both images"><input type="checkbox" id="guides"> Guides</label><label class="tog"><input type="checkbox" id="live" checked> Live view</label></span></figcaption><div class="im"><img id="imR" alt="Right rectified camera image"><canvas id="cvR"></canvas></div></figure>
       <figure><figcaption><b id="thirdT">Depth</b><span id="third"></span></figcaption><div class="im"><img id="imD" alt="Depth or segmentation image"><canvas id="cvD"></canvas></div></figure>
@@ -92,7 +93,7 @@
     <p id="weighInfo" hidden></p>
     <div id="pickOptions">
     <h3>Move</h3>
-    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, and the desk with the remote on it already at 846 mm. Lower the desk before you start the robot software, while the motors are off and both arms hang, and watch that it passes both arms. With the motors still off, measure with a tape where the middle of the remote lies: from the front edge of the desk, and to the robot's left of its centre line, marked on the desk edge. Write both down. Best place: 100 to 190 mm from the edge and 175 to 200 mm to the left, with the long side pointing straight away from the robot. Then leave the remote alone. Do not move the desk again until the check is over, both arms hang and the robot software is stopped. Uses the saved desk setup. If the check stops with the arm raised, Lower the arm refuses here: one person must support the arm by hand before its power is switched off. No automatic start or elbow bend.</span></label>
+    <label class="opt"><input type="radio" name="mode" value="air"> <span><b>First approach in the air</b> measures the open hand at two stops. Requires separate authorization, an empty open hand, both arms already hanging, camera on, and the desk with the remote on it already at 846 mm. Lower the desk before you start the robot software, while the motors are off and both arms hang, and watch that it passes both arms. With the motors still off, measure with a tape where the middle of the remote lies: from the front edge of the desk, and to the robot's left of its centre line, marked on the desk edge. Write both down <b>before you open the picture tools</b>: a click on the picture, the 3D view or a dry run shows where the camera sees the remote, and a number copied from there proves nothing. From Start until your readings are accepted Studio hides them. Best place: 100 to 190 mm from the edge and 175 to 200 mm to the left, with the long side pointing straight away from the robot. Then leave the remote alone. Do not move the desk again until the check is over, both arms hang and the robot software is stopped. Uses the saved desk setup. If the check stops with the arm raised, Lower the arm refuses here: one person must support the arm by hand before its power is switched off. No automatic start or elbow bend.</span></label>
     <label class="opt"><input type="radio" name="mode" value="approach" checked> <span><b>Approach only</b>, stops about 6 cm above the <span data-object></span>. Locked pending verification</span></label>
     <label class="opt"><input type="radio" name="mode" value="full"> <span><b>Full pickup</b>, grips the <span data-object></span>, lifts it and holds it</span></label>
     <label class="opt"><input type="radio" name="mode" value="lower"> <span><b>Lower the arm</b>, back to hanging. An object still in the gripper is not part of the clearance check</span></label>
@@ -118,7 +119,7 @@
     <div id="airRoom"></div>
     <div id="airPlace" hidden>
       <h3>Tape readings of the remote (mm)</h3>
-      <p>Only the readings you took before the robot software was started. Do not reach in now.</p>
+      <p>Only the readings you wrote down before the robot software was started and before you opened the picture tools. If you saw the camera's numbers first, press Stop. Do not reach in now.</p>
       <label>Front edge of the desk to the middle of the remote <input id="from_edge" type="number" min="0" max="1000" step="any"></label>
       <label>Centre mark to the middle of the remote, to the robot's left <input id="left" type="number" min="0" max="1000" step="any"></label>
       <label class="opt"><input id="tapeYes" type="checkbox"> <span>I measured after the desk was lowered and before the robot software was started. Nobody touched the remote, the desk or the camera since</span></label>

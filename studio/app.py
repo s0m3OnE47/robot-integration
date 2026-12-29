@@ -31,6 +31,11 @@ from studio.real_pick import CONFIRM, OBJECT, object_name
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
           "depth": "ffs/depth.png", "disp": "ffs/disp.png"}
+# Nothing here is given out while an air check waits for its tape readings, live or recorded. The plain left and right
+# pictures stay. The depth picture goes too: its colours are distances.
+PLACE_GETS = frozenset(("/api/pixel", "/api/cloud", "/api/trajectory", "/api/real/target", "/live/depth.jpg",
+                        "/capture/boxes", "/capture/mask", "/capture/depth", "/capture/disp"))
+PLACE_HIDDEN = "Hidden until the tape readings of the remote are accepted or this run ends"
 # Each of these checks that nothing else runs and then starts something. One at a time, so two requests cannot both pass.
 STARTS = ("/api/run", "/api/real/start", "/api/robot/start", "/api/release", "/api/start", "/api/desk/start")
 DESK_POSTS = frozenset(("/api/start", "/api/release", "/api/desk/start", "/api/desk/capture", "/api/desk/cancel",
@@ -71,7 +76,12 @@ def make_handler(eng: Engine):
         def log_message(self, *a):  # quiet
             pass
 
+        def place_hidden(self) -> bool:
+            return bool(getattr(getattr(eng, "real", None), "place_hidden", bool)())
+
         def send(self, body: bytes, ctype: str = "application/json", code: int = 200, cache_s: int = 0) -> None:
+            if code == 200 and self.command == "GET" and urlparse(self.path).path in PLACE_GETS and self.place_hidden():
+                body, ctype, code, cache_s = json.dumps({"error": PLACE_HIDDEN}).encode(), "application/json", 409, 0
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
@@ -95,6 +105,8 @@ def make_handler(eng: Engine):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
             p = u.path
+            if p in PLACE_GETS and self.place_hidden():      # send() asks again: a run can start during the work
+                return self.js({"error": PLACE_HIDDEN}, 409)
             try:
                 if p == "/api/weight":
                     return self.js(eng.weight.view())
@@ -193,7 +205,7 @@ def make_handler(eng: Engine):
                 prompt = " ".join(str(r.get("prompt") or "").split())[:80].strip(". ")
                 if not prompt or r.get("source") not in ("live", "recorded"):
                     return self.js({"error": "give an object name and a source (live or recorded)"}, 400)
-                if eng.busy or not eng.jobs.empty():
+                if eng.busy or not eng.jobs.empty() or self.place_hidden():
                     return self.js({"error": "still working on the previous job"}, 409)
                 eng.jobs.put(("run", {"prompt": prompt + ".", "source": r["source"]}))
                 return self.js({"ok": True})

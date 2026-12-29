@@ -183,6 +183,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sides = ("left", "right") if args.arm == "both" else (args.arm,)
     idx = args.joint - 1
 
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pipeline.table_guard import StaticScene, unmeasured_desk
+    print(unmeasured_desk(StaticScene.load()), flush=True)   # first of all: this tool moves without asking for GO
+
     rclpy.init()
     node = SmokeMove()
     try:

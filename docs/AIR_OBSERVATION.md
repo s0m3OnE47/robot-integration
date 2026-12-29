@@ -108,8 +108,13 @@ What stays open:
   other end of the remote would hardly help: it is about 65 mm from the middle, so a turn of 8 degrees moves it by only 9 mm.
   A second tape point must lie at least 300 mm away, where 10 mm is about 2 degrees. It is not built. The heading that the
   remote search gives cannot stand in for it, because it comes in steps of 30 degrees.
-- Take the tape readings before looking at any camera result. A dry pickup run on the main page can show where the camera
-  sees the remote. Numbers copied from there prove nothing.
+- **Write the tape readings down before opening any picture tool.** A click on the live picture, the 3D view, the depth
+  picture or a dry pickup run on the main page shows where the camera sees the remote. Numbers copied from there prove
+  nothing. From Start until the readings are accepted or the run ends, the server refuses all of them, live and recorded, in
+  every tab, and the page clears what it already showed. It cannot undo a look before Start, a photo of the screen or
+  somebody opening the capture files by hand. After a refused reading the run is over and the tools answer again, so the
+  same rule holds before the next try: new tape readings first. The plain left and right pictures and the camera calibration
+  stay available. With both, somebody could still work the place out by hand.
 
 If the camera, head or desk was touched, initialize the desk again.
 
@@ -122,7 +127,8 @@ If the camera, head or desk was touched, initialize the desk again.
    a Stop.
 3. **Place of the remote.** One visible remote is located from a fresh capture. The operator enters the two tape readings, from
    the front desk edge and from the centre line, and confirms that they were taken before the robot software was started.
-   **The page does not know the camera's place yet:** the worker sends it only after both readings are in and agree. More
+   **The page does not know the camera's place yet:** the worker sends it only after both readings are in and agree. Studio
+   refuses every picture tool that could give it away until then. More
    than 10 mm apart, or no such confirmation, ends the run. The refusal says that they differ, not by how much or which way,
    so nobody can type the readings again to fit. The next try needs a new run with a new picture. The motors
    are on now, so the page says not to reach in. No leg can start here: the first GO is a separate, later step.
@@ -317,6 +323,10 @@ bound on tracking during motion.
   remote places that hide the desk, a table moved by a camera run, a turned or shifted camera, a tilting desk, Stop or a
   rising desk during captures and planning, a slow `/tf` sender, a camera place that reaches the page too early, a first GO
   without the tick about the left hand, an arm pose that is not a number, a Stop during the MoveIt check. A setup from the future is in `tests/test_desk_session.py`.
+- `tests/test_tape_first.py`: the camera's place of the remote stays hidden until the tape readings are accepted. It asks every
+  picture tool, live and recorded, at each step from Start on, also when the answer was already being made at Start, and
+  presses Stop meanwhile. With Chrome or Chromium installed it also checks the real page in two tabs: what a click had
+  shown before Start is cleared, and the tools return after acceptance or Stop.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
@@ -352,8 +362,10 @@ bound on tracking during motion.
 - Stop also ends the separate program that asks MoveIt about collisions. It is killed when the worker sees the Stop, and the
   system kills it when the worker itself is killed.
 - Tools that a person starts by hand (`fold_arm.py`, `bend_elbow.py`, `goto_zero.py`, `fiducial_calib.py`, `droop_sweep.py`,
-  `droop_sweep_fk.py`) do not measure the desk. They take the configured 247 mm and now say so before they move. A higher desk
-  would be hit. `run_instruction.py --execute` refuses without a desk measured for that run (`--run-table`).
+  `droop_sweep_fk.py`, `joint_probe.py`, `openarm_smoke_move.py`, `table_touchoff.py --execute`) do not measure the desk. They
+  now say so before they move, with the height they assume: the configured 247 mm, for the touch-off the height of its camera
+  session. A higher desk would be hit. `goto_zero.py`, `joint_probe.py` and `openarm_smoke_move.py` start to move right after
+  that line, without asking for GO. `run_instruction.py --execute` refuses without a desk measured for that run (`--run-table`).
 - Preflight listens for 6 s for a second sender of the robot's frames. A sender that repeats more slowly can be missed.
 - Finding the remote on the low desk was checked only by geometry: it stays well inside the camera picture. No picture of
   it exists yet.

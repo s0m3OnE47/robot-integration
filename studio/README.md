@@ -68,6 +68,10 @@ found when the air check starts.
   remote: from the front edge of the desk, and from the robot's centre line to its left. Take them with the desk low and the
   motors off. Do not reach in later. More than 10 mm away from what the camera sees ends the check before anything moves. The page shows
   the camera's place only after your readings agree with it. After a refusal, start again with a new picture.
+- **Write the readings down before you open any picture tool:** a click on the picture, the 3D view, the depth picture, a
+  dry run. From Start until the readings are accepted or the run ends, Studio clears and refuses all of these in every tab
+  and shows no results of earlier runs. The plain left and right pictures and Stop keep working. What you saw before Start
+  it cannot take back. If you saw the camera's numbers first, press Stop.
 - **Before the first GO you confirm the left hand is bare:** nothing sticks out 30 mm or more sideways, on either side. The
   camera view check does not know a wrist camera, a holder or a cable loop.
 - **After a Stop with the arm raised nobody watches the desk height.** The page says so. Do not move the desk.
@@ -136,6 +140,9 @@ treat the Stop as unproven on the physical robot until the checks in `docs/AIR_O
 | Motion planning | cuRobo, gravity sag correction, table and joint guards | `pipeline/curobo_pick.py` |
 | Second check | MoveIt 2 state validity and an OMPL plan | `studio/moveit_worker.py` |
 | Dry run | Forward kinematics of the settled arm | `studio/engine.py` |
+
+**Before First approach in the air, write both tape readings of the remote down first.** The picture tools below show where
+the camera sees the remote, and a number copied from there makes the tape check worthless.
 
 Click the left image to measure any point; its match is marked on the right image. **Guides** draws horizontal
 lines on both images to check the rectification. They are off by default and are not part of the video.

@@ -333,7 +333,10 @@ def main(argv=None) -> int:
                 break
         res = finish(results, cam, out, write_fixed=False)
     else:
-        arm = LiveArm(P["gm"], models(cam["top_z"])[1], log=log)
+        from pipeline.table_guard import unmeasured_desk
+        scene = models(cam["top_z"])[1]
+        log(unmeasured_desk(scene))                         # the height is from the camera session, not from now
+        arm = LiveArm(P["gm"], scene, log=log)
         results = []
         try:
             from pipeline.autonomy import FINGER_MIN_M

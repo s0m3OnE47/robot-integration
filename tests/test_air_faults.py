@@ -554,6 +554,32 @@ def test_stop_ends_the_collision_program_at_once(tmp_path):
                        lambda: False)[:2] == (3, "500000\n")
 
 
+LATE = ("import os, stat, sys, time; time.sleep(.5); d = sys.stdin.read(); "        # first answers after a few timeouts
+        "print(len(d), d[-4:], stat.S_ISREG(os.fstat(0).st_mode))")
+PY310 = next((str(p) for r in (ROOT, Path.home() / "Projects/Work/robot-integration")               # what Studio runs on
+              if (p := r / "Grounded-SAM-2/.venv/bin/python").exists()), None)
+
+
+def test_a_large_input_reaches_a_slow_collision_program_whole():
+    # A file, not a pipe: nothing is left to send when a wait times out, on any Python.
+    assert run_checker([sys.executable, "-c", LATE], "x" * 3_000_000 + "last", lambda: False) == (0, "3000004 last True\n", "")
+
+
+@pytest.mark.skipif(not PY310, reason="needs Studio's own Python")
+def test_a_large_input_and_stop_under_python_3_10(tmp_path):
+    """Review of 1397ec9, L1: there the program got only the first part of the input."""
+    code = ("import os, sys, time; assert sys.version_info[:2] == (3, 10)\n"
+            "from pipeline.air_collision import run_checker; from pathlib import Path\n"
+            "print(run_checker([sys.executable, '-c', sys.argv[1]], 'x' * 3000000 + 'last', lambda: False))\n"
+            "mark = Path(sys.argv[3]); start = time.monotonic()\n"
+            "try: run_checker([sys.executable, '-c', sys.argv[2], mark], 'x' * 3000000, lambda: mark.exists() and mark.stat().st_size)\n"
+            "except Exception as e: print(e, time.monotonic() - start < 10)")
+    mark = tmp_path / "pid"
+    r = subprocess.run([PY310, "-c", code, LATE, PULSE, str(mark)], cwd=ROOT, text=True, capture_output=True, timeout=60)
+    assert "(0, '3000004 last True\\n', '')" in r.stdout, r.stdout + r.stderr
+    assert "Stopped" in r.stdout and r.stdout.rstrip().endswith("True") and _gone(int(mark.read_text())), r.stdout
+
+
 def test_the_collision_program_dies_with_a_killed_worker(tmp_path):
     """Studio's Stop kills the worker outright, so nothing in the worker can clean up."""
     mark = tmp_path / "pid"
@@ -590,9 +616,39 @@ def test_hand_run_tools_say_which_desk_height_they_assume(tmp_path):
     assert "946" not in table_guard.unmeasured_desk(air.table(replace(StaticScene.load(), measured=True), 300))
     assert not re.search("STOP|REFUS|FAIL|GO ", said), "Studio reads these words as something else"
     for name, moves in dict(fold_arm="run_fold(executor, guard", bend_elbow="return run(Arm()", fiducial_calib="mc.run_collect(ex",
-                            goto_zero="node.send(side", droop_sweep="\n    input()", droop_sweep_fk="\n    input()").items():
+                            goto_zero="node.send(side", droop_sweep="\n    input()", droop_sweep_fk="\n    input()",
+                            joint_probe="node.goto(args.arm", openarm_smoke_move="node.move_arm(side",
+                            table_touchoff="arm = LiveArm(P").items():
         code = (ROOT / f"scripts/{name}.py").read_text()
         assert code.index("(unmeasured_desk(") < code.index(moves), name
+
+
+@pytest.mark.parametrize("name, args", [("joint_probe", ["--arm", "left"]), ("openarm_smoke_move", ["--arm", "left"])])
+def test_tools_that_do_not_ask_for_go_say_it_first_of_all(monkeypatch, capsys, name, args):
+    """These two move as soon as they run, so the caution must be out before they even join the robot network."""
+    class Joined(Exception): pass
+
+    def join(*_a, **_k):
+        assert "247 mm" in capsys.readouterr().out
+        raise Joined
+
+    class Any(types.ModuleType):
+        def __getattr__(self, n):
+            if n.startswith("__"):
+                raise AttributeError(n)
+            return type(n, (), {})
+
+    for m in ("rclpy", "rclpy.node", "rclpy.action", "rclpy.duration", "rclpy.qos", "rclpy.executors", "sensor_msgs", "sensor_msgs.msg",
+              "control_msgs", "control_msgs.msg", "control_msgs.action", "trajectory_msgs", "trajectory_msgs.msg",
+              "action_msgs", "action_msgs.msg", "builtin_interfaces", "builtin_interfaces.msg"):
+        monkeypatch.setitem(sys.modules, m, Any(m))
+    sys.modules["rclpy"].init = join
+    spec = importlib.util.spec_from_file_location(f"{name}_said", ROOT / f"scripts/{name}.py")
+    tool = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, tool)
+    spec.loader.exec_module(tool)
+    with pytest.raises(Joined):
+        tool.main(args)
 
 
 def test_executing_an_instruction_without_a_measured_desk_is_refused(monkeypatch, tmp_path, capsys):

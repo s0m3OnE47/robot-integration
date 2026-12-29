@@ -111,6 +111,11 @@ def main(argv=None) -> int:
         print(f"joints must be 1..7, got {bad}", file=sys.stderr)
         return 2
 
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pipeline.table_guard import StaticScene, unmeasured_desk
+    print(unmeasured_desk(StaticScene.load()), flush=True)   # first of all: this tool moves without asking for GO
+
     rclpy.init()
     node = Prober()
     try:

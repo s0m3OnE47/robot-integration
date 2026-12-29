@@ -16,6 +16,18 @@ const num = (v, d = 2) => (v === null || v === undefined || Number.isNaN(+v) ? '
 const get = async (u) => { const r = await fetch(u); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
 let S = null, cal = null, sel = 'capture', tab = 'stage', overlay = 'none', third = 'depth', traj = null, point = null, grasp = 0;
 let runKey = '', trajKey = '', detailKey = '', live = true, guides = false;
+/* While an air check waits for its tape readings, nothing on the page may say where the camera sees the remote.
+   The server refuses it too. This clears what is already here. ``sealing``: Start is pressed, not answered yet. */
+let seals = 0, sealing = false;
+const sealed = () => sealing || !!S?.place_hidden;
+function seal() {
+  seals++; point = null; grasp = 0; traj = null; playing = false; liveN = 0; $('play').textContent = 'Play';
+  if (S) { S.place_hidden = true; S.has_traj = false; S.run.log = []; delete S.run.held_geometry; S.real.lines = []; for (const s of Object.values(S.run.stages)) s.data = {}; }
+  for (const k of ['point', 'grasps', 'path', 'ompl', 'cloud', 'object', 'table']) wipe(G[k]);
+  overlay = 'none'; [...$('ovl').children].forEach((b) => b.classList.toggle('on', b.dataset.k === 'none'));
+  $('phases').innerHTML = ''; $('clock').textContent = '0.0 s'; $('imD').removeAttribute('src'); $('imD').style.visibility = 'hidden';
+  marks(); render(true); label();
+}
 
 function toast(m) { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 4000); }
 
@@ -58,18 +70,19 @@ async function loadRobot() {
 function pose(fr) { for (const [k, a] of Object.entries(fr)) if (links[k]) { links[k].matrix.copy(mat34(a)); links[k].visible = true; links[k].matrixWorldNeedsUpdate = true; } dirty = true; }
 
 async function loadCloud(now) {              // now: the live scene, else the capture that was planned on
-  const buf = await (await fetch('/api/cloud?' + (now ? 'live=1' : runKey))).arrayBuffer(); const [n, m] = new Int32Array(buf, 0, 2);
+  if (sealed()) return 0; const at = seals, r = await fetch('/api/cloud?' + (now ? 'live=1' : runKey)); if (!r.ok) return 0;
+  const buf = await r.arrayBuffer(); if (at !== seals || sealed()) return 0; const [n, m] = new Int32Array(buf, 0, 2);
   const xyz = new Float32Array(buf, 8, n * 3), rgb = new Uint8Array(buf, 8 + n * 12, n * 3);
   if (now && !live) return 0; if (now || !live) wipe(G.cloud); if (!now) wipe(G.object);
   const mk = (a, b, size, tint) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(xyz.slice(a * 3, b * 3), 3)); const c = new Float32Array((b - a) * 3); for (let i = 0; i < c.length; i++) c[i] = Math.pow(rgb[a * 3 + i] / 255, 2.2); if (tint) for (let i = 0; i < c.length; i += 3) { c[i] = c[i] * .5 + .5; c[i + 1] = c[i + 1] * .5 + .14; c[i + 2] *= .5; } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true })); };
   if (now || !live) G.cloud.add(mk(0, n - m, .0022)); if (m) { const o = mk(n - m, n, .003, true); o.matrixAutoUpdate = false; G.object.add(o); } dirty = true; return n;
 }
 let liveN = 0;
-(async function liveScene() { if (live && !document.hidden && camOn()) { try { liveN = await loadCloud(true); } catch { liveN = 0; } } else if (live && liveN) { wipe(G.cloud); liveN = 0; } label(); setTimeout(liveScene, 350); })();
+(async function liveScene() { if (live && !document.hidden && camOn() && !sealed()) { try { liveN = await loadCloud(true); } catch { liveN = 0; } } else if (live && liveN) { wipe(G.cloud); liveN = 0; } label(); setTimeout(liveScene, 350); })();
 function camOn() { return S?.live_age_s != null && S.live_age_s < 3; }
 function label() {
   if (!S) return; const id = S.run.id, at = id && S.run.source !== 'none' ? `${id.slice(6, 8)}/${id.slice(4, 6)} ${id.slice(9, 11)}:${id.slice(11, 13)}` : '';
-  const h = live ? (camOn() ? `<b>Live scene</b>${liveN ? '' : ', waiting for depth'}${at ? `, plan from ${at}` : ''}` : S.services.camera.state === 'loading' ? 'Camera is starting' : '<b>Camera off.</b> Press Load models for the live scene') : at ? `<b>${S.run.source === 'live' ? 'Captured' : 'Recorded'} scene</b> ${at}` : 'No capture yet';
+  const h = live ? (camOn() ? `<b>Live scene</b>${sealed() ? ', coordinates hidden until the tape readings are accepted' : liveN ? '' : ', waiting for depth'}${at ? `, plan from ${at}` : ''}` : S.services.camera.state === 'loading' ? 'Camera is starting' : '<b>Camera off.</b> Press Load models for the live scene') : at ? `<b>${S.run.source === 'live' ? 'Captured' : 'Recorded'} scene</b> ${at}` : 'No capture yet';
   const source = deskOnly && !camOn() ? 'Camera only' : h;
   if ($('source').innerHTML !== source) $('source').innerHTML = source;
   const c = S.services.camera, load = c.state === 'loading', off = live && !camOn() && !S.real?.active; $('off').hidden = !off; $('offB').hidden = load;
@@ -127,11 +140,11 @@ function images() {
   const k = '?' + runKey; $('thirdT').textContent = { depth: 'Depth', disp: 'Disparity', mask: 'Segmentation' }[third];
   $('leftT').textContent = `Left, ${liveIm() ? 'live' : 'captured'}`; $('rightT').textContent = `Right, ${liveIm() ? 'live' : 'captured'}`;
   if (!liveIm()) { im('imL', `/capture/${overlay === 'mask' ? 'mask' : 'left'}${k}`); im('imR', '/capture/right' + k); }
-  if (!(live && third === 'depth')) im('imD', `/capture/${third}${k}`); marks();
+  if (!sealed() && !(live && third === 'depth')) im('imD', `/capture/${third}${k}`); marks();
 }
 let lt = 0;
 for (const id of ['imL', 'imR', 'imD']) { $(id).addEventListener('error', () => { if (id === 'imL' && $(id).src.includes('/capture/mask')) im(id, '/capture/left?' + runKey); else $(id).style.visibility = 'hidden'; }); $(id).addEventListener('load', () => { $(id).style.visibility = ''; }); }
-setInterval(() => { if (!live || document.hidden) return; lt++; if (!camOn()) return; if (liveIm()) { im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } if (third === 'depth' && lt % 3 === 0) im('imD', '/live/depth.jpg?' + lt); }, 150);
+setInterval(() => { if (!live || document.hidden) return; lt++; if (!camOn()) return; if (liveIm()) { im('imL', '/live/left.jpg?' + lt); im('imR', '/live/right.jpg?' + lt); } if (third === 'depth' && lt % 3 === 0 && !sealed()) im('imD', '/live/depth.jpg?' + lt); }, 150);
 function ctx(id) { const c = $(id), r = c.getBoundingClientRect(), d = devicePixelRatio || 1; c.width = r.width * d; c.height = r.height * d; const x = c.getContext('2d'); x.scale(c.width / 640, c.height / 400); x.lineWidth = 1.6; return x; }
 function marks() {
   const L = ctx('cvL'), R = ctx('cvR'), D = ctx('cvD'); if (!S) return; const st = S.run.stages;
@@ -144,11 +157,12 @@ function marks() {
     if (point.valid && cal) { cross(R, point.u - cal.P1[0][0] * cal.baseline_measured_m / point.z_m, point.v); } }
 }
 addEventListener('resize', marks);
-$('cvL').onclick = async (e) => { const r = $('cvL').getBoundingClientRect(); try { point = await get(`/api/pixel?u=${Math.floor((e.clientX - r.left) / r.width * 640)}&v=${Math.floor((e.clientY - r.top) / r.height * 400)}${liveIm() ? '&live=1' : ''}`); if (!point.valid) toast('No valid depth at this pixel'); sel = 'coords'; tab = 'stage'; drawPoint(); marks(); render(true); } catch (x) { toast(x.message); } };
+$('cvL').onclick = async (e) => { if (sealed()) return; const at = seals, r = $('cvL').getBoundingClientRect(); try { const p = await get(`/api/pixel?u=${Math.floor((e.clientX - r.left) / r.width * 640)}&v=${Math.floor((e.clientY - r.top) / r.height * 400)}${liveIm() ? '&live=1' : ''}`); if (at !== seals || sealed()) return; point = p; if (!point.valid) toast('No valid depth at this pixel'); sel = 'coords'; tab = 'stage'; drawPoint(); marks(); render(true); } catch (x) { toast(x.message); } };
 
 /* ---------------------------------------------------------------- detail panels */
 const mx = (m, d = 3) => { const r = Array.isArray(m[0]) ? m : m.map((v) => [v]); return `<span class="mx" style="grid-template-columns:repeat(${r[0].length},auto)">${r.flat().map((v) => `<span>${Math.abs(v) >= 1000 ? (+v).toFixed(1) : (+v).toFixed(d).replace(/^-(0\.?0*)$/, '$1')}</span>`).join('')}</span>`; };
 const dl = (rows) => `<dl>${rows.filter(Boolean).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+const TAPE = '<p class="warn"><b>Before First approach in the air: do not look here first.</b> Measure the remote with the tape and write both readings down, then open the picture tools. Numbers copied from the camera prove nothing.</p>';
 const mm = (a) => a.map((v) => (v * 1000).toFixed(1)).join(', ') + ' mm';
 const P = {
   capture: (d) => `${dl([['Frames in burst', d.frames], ['Image size, per eye', d.size && d.size.join(' x ')], d.first_frame_ms != null && ['First frame, all perception', num(d.first_frame_ms, 0) + ' ms'], ['Baseline', cal && num(cal.baseline_measured_m * 1000, 2) + ' mm']])}<p>The Jetson removes lens distortion and aligns both images, so one point sits on the same row in both. Tick Guides to check that with lines. Click the left image to see its match on the right.</p>`,
@@ -159,7 +173,7 @@ const P = {
   segment: (d) => dl([['Mask pixels', d.pixels], ['Share of image', num(d.share_pct) + ' %'], ['Objects', d.instances]]) + `<p>Box and mask come from one SAM 3.1 pass, so the two stages share one time.</p>`,
   depth: (d) => `${dl([['Network time', num(d.inference_ms, 0) + ' ms'], ['Runtime', esc(d.runtime)], ['Pixels with depth', num(d.valid_pct, 1) + ' %'], ['Distance to object', num(d.object_z_m * 1000, 1) + ' mm'], ['Disparity at object', num(d.object_disparity_px, 1) + ' px'], ['Depth change per 1 px disparity', num(d.mm_per_px, 1) + ' mm']])}<div class="eq"><var>Z = f B / d</var> = ${num(d.focal_px, 1)} x ${num(d.baseline_m * 1000, 2)} / ${num(d.object_disparity_px, 2)} = <span class="big">${num(d.object_z_m * 1000, 1)} mm</span></div>`,
   table: (d) => dl([['Table height, body frame', num(d.top_z * 1000, 1) + ' mm'], ['Configured height', num(d.config_top_z * 1000, 1) + ' mm'], ['Tilt', num(d.tilt_deg) + ' deg'], ['Captures used', d.captures], ['Spread', d.spread_mm == null ? 'one capture only' : num(d.spread_mm) + ' mm']]) + '<p>The pipeline stops here if the measured table does not match the configured one.</p>',
-  coords: (d) => { const p = point?.valid ? point : d.chain; if (!p?.valid || !cal) return '<p>Click a point on the left image.</p>'; const K = cal.P1.map((r) => r.slice(0, 3)); return `<p>${point?.valid ? 'Point you clicked' : 'Object centre'}: pixel (${p.u}, ${p.v}). Click the left image to measure any point.</p><h3>1. Pixel to camera frame</h3><div class="eq"><var>P<sub>cam</sub> = Z K<sup>-1</sup> [u v 1]<sup>T</sup></var></div><div class="eq">${num(p.z_m, 4)} x ${mx(K, 2)}<sup>-1</sup>${mx([p.u, p.v, 1], 0)}</div><div class="eq">= ${mx(p.cam, 4)} m</div><h3>2. Camera frame to robot body frame</h3><div class="eq"><var>P<sub>body</sub> = T<sub>body,cam</sub> P<sub>cam</sub></var></div><div class="eq">${mx(cal.T_body_cam, 3)}${mx([...p.cam, 1], 3)}</div><div class="eq">= <span class="big">${mm(p.body)}</span></div>${dl([p.above_table_mm != null && ['Height above table', num(p.above_table_mm, 1) + ' mm'], d.length_mm && ['Object size seen', `${num(d.length_mm, 0)} x ${num(d.width_mm, 0)} mm`], d.yaw_deg != null && ['Object angle on table', num(d.yaw_deg, 0) + ' deg'], d.points && ['Object 3D points', d.points]])}`; },
+  coords: (d) => { const p = point?.valid ? point : d.chain; if (!p?.valid || !cal) return TAPE + '<p>Click a point on the left image.</p>'; const K = cal.P1.map((r) => r.slice(0, 3)); return `${TAPE}<p>${point?.valid ? 'Point you clicked' : 'Object centre'}: pixel (${p.u}, ${p.v}). Click the left image to measure any point.</p><h3>1. Pixel to camera frame</h3><div class="eq"><var>P<sub>cam</sub> = Z K<sup>-1</sup> [u v 1]<sup>T</sup></var></div><div class="eq">${num(p.z_m, 4)} x ${mx(K, 2)}<sup>-1</sup>${mx([p.u, p.v, 1], 0)}</div><div class="eq">= ${mx(p.cam, 4)} m</div><h3>2. Camera frame to robot body frame</h3><div class="eq"><var>P<sub>body</sub> = T<sub>body,cam</sub> P<sub>cam</sub></var></div><div class="eq">${mx(cal.T_body_cam, 3)}${mx([...p.cam, 1], 3)}</div><div class="eq">= <span class="big">${mm(p.body)}</span></div>${dl([p.above_table_mm != null && ['Height above table', num(p.above_table_mm, 1) + ' mm'], d.length_mm && ['Object size seen', `${num(d.length_mm, 0)} x ${num(d.width_mm, 0)} mm`], d.yaw_deg != null && ['Object angle on table', num(d.yaw_deg, 0) + ' deg'], d.points && ['Object 3D points', d.points]])}`; },
   grasps: (d) => `${dl([['Candidates', d.count], ['Sampler used', esc(d.sampler)], ['Best score', num(d.best, 3)]])}<table><tr><th>#</th><th class="n">Score</th><th class="n">Opening</th><th class="n">Tilt</th><th>Source</th></tr>${(d.grasps || []).map((g, i) => `<tr class="pick ${i === grasp ? 'on' : ''}" data-g="${i}"><td>${i + 1}</td><td class="n">${num(g.score, 3)}</td><td class="n">${num(g.width_mm, 0)} mm</td><td class="n">${num(g.tilt_deg, 0)} deg</td><td>${esc(g.source.replace('graspgenx:', ''))}</td></tr>`).join('')}</table>`,
   plan: (d) => `${d.legs ? `<table><tr><th>Move</th><th class="n">Points</th><th class="n">Time</th><th class="n">Clearance</th></tr>${d.legs.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.waypoints}</td><td class="n">${num(l.duration_s, 1)} s</td><td class="n ok">${num(l.guard.min_clearance_mm, 1)} mm</td></tr>`).join('')}</table>${dl([['Chosen grasp, tool point', d.chosen.tcp_xyz && mm(d.chosen.tcp_xyz)], ['cuRobo time, chosen grasp', num(d.chosen.plan_ms, 0) + ' ms'], ['Speed scale', num(d.speed * 100, 0) + ' %'], ['Arm sag corrected at the tool', num(d.droop_mm, 1) + ' mm'], ['Tool to grasp, after sag', num(d.tool_error_mm, 1) + ' mm']])}<p>Times are at the robot's own first-pick speed. Clearance is to the table, with arm sag included.</p>` : ''}${d.note ? `<p class="warn">${esc(d.note)}</p>` : ''}<h3>Attempts</h3>${(d.attempts || []).map((a, i) => `<p><b class="${a.ok ? 'ok' : 'bad'}">${i + 1}. ${a.ok ? 'Accepted' : 'Refused'}</b>, ${num(a.ms / 1000, 1)} s, ${a.tried.length} grasps planned</p><table>${a.tried.map((c) => `<tr><td>${esc(c.key.replace(/^.*#/, 'Option '))}</td><td>${c.refused ? esc(c.refused) : '<span class="ok">passed every guard</span>'}</td></tr>`).join('')}</table>`).join('')}`,
   moveit: (d) => d.check ? `<table><tr><th>Move</th><th class="n">Checked</th><th class="n">Collisions</th></tr>${d.check.legs.map((l) => `<tr><td>${esc(l.name)}</td><td class="n">${l.checked}</td><td class="n ${l.invalid ? 'bad' : 'ok'}">${l.invalid}</td></tr>`).join('')}</table>${d.check.legs.flatMap((l) => l.bad.slice(0, 2).map((b) => `<p class="err">${esc(l.name)} point ${b.i}: ${esc(b.contacts.join('; ') || 'joint limit or constraint')}</p>`)).join('')}<h3>Same approach, two planners</h3><table><tr><th></th><th class="n">cuRobo</th><th class="n">MoveIt 2 (OMPL)</th></tr><tr><td>Total time to answer</td><td class="n">${num(d.curobo_plan_ms, 0)} ms</td><td class="n">${d.ompl.ok ? num(d.ompl.ms, 0) + ' ms' : 'no plan'}</td></tr><tr><td>Joint travel</td><td class="n">${num(d.curobo_path_rad)} rad</td><td class="n">${num(d.ompl.path_rad)} rad</td></tr></table><p>Not a race: cuRobo's time covers approach, grasp and lift. MoveIt's covers the approach only. MoveIt also checks the other arm, which the cuRobo model leaves out. Each move is checked twice: as commanded, and as the arm settles under gravity.</p>` : '',
@@ -169,10 +183,10 @@ const ALG = [['SAM 3.1', 'Finds and outlines objects from text', 'Meta', 'segmen
 function algos() { return `<h2>Algorithms in use</h2><p>Times are from the run shown now, on this computer.</p><table><tr><th>Algorithm</th><th>Job</th><th class="n">This run</th></tr>${ALG.map(([n, j, by, s]) => { const x = s && S.run.stages[s]; return `<tr><td><span class="algo">${n}</span><br><small>${by}</small></td><td>${j}</td><td class="n">${x?.ms != null ? (x.ms >= 1000 ? num(x.ms / 1000, 1) + ' s' : num(x.ms, 0) + ' ms') : s ? 'n/a' : 'built in'}</td></tr>`; }).join('')}</table>`; }
 function render(force) {
   if (!S) return; const st = S.run.stages, s = st[sel];
-  const key = JSON.stringify([tab, sel, grasp, point, tab === 'log' ? S.run.log.length : 0, tab === 'algo' ? Object.values(st).map((x) => x.ms) : s, !!cal]); if (key === detailKey && !force) return; detailKey = key;
+  const key = JSON.stringify([sealed(), tab, sel, grasp, point, tab === 'log' ? S.run.log.length : 0, tab === 'algo' ? Object.values(st).map((x) => x.ms) : s, !!cal]); if (key === detailKey && !force) return; detailKey = key;
   $('tabs').innerHTML = [['stage', 'Stage'], ['calib', 'Calibration'], ['algo', 'Algorithms'], ['log', 'Log']].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('');
   let h; if (tab === 'calib') h = P.calib(); else if (tab === 'algo') h = algos(); else if (tab === 'log') h = `<pre>${esc(S.run.log.join('\n') || 'Nothing logged yet.')}</pre>`;
-  else { h = `<h2>${s.title}</h2><p><span class="algo">${s.algorithm}</span><br>${s.about}</p>`; if (s.data.error) h += `<p class="err">${esc(s.data.error)}</p>`; if (s.status === 'waiting' && sel !== 'coords') h += '<p>Not run yet. Press Run live or Run recorded.</p>'; else if (s.status === 'skipped') h += '<p class="warn">Skipped, an earlier stage stopped.</p>'; else if (Object.keys(s.data).some((k) => k !== 'error') || sel === 'coords') h += P[sel](s.data); }
+  else { h = `<h2>${s.title}</h2><p><span class="algo">${s.algorithm}</span><br>${s.about}</p>`; if (sealed()) h += '<p class="warn">Results and coordinates are hidden until the tape readings of the remote are accepted or this run ends.</p>'; else if (s.data.error) h += `<p class="err">${esc(s.data.error)}</p>`; if (sealed()); else if (s.status === 'waiting' && sel !== 'coords') h += '<p>Not run yet. Press Run live or Run recorded.</p>'; else if (s.status === 'skipped') h += '<p class="warn">Skipped, an earlier stage stopped.</p>'; else if (Object.keys(s.data).some((k) => k !== 'error') || sel === 'coords') h += P[sel](s.data); }
   $('detail').innerHTML = h; if (sel === 'dryrun' && traj?.t?.length) show(t);
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.t) { tab = e.target.dataset.t; render(true); $('detail').scrollTop = 0; } };
@@ -227,7 +241,11 @@ $('stop').onclick = $('rpStop').onclick = stopArm;
 $('rp').oncancel = (e) => { if (needStop()) e.preventDefault(); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && needStop()) { e.preventDefault(); stopArm(); } }, true);
 const yes = () => Object.fromEntries(checks().map((c) => [c.dataset.c, c.checked]));
-$('rpStart').onclick = () => post('/api/real/start', { mode: mode(), step: weighing?.step, prompt: weighing?.name || $('prompt').value, confirm: yes(), page: pageId,
+$('rpStart').onclick = async () => {
+  sealing = mode() === 'air'; if (sealing) seal();
+  try { await startReal(); } finally { if (sealing) { sealing = false; seals++; } }
+};
+const startReal = () => post('/api/real/start', { mode: mode(), step: weighing?.step, prompt: weighing?.name || $('prompt').value, confirm: yes(), page: pageId,
   release_confirm: weighing?.step === 'release' ? {stationary: $('relStationary').checked, support: $('relSupport').checked} : undefined });
 $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
@@ -344,9 +362,10 @@ function real() {
 let ver = -1, failed = null;
 async function poll() {
   try {
-    const s = await get('/api/state?page=' + pageId);
+    const at = seals, s = await get('/api/state?page=' + pageId);
+    if (at !== seals) { setTimeout(poll, 50); return; }         // asked before Start: it may still carry the place
     if (!!s.desk_only !== deskOnly) { location.reload(); return; }
-    S = s; real(); dispatchEvent(new CustomEvent('studio-state', { detail: s }));
+    const was = sealed(); S = s; if (sealed() && (sealing || !was)) seal(); if (was !== sealed()) ver = -1; real(); dispatchEvent(new CustomEvent('studio-state', { detail: s }));
     const nm = { camera: 'Vision models', planner: 'cuRobo + GraspGen-X', moveit: 'MoveIt 2' }, on = s.services;
     const h = Object.entries(on).map(([k, v]) => `<span title="${esc(v.note)}"><span class="dot ${v.state}"></span>${nm[k]}${v.state === 'loading' ? ' loading' : v.state === 'error' ? ' error' : v.state === 'off' ? ' off' : ''}</span>`).join('') + `<span><span class="dot ${s.live_age_s != null && s.live_age_s < 3 ? 'ready' : ''}"></span>Camera ${s.live_age_s != null && s.live_age_s < 3 ? 'live' : 'no signal'}</span><span><span class="dot ${{ on: 'ready', off: '' }[s.robot.state] ?? 'loading'}"></span>Robot ${s.robot.state}</span>`;
     if ($('services').innerHTML !== h) $('services').innerHTML = h;
@@ -357,15 +376,20 @@ async function poll() {
       $('deskOpen').title = s.real.latch ? 'View setup. Resolve the open Stop before measuring.' : '';
     }
     if (s.version !== ver) {
-      ver = s.version; const st = s.run.stages, bad = Object.values(st).find((x) => x.status === 'failed'); if (!s.busy && bad && failed !== s.run.started) { failed = s.run.started; sel = bad.id; tab = 'stage'; } side(); const rk = `${s.run.id}-${s.run.started}-${st.segment.status}-${st.depth.status}`;
+      ver = s.version; const st = s.run.stages, bad = Object.values(st).find((x) => x.status === 'failed'); if (!s.busy && bad && failed !== s.run.started) { failed = s.run.started; sel = bad.id; tab = 'stage'; } side(); const rk = `${sealed()}-${s.run.id}-${s.run.started}-${st.segment.status}-${st.depth.status}`;
       if (rk !== runKey) { runKey = rk; cal = await get('/api/calibration'); drawFrames(); images(); await loadCloud(); }
       label();
       drawTable(st.table.data.top_z); drawGrasps(st.grasps.data.grasps); wipe(G.ompl); if (st.moveit.data.ompl_tcp?.length > 1) G.ompl.add(tube(st.moveit.data.ompl_tcp, 0xb98cff, .0022));
-      const tk = s.has_traj ? s.run.started + '-' + s.run.id : ''; if (tk !== trajKey) { trajKey = tk; wipe(G.path); traj = s.has_traj ? await get('/api/trajectory') : null; $('phases').innerHTML = ''; if (traj?.t?.length) { G.path.add(tube(traj.tcp.map((a) => [a[3], a[7], a[11]]), 0xff8f3a, .0024)); $('phases').innerHTML = traj.phases.map((p) => `<div style="flex:${p.t1 - p.t0} 0 0" title="${p.name}">${p.name}</div>`).join(''); t = 0; show(0); } else { $('clock').textContent = '0.0 s'; pose(await get('/api/pose')); const o = G.object.children[0]; if (o) o.matrix.identity(); } }
+      const tk = sealed() ? 'sealed' : s.has_traj ? s.run.started + '-' + s.run.id : ''; if (tk !== trajKey) { trajKey = tk; wipe(G.path); traj = s.has_traj ? await get('/api/trajectory') : null; $('phases').innerHTML = ''; if (traj?.t?.length) { G.path.add(tube(traj.tcp.map((a) => [a[3], a[7], a[11]]), 0xff8f3a, .0024)); $('phases').innerHTML = traj.phases.map((p) => `<div style="flex:${p.t1 - p.t0} 0 0" title="${p.name}">${p.name}</div>`).join(''); t = 0; show(0); } else { $('clock').textContent = '0.0 s'; pose(await get('/api/pose')); const o = G.object.children[0]; if (o) o.matrix.identity(); } }
       marks(); render();
     }
   } catch (e) { dispatchEvent(new CustomEvent('studio-state')); $('services').innerHTML = '<span><span class="dot error"></span>Studio is not running</span>'; console.error(e); }
   setTimeout(poll, S?.busy ? 300 : 800);
 }
 window.studio = { show, get state() { return S; }, get traj() { return traj; } };
+/* A tab in the background asks rarely, so it may have missed a Start. Cover its results until the server has answered. */
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !S) return; const parts = ['view', 'images', 'detail'].map($); parts.forEach((p) => { p.style.visibility = 'hidden'; });
+  try { const s = await get('/api/state?page=' + pageId); if (s.place_hidden && !sealed()) { S = s; seal(); ver = -1; } } catch { /* poll reports it */ } finally { parts.forEach((p) => { p.style.visibility = ''; }); }
+});
 loadRobot().catch(() => toast('Robot preview unavailable')).then(poll);

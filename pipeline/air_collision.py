@@ -24,8 +24,13 @@ def packages(workspace=None, installed=False):
 
 def run_checker(command, text, stopped, timeout_s=90.):
     """Run the checker and end it on Stop. It also ends by itself when this program is killed, as Studio's Stop does."""
-    process = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *map(str, command)], text=True, stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # The input goes through a file, not a pipe: Python 3.10 drops the rest of a large input when communicate() is asked
+    # again after a timeout, and no version takes the text a second time.
+    with tempfile.TemporaryFile("w+") as source:
+        source.write(text)
+        source.seek(0)
+        process = subprocess.Popen(["setpriv", "--pdeathsig", "KILL", *map(str, command)], text=True, stdin=source,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     deadline = time.monotonic() + timeout_s
     try:
         while True:
@@ -34,10 +39,10 @@ def run_checker(command, text, stopped, timeout_s=90.):
             if time.monotonic() > deadline:
                 raise GuardError("The two-arm collision check took too long")
             try:
-                out, err = process.communicate(text, timeout=.1)
+                out, err = process.communicate(timeout=.1)
                 return process.returncode, out, err
             except subprocess.TimeoutExpired:
-                text = None                                  # sent already, communicate keeps the rest
+                pass
     finally:
         if process.poll() is None:
             process.kill()

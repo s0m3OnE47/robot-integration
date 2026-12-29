@@ -271,7 +271,22 @@ class Engine:
             s["live"] = json.loads((LIVE / "info.json").read_text())
         except (OSError, ValueError):
             s["live"] = None
+        s["place_hidden"] = real.place_hidden()             # asked last, so a start during this call counts
+        if s["place_hidden"]:
+            self._hide_place(s)
         return s
+
+    @staticmethod
+    def _hide_place(s: Dict[str, Any]) -> None:
+        """Take out every result that shows where the camera saw an object, also of an older run."""
+        s["run"] = {**{k: s["run"].get(k) for k in ("source", "prompt", "id", "started", "finished")}, "log": [],
+                    "stages": {k: {**v, "data": {}} for k, v in s["run"]["stages"].items()}}
+        s["has_traj"] = False
+        s["real"]["lines"] = []
+        try:
+            (LIVE / "want_depth").touch()  # the 3D view is off, but the run's desk watch needs the depth
+        except OSError:
+            pass
 
     # -- services ----------------------------------------------------------------
     def start_services(self) -> None:

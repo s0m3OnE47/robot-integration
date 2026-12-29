@@ -205,6 +205,7 @@ class RealPick:
         self._stop_token: Optional[str] = None
         self._stop_inflight = 0
         self._page_lost = False
+        self._place_open = False
         self.watched_open: set[str] = set()
         self._helper_lock = threading.Lock()
         self._helper_start_lock = threading.Lock()
@@ -318,6 +319,12 @@ class RealPick:
 
     def active(self) -> bool:
         return self.state["phase"] in ("starting", "checking", "waiting_go", "moving", "stopping")
+
+    def place_hidden(self) -> bool:
+        """From the start of an air check until the worker has accepted the tape readings, or the run has ended.
+
+        Studio gives out nothing meanwhile that says where the camera sees the remote: it could be typed in as tape."""
+        return self._place_open and self.active()
 
     def set(self, **kw: Any) -> None:
         self.state.update(kw)
@@ -610,6 +617,7 @@ class RealPick:
     # -- the run (worker thread) ---------------------------------------------------
     def accept(self, mode: str, name: str = OBJECT, page: Any = None) -> None:
         """Called when the request is accepted, so Stop works from the first moment."""
+        self._place_open = mode == "air"                     # before the phase, so there is no gap
         self.stopped = self.touched = False
         self._stop_token = None
         self.page_id = page if isinstance(page, str) and 0 < len(page) <= 64 else None
@@ -776,6 +784,8 @@ class RealPick:
                 return
             if line.startswith("AIR "):
                 request = json.loads(line[4:])
+                if request["stage"] == "home":               # the worker asks this only after the readings agreed
+                    self._place_open = False
                 self.set(phase="waiting_go", message=request["text"], air=request)
                 return
             if line.startswith("AIR_END "):
