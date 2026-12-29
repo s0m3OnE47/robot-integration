@@ -19,6 +19,9 @@ from .table_guard import StaticScene, GuardError, check_joint_limits, check_traj
 
 SPEED = 0.05
 STANDOFF = 0.075
+# Home stop of this route only, 50 mm nearer to the robot than unfold.DEFAULT_HOME_XYZ, which pickup and the other tools
+# keep. From there the hand stays clear of the desk patch that the live camera check needs (docs/AIR_OBSERVATION.md).
+HOME_XYZ = (0.25, 0.30, 0.30)
 NAMES = ("unfold", "edge", "above_home", "home", "approach")
 BACK = ("back_to_home", "raise", "back_over_edge", "fold", "lower")
 
@@ -126,8 +129,8 @@ def plan(scene, posture, target):
     if not np.isfinite(target).all() or target[2, 3] < scene.table_top_z + STANDOFF:
         raise GuardError("Observation too low")
     g = GravityModel(model=model)
-    home = unfold.home_joints(model, unfold.DEFAULT_HOME_XYZ)
-    above = None if home is None else unfold.above_home_joints(model, unfold.DEFAULT_HOME_XYZ, home)
+    home = unfold.home_joints(model, HOME_XYZ)
+    above = None if home is None else unfold.above_home_joints(model, HOME_XYZ, home)
     if above is None:
         raise GuardError("Cannot solve home and above-home poses")
     goal, _ = g.compensate(target, q0=home, orient=True)

@@ -285,8 +285,11 @@ class TestRealTable:
         guard = TrajectoryGuard(scene, "left", log=lambda *_: None)
         m = _model()
         assert not plan_unfold(Line(), guard, q_start=U.settled(m, fold_goal(m)), top_z=scene.table_top_z, model=m).ok
-        home = U.home_joints(m, U.DEFAULT_HOME_XYZ)
-        assert not U.plan_fold_from(Line(), guard, U.settled(m, home), top_z=scene.table_top_z, model=m, q_held=home).ok
+        from pipeline.air_path import HOME_XYZ
+        for xyz in (U.DEFAULT_HOME_XYZ, HOME_XYZ):
+            home = U.home_joints(m, xyz)
+            for q in (home, U.above_home_joints(m, xyz, home)):
+                assert not U.plan_fold_from(Line(), guard, U.settled(m, q), top_z=scene.table_top_z, model=m, q_held=q).ok
 
 
 class TestFold:

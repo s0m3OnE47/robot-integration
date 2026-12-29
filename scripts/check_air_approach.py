@@ -25,10 +25,20 @@ START = air.Posture(
     jaw_mm=87.82, right_jaw_mm=7.36)
 
 
+def moved_edge(scene, edge_mm):
+    """The same desk with its near edge somewhere else. The far edge stays."""
+    b = scene.table
+    far = b.center[0] + b.size[0] / 2
+    near = edge_mm / 1000
+    return replace(scene, table=replace(b, center=((near + far) / 2, *b.center[1:]), size=(far - near, *b.size[1:])))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--checker", type=Path, required=True)
     ap.add_argument("--workspace", type=Path, default=ROOT.parent / "openarm_ros2")
+    ap.add_argument("--near-edge", type=float, nargs="+", metavar="MM",
+                    help="near desk edge in mm from the robot, to see what another tape reading would change; default: the config")
     args = ap.parse_args()
     check = partial(paired, checker=args.checker, workspace=args.workspace)
     config = StaticScene.load()
@@ -36,12 +46,12 @@ def main():
     config = replace(config, measured=True)
     normal = air.from_capture(ROOT / "outputs/grasp_runs/20261228_022056", 247., config)
     camera, shape = scene_guard.load_expected_camera(), air_visibility.arm_shape(packages(args.workspace))
-    edge = round(1000 * (config.table.center[0] - config.table.size[0] / 2), 1)
-    for mm in (147., 142., 152.):
+    configured = round(1000 * (config.table.center[0] - config.table.size[0] / 2), 1)
+    for edge, mm in ((e, mm) for e in args.near_edge or [configured] for mm in (147., 142., 152.)):
         # No capture with the desk low and the remote on it exists: the remote is moved down with the desk.
         target = normal.copy()
         target[2, 3] += (mm - 247.) / 1000
-        scene = air.table(config, mm)
+        scene = air.table(moved_edge(config, edge), mm)
         path = air.plan(scene, START, target)
         world = air.table(scene, mm + DESK_DRIFT_MM)
         result = air.verify(world, START, path, check, air=True)

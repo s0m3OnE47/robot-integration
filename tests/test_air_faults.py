@@ -68,21 +68,22 @@ def shape():
     return av.arm_shape(find)
 
 
-def _table():
-    return air.table(replace(StaticScene.load(), measured=True), 147)
+def _table(mm=147):
+    return air.table(replace(StaticScene.load(), measured=True), mm)
 
 
-def _legs(x, y, turn=0.):
+def _legs(x, y, turn=0., mm=147):
     T = target()
+    T[2, 3] += (mm - 147) / 1000
     T[:3, :3] = _rot(2, turn) @ T[:3, :3]
     T[:2, 3] = x/1000, y/1000
-    return air.plan(_table(), START, T)
+    return air.plan(_table(mm), START, T)
 
 
 @corrected
 @pytest.mark.parametrize("x, y", [(250, 80), (300, 80), (300, 60)])
 def test_a_remote_that_makes_the_arm_hide_the_desk_is_refused_with_advice(shape, x, y):
-    with pytest.raises(GuardError, match="leg approach.*Nothing has moved.*170 to 200 mm to the robot"):
+    with pytest.raises(GuardError, match="leg approach.*Nothing has moved.*175 to 200 mm to the robot"):
         av.check(EXP, shape, ZERO, START, _legs(x, y))
 
 
@@ -92,20 +93,73 @@ def test_the_last_measured_remote_place_keeps_the_desk_in_view_on_the_whole_path
     report = av.check(EXP, shape, ZERO, START, legs)
     assert report["samples"] == {leg.name: len(leg.q) + (leg.name == "unfold") for leg in legs[:5]}
     assert report["poses"] == 6 * sum(report["samples"].values()) and report["covers_return"]
-    assert report["margin_mm"] == {"B": 20, "A": 10, "AB": 10}
+    assert report["margin_mm"] == {"B": 25, "A": 20, "AB": 20}
 
 
 @corrected
-@pytest.mark.parametrize("x, y", [(205, 170), (300, 170), (205, 200), (300, 200)])
-@pytest.mark.parametrize("turn", [-20, 20])
-def test_the_corners_of_the_advised_area_pass(shape, x, y, turn):
-    """Only the last leg depends on the place. It is checked at every fourth sample here, and at its end."""
-    view = av.View(EXP, shape, ZERO, START.jaw_mm)
+@pytest.mark.parametrize("x, y", [(200, 175), (300, 175), (200, 200), (300, 200)])
+@pytest.mark.parametrize("turn, mm", [(-20, 147), (0, 142), (0, 152), (20, 147)])
+def test_the_corners_of_the_advised_area_pass(shape, x, y, turn, mm):
+    """Only the last leg depends on the place. It is checked at every sixth sample here, and at its end."""
+    low = dict(ZERO, table_mm=dict(median=mm, radius=1.), local_mm=dict(median=mm, radius=1.))
+    view = av.View(EXP, shape, low, START.jaw_mm)
     model = unfold.arm_model()
-    leg = _legs(x, y, turn)[4]
-    for q in [*leg.q[::4], leg.q[-1]]:
-        for fit, links in model.fk_fits(unfold.settled(model, q)).items():
-            assert view.refusal(links, av.MARGIN_M[fit]) is None
+    residual = START.left - unfold.settled(model, START.held)
+    leg = _legs(x, y, turn, mm)[4]
+    for q in [*leg.q[::6], leg.q[-1]]:
+        for pose in (unfold.settled(model, q), unfold.settled(model, q) + residual):
+            for fit, links in model.fk_fits(pose).items():
+                assert view.refusal(links, av.MARGIN_M[fit]) is None
+
+
+def _hides(shape, legs, size, **bump):
+    """Fits whose real arm hides the desk on the way above home, for one bad mix of joint errors and a moved camera."""
+    view = av.View(EXP, shape, ZERO, START.jaw_mm)
+    T = EXP.T_body_cam.copy()
+    T[:3, :3] = _rot(2, bump.get("yaw", 0)) @ T[:3, :3]
+    T[1, 3] += bump.get("left_mm", 0) / 1000
+    view.back = np.linalg.inv(T)
+    model = unfold.arm_model()
+    error = size * np.array([-1, 1, 1, 1, -1, -1, -1])
+    return {fit for q in legs[2].q[::6] for fit, links in model.fk_fits(unfold.settled(model, q) + error).items()
+            if view.refusal(links, .001)}
+
+
+@corrected
+def test_joint_and_camera_errors_that_the_checks_let_through_do_not_hide_the_desk(shape, monkeypatch):
+    """N1. With home 50 mm further out, as it was, these errors hid the desk, and the margin could not grow to cover them."""
+    errors = [dict(size=.01, yaw=2.9), dict(size=.01, left_mm=9), dict(size=.02), dict(size=.02, yaw=2.9), dict(size=.02, left_mm=9)]
+    now = _legs(250, 178)
+    assert not any(_hides(shape, now, **e) for e in errors)
+    monkeypatch.setattr(air, "HOME_XYZ", (.30, .30, .30))
+    before = _legs(250, 178)
+    assert "A" in _hides(shape, before, **errors[0]) and "A" in _hides(shape, before, **errors[1])
+    with pytest.raises(GuardError, match="leg above_home"):          # and today's margin refuses that route
+        av.check(EXP, shape, ZERO, START, before)
+
+
+@corrected
+def test_only_the_air_route_has_the_nearer_home():
+    assert air.HOME_XYZ == (.25, .30, .30) and unfold.DEFAULT_HOME_XYZ == (.30, .30, .30)
+    model = unfold.arm_model()
+    for legs, mm in ((_legs(250, 178), 147), (_legs(250, 178, mm=152), 152)):
+        assert np.allclose(1000 * model.tcp_pose(unfold.settled(model, legs[3].q[-1]))[:3, 3], [250, 300, 300], atol=1.5)
+        assert np.array_equal(legs[6].q, legs[3].q[::-1])
+    for path in [*(ROOT / "pipeline").glob("*.py"), *(ROOT / "scripts").glob("*.py"), *(ROOT / "studio").glob("*.py")]:
+        code = path.read_text()
+        assert path.name == "air_path.py" or not re.search(r"air(_path)?\.HOME_XYZ|from .*air_path import .*HOME_XYZ", code)
+
+
+@corrected
+@pytest.mark.parametrize("edge_mm", [100, 105, 107, 110])
+def test_the_route_keeps_its_room_for_every_near_edge_that_the_tape_allows(edge_mm):
+    from scripts.check_air_approach import moved_edge
+    world = moved_edge(_table(152), edge_mm)
+    box = world.table
+    assert box.center[0] - box.size[0]/2 == pytest.approx(edge_mm/1000)
+    assert box.center[0] + box.size[0]/2 == pytest.approx(_table().table.center[0] + _table().table.size[0]/2)
+    report = air.verify(world, START, _legs(250, 178), lambda _scene, rows: len(rows), air=True)
+    assert min(min(leg["room_mm"].values()) for leg in report["legs"].values()) > 60
 
 
 @corrected
@@ -612,7 +666,7 @@ def test_the_page_asks_for_tape_readings_from_before_power_and_names_the_same_pl
     for name in (*obs.PLACE, "tapeYes", "airPlace", "handYes", "airHand"):
         assert page.count(f'id="{name}"') == 1 and name in script
     assert "measured_before_power" in script and "With the motors still off, measure with a tape" in page
-    for text in ("100 to 190 mm from the", "170 to 200 mm to the", "long side pointing straight away from the robot"):
+    for text in ("100 to 190 mm from the", "175 to 200 mm to the", "long side pointing straight away from the robot"):
         assert text in page and text in av.ADVICE
 
 

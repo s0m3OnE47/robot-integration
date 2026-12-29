@@ -48,7 +48,7 @@ limits.
 - **The place of the remote is measured by tape before the robot software is started**, with the desk already low and
   both arms hanging: from the front edge of the desk to the middle of the remote, and from the robot's centre line, marked
   on the desk edge, to the middle of the remote. Nobody touches the remote, desk or camera after that. Best place: 100 to 190 mm
-  from the edge and 170 to 200 mm to the left, with its long side pointing straight away from the robot.
+  from the edge and 175 to 200 mm to the left, with its long side pointing straight away from the robot.
 - The planning scene must contain the configured static boxes with the right frame,
   position, orientation and dimensions; preflight now fails on a timeout, wrong
   geometry or missing table instead of only checking the object name. MoveIt reports
@@ -170,9 +170,8 @@ it. If one picture fails, the run is refused while both arms hang, and the page 
 is not paused and the arm is not masked out of it.
 
 - The arm is drawn from its collision meshes, for fits A, B and AB, at rest and with the observed start offset.
-- It is drawn 20 mm larger on every side for fit B, which the arm aims with, and 10 mm larger for the outer cases A and AB.
-  The way from the desk edge to home is the same for every remote and passes the patch closely. At rest it allows 22 mm for B, 14 mm
-  for A and 17 mm for AB; with the start offset 20, 12 and 15 mm. More room needs another route.
+- It is drawn 25 mm larger on every side for fit B, which the arm aims with, and 20 mm larger for the outer cases A and AB.
+  The way to home is the same for every remote and allows 54 mm or more. The last leg at the usual place allows 48 mm or more.
 - Desk points that only the left of the two cameras can see count as hidden.
 - An arm pose that is not a number, or is infinite, is refused by the view check itself.
 
@@ -181,47 +180,61 @@ is not paused and the arm is not masked out of it.
 Only the left arm, its hand and the open jaws are drawn. **Not drawn: a wrist camera, any camera or holder on the hand, cables,
 and the operator. The right arm is not drawn either**; it hangs and is watched to stay still. Neither the configuration
 nor the robot model has a wrist camera on the left hand, but they cannot show what is really mounted. A part that sticks
-out 30 mm sideways from the hand can hide the desk on the way to home. That is why the operator has to tick that nothing
-does before the first GO. A tick is a promise by a person, not a measurement. The tick asks for both sides, because the side
+out 30 mm sideways from the hand can hide the desk near the end of the approach. That is why the operator has to tick that
+nothing does before the first GO. A tick is a promise by a person, not a measurement. The tick asks for both sides, because the side
 that matters while the arm passes the desk is the one towards the right arm, not the one that looks like the outside.
 
-### A small camera error and a small joint error together are not covered
+### Small camera and joint errors together
 
-The 20 and 10 mm above do not cover every error that the other checks let through. On the way from the desk edge to home
-(`above_home`) the hand passes close to the patch. All 128 ways to put the same error, plus or minus, on the seven joints were
-tried for the usual place of the remote. The number is how many of them hide the desk for at least one fit:
+The home stop of this route is 50 mm nearer to the robot than the home of pickup and the other tools: `air_path.HOME_XYZ` is
+(0.25, 0.30, 0.30) m, `unfold.DEFAULT_HOME_XYZ` stays (0.30, 0.30, 0.30) m. With the old home the hand passed so close to the
+patch that errors which the other checks let through could hide the desk, and no margin could cover them. All 128 ways to put
+the same error, plus or minus, on the seven joints were tried with the hand at its real size. The number is how many of them
+hide the desk for at least one fit, at the usual place of the remote and on every leg of the way out:
 
-| camera error that the tape check lets through | 0.01 rad on all joints | 0.02 rad on all joints |
-|---|---:|---:|
-| none | 0 of 128 | 9 of 128 |
-| turned 2.9 degrees to one side | 37 of 128 | 47 of 128 |
-| turned 2.9 degrees to the other side | 0 of 128 | not tried |
-| shifted 9 mm to the robot's left | 30 of 128 | not tried |
-| shifted 9 mm to the robot's right, forward or back | 0 of 128 | not tried |
+| camera error that the tape check lets through | old home, 0.01 rad | old home, 0.02 rad | home now, 0.01 rad | home now, 0.02 rad |
+|---|---:|---:|---:|---:|
+| none | 0 | 9 | 0 | 0 |
+| turned 2.9 degrees to the robot's left | 38 | 47 | 0 | 0 |
+| turned 2.9 degrees to the right | 0 | 0 | 0 | 0 |
+| shifted 9 mm to the robot's left | 31 | 42 | 0 | 0 |
+| shifted 9 mm to the right | 0 | 0 | 0 | 0 |
+| shifted 9 mm forward | 0 | 7 | 0 | 0 |
+| shifted 9 mm back | 0 | 8 | 0 | 0 |
 
-**So at 0.02 rad, the limit for the resting joints, the hand can hide the desk even with a perfect camera.** With a turned
-camera this then happens for all three fits. In a smaller set of 16 combinations, a shift of 9 mm at 0.02 rad also hid it.
+The corners of the area 200 to 300 mm ahead and 170 to 200 mm to the left, a little wider than the advised one, each with the
+remote turned by -20, 0 and 20 degrees, also give 0 of 128 in every case at 0.01 and 0.02 rad. At desk heights of 142 and
+152 mm the usual place and the corner nearest to the patch, 300 mm ahead and 170 mm to the left, give 0 at 0.02 rad.
+The advised corners themselves, 175 mm to the left, and the tightest advised places, 280 and 290 mm ahead turned by 10 degrees
+at a 142 mm desk, give 0 at 0.02 rad too.
 
-A larger margin cannot solve this on the present route. The largest that `above_home` accepts is 12 mm for A, 15 mm for AB and
-20 mm for B, with the start offset. Covering the 0.01 rad cases needs more than that for A. This leg is the same for every remote,
-so such a margin refuses every place, also the usual one. The margins are therefore unchanged. If it happens, the live check
-cancels the move and the arm stays raised. It is not a move without a view, but there is no checked way down from there.
+**Why 25 and 20 mm.** Outside the advised area these errors can still hide the desk: at 300 mm ahead and 160 mm to the left,
+where the hand only allows 15 mm for A, 2 of 128 do at 0.02 rad. No tried place that allows 19 mm or more for A gave any. The margin
+refuses the first kind while both arms still hang. The tightest advised place allows 25 mm for A, 28 mm for AB and 36 mm for B.
 
-Result with the starting posture of 28 December and the desk at 147 mm. ok: the whole last leg keeps the patch in view.
-hidden: the run is refused. "Turned" is the remote seen from above, away from pointing straight ahead, plus to the robot's
-left. Every fourth sample was drawn for this map; the run itself draws every one.
+Errors were tried one kind of camera error at a time, equally large on all joints. A turn and a shift together, or a camera
+that is tilted, were not tried. If the desk is hidden after all, the live check cancels the move and the arm stays raised.
+
+Result with the starting posture of 28 December, the same for the desk at 142, 147 and 152 mm. ok: the whole last leg keeps the
+patch in view at all three heights. Otherwise the run is refused. "Turned" is the remote seen from above, away from pointing straight ahead, plus to the robot's
+left. About 25 samples of the last leg were drawn for each place; the run itself draws every one.
 
 | middle of the remote, from the robot | not turned | 20 degrees | -20 degrees |
 |---|---|---|---|
 | 200 mm ahead | ok from 140 mm left | ok from 140 | ok from 140 |
-| 225 mm ahead | ok from 140 | ok from 160 | ok from 140 |
-| 250 mm ahead | ok from 140 | ok from 150 | ok from 140 |
-| 275 mm ahead | ok from 160 | ok from 160 | ok from 140 |
-| 300 mm ahead | ok from 160 | ok from 150 | ok from 160 |
+| 225 mm ahead | ok from 140 | ok from 140 | ok from 140 |
+| 250 mm ahead | ok from 140 | ok from 160 | ok from 140 |
+| 275 mm ahead | ok from 160 | ok from 170 | ok from 140 |
+| 300 mm ahead | ok from 170 | ok from 160 | ok from 170 |
 
-Checked from 140 to 210 mm to the left. Nearer to the centre line more places hide the desk, and at 80 mm or less every place
-from 225 mm ahead does. Turned by 45 degrees to the left, 200 mm ahead is only ok from 190 mm. The remote of 28 December,
-250 mm ahead and 178 mm to the left, passes on the whole way: 6594 pictures, about 25 s.
+**The advised area is 200 to 300 mm ahead and 175 to 200 mm to the left, turned by 20 degrees at most.** It passed on a finer
+grid of 10 x 5 mm, turned by -20, -10, 0, 10 and 20 degrees, at all three desk heights. At 170 mm to the left that finer grid
+found two refusals that the table above steps over: 290 mm ahead, turned 10 degrees, with the desk at 142 and at 147 mm.
+That is why the page says 175 mm and not 170 mm.
+
+Outside the advised area, desk at 147 mm: turned 45 degrees, every place from 150 to 210 mm to the left passed, and 225 and
+250 mm ahead were refused at 140 mm. Closer to the centre line, 60 to 120 mm to the left, everything from 250 mm ahead on was
+refused; at 200 mm ahead it passed when not turned or turned by -20 degrees.
 
 This is a model, not a measurement. The real behaviour of stereo depth at the edge of the hand is covered only by the
 margin. Because a hidden patch still cancels the move, a wrong model means a Stop with the arm raised,
@@ -237,15 +250,30 @@ The smallest predicted room per leg in mm, lowest of fits A, B and AB, against t
 |---|---:|---:|---:|
 | unfold, lower | 78.89 | 78.89 | 78.89 |
 | edge, fold | 119.82 | 115.14 | 110.47 |
-| above_home, back_over_edge | 198.11 | 193.11 | 188.11 |
-| home, raise | 141.56 | 136.56 | 131.56 |
-| approach, back_to_home | 74.38 | 74.44 | 75.40 |
+| above_home, back_over_edge | 201.35 | 196.35 | 191.35 |
+| home, raise | 141.08 | 136.08 | 131.08 |
+| approach, back_to_home | 74.53 | 74.60 | 75.40 |
 | hanging left arm | 78.97 | 78.97 | 78.97 |
 | hanging right arm | 65.36 | 64.75 | 64.40 |
 
-Paired MoveIt states checked: 7668, 7689 and 8830. Smallest stress room 75.55 mm, smallest stress joint margin
-0.0266 rad, largest settled J3 1.394 rad. Expected ruler heights at a 147 mm desk: home outer 147.5, inner 147.5,
-motor 274.0 mm; approach outer 82.3, inner 82.4, motor 208.8 mm. The page shows the prediction for the measured posture.
+Paired MoveIt states checked: 7549, 7528 and 8410, none refused. Smallest stress room 76.20 mm, smallest joint margin 0.0197 rad
+for a command, 0.0134 rad settled and 0.0266 rad with the start offset, all at the hanging start. Largest settled J3 1.102 rad.
+Expected ruler heights at a 147 mm desk: home outer 147.5, inner 147.6, motor 274.1 mm; approach outer 82.4, inner 82.4, motor 208.9 mm. The page shows the prediction for the measured posture.
+
+If the tape puts the near edge somewhere else, only the room near the edge changes (`--near-edge`). Lowest of the three desk
+heights and of all fits, in mm. Every value also passed the paired MoveIt check:
+
+| leg, and its way back | edge 100 mm | 105 mm | 107 mm | 110 mm |
+|---|---:|---:|---:|---:|
+| unfold, lower | 78.89 | 83.89 | 85.89 | 88.89 |
+| edge, fold | 110.47 | 112.29 | 113.02 | 114.14 |
+| above_home, back_over_edge | 191.35 | 191.35 | 191.35 | 191.35 |
+| home, raise | 131.08 | 131.08 | 131.08 | 131.08 |
+| approach, back_to_home | 74.53 | 74.53 | 74.53 | 74.53 |
+| hanging left arm | 78.97 | 83.97 | 85.97 | 88.97 |
+| hanging right arm | 64.40 | 69.39 | 71.39 | 74.39 |
+
+The joint margins do not depend on the edge.
 
 ## Earlier result with the desk lowered during the run (replaced)
 

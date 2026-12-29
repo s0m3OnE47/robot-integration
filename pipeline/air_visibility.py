@@ -8,7 +8,7 @@ arm is never masked out of it.
 
 The picture is made worse than the model says, in three ways:
 
-- the arm is drawn 20 mm larger on every side, and 10 mm larger for the two outer cases of the hand correction,
+- the arm is drawn 25 mm larger on every side, and 20 mm larger for the two outer cases of the hand correction,
 - desk points that only the left camera of the stereo pair can see count as covered too,
 - a covered desk point reads as an obstacle just above the desk, never as "no data".
 
@@ -29,16 +29,16 @@ from .droop import BIMANUAL_URDF
 from .table_guard import GuardError
 
 # How much larger the arm is drawn. The arm aims with fit B, so B gets the full margin. A and AB are the outer cases of
-# the hand correction and already put the fingers 5 to 19 mm away from B. The way from the desk edge to home, the same
-# for every remote, passes the patch closely: it allows 22 mm for B, 14 mm for A and 17 mm for AB, and no more.
-MARGIN_M = {"B": .020, "A": .010, "AB": .010}
+# the hand correction and already put the fingers 5 to 19 mm away from B. The way to home, the same for every remote,
+# allows 54 mm and more. The tightest advised place allows 25 mm for A, 28 mm for AB and 36 mm for B.
+MARGIN_M = {"B": .025, "A": .020, "AB": .020}
 STEP_M = .004            # distance between the drawn surface points
 COVERED_M = .030         # height of the obstacle that a covered desk point turns into
 WINDOW_M = (.150, .200)  # half size of the desk patch that desk_verification.measure uses, around (0.450, 0)
-# Every place in this area passed on a grid of 25 x 10 mm (x 200 to 300, y 160 to 210 mm) with the remote turned by -20,
-# 0 and 20 degrees. Turned further, or closer to the centre line, some places pass and some do not.
+# Every place in this area passed on a grid of 10 x 5 mm (x 200 to 300, y 175 to 200 mm) with the remote turned by up to
+# 20 degrees and the desk at 142, 147 and 152 mm. At y 170 mm a few places are refused already.
 ADVICE = ("Nothing has moved. Stop the robot software with both arms hanging. Then lay the remote with its long "
-          "side pointing straight away from the robot, its middle 100 to 190 mm from the front edge of the desk and 170 "
+          "side pointing straight away from the robot, its middle 100 to 190 mm from the front edge of the desk and 175 "
           "to 200 mm to the robot's left of its centre line, measure its place again, and start again")
 
 
