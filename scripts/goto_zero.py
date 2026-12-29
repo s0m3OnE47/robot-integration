@@ -22,6 +22,7 @@ normal joint limits and the controller's own interpolation apply.
     python3 scripts/goto_zero.py --arm left --seconds 30
     python3 scripts/goto_zero.py --arm right --dry-run
 
+Moves only after a typed GO, never with OPENARM_NO_MOTION set.
 Ctrl-C aborts the client; use scripts/stop.sh to cancel the accepted goal.
 """
 
@@ -88,6 +89,14 @@ class GoToZero(Node):
             rclpy.spin_once(self, timeout_sec=0.1)
         return all(j in self.latest for side in sides for j in ARM_JOINTS[side])
 
+    def fresh(self, sides: Sequence[str], seconds: float = 0.5) -> bool:
+        """Forget the joints read before the wait for GO and read them again."""
+        self.latest.clear()
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            rclpy.spin_once(self, timeout_sec=0.05)
+        return all(j in self.latest for side in sides for j in ARM_JOINTS[side])
+
     def start(self, side: str) -> list[float]:
         return [self.latest[j] for j in ARM_JOINTS[side]]
 
@@ -142,9 +151,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     import os
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     from pipeline.droop import BIMANUAL_URDF, ChainModel, GravityModel
+    from pipeline.hand_go import go, locked
     from pipeline.joint_calib import rest_pose
     from pipeline.table_guard import StaticScene, check_trajectory, unmeasured_desk
 
+    if not args.dry_run and locked():
+        return 2
     models = {s: ChainModel(BIMANUAL_URDF, arm=s) for s in sides}
     targets = {s: (list(rest_pose(models[s])) if args.target == "rest" else [0.0] * 7) for s in sides}
     scene = StaticScene.load()
@@ -155,25 +167,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if not node.wait_ready(sides):
             return 1
-        verdict = {}
-        for side in sides:
+
+        def check(side: str):
             start = node.start(side)
             rep = check_trajectory(scene, models[side], [start, targets[side]],
                                    gravity=GravityModel(model=models[side]),
                                    name=f"{side} -> {args.target}", relax_at_start=False)
-            verdict[side] = rep
             print(f"{side}: {[round(q, 3) for q in start]} -> {args.target} "
                   f"{[round(q, 3) for q in targets[side]]} over {args.seconds:.0f}s")
             print(f"  table guard: min clearance {rep.min_clearance_m * 1000:+.1f} mm "
                   f"(need {rep.required_m * 1000:.0f}) -> {'ok' if rep.ok else 'REFUSED: ' + rep.reason}")
+            return start, rep.ok
+
+        def refused(side: str) -> int:
+            print(f"{side}: refused by the table guard; move it by hand or plan with MoveIt", file=sys.stderr)
+            return 1
+
+        ok = {side: check(side)[1] for side in sides}
         if args.dry_run:
             return 0
+        for side in sides:
+            if not ok[side] and not args.no_guard:
+                return refused(side)
+        if not go(f"The {' arm, then the '.join(sides)} arm will move to {args.target}, {args.seconds:.0f} s each."):
+            return 2
 
         for side in sides:
-            start = node.start(side)
-            if not verdict[side].ok and not args.no_guard:
-                print(f"{side}: refused by the table guard; move it by hand or plan with MoveIt", file=sys.stderr)
+            if not node.fresh(sides):                        # the wait for GO can be long: read and check again
+                print("no fresh /joint_states: nothing more is sent", file=sys.stderr)
                 return 1
+            start, good = check(side)
+            if not good and not args.no_guard:
+                return refused(side)
             if max(abs(q - t) for q, t in zip(start, targets[side])) < 1e-3:
                 print(f"{side}: already at {args.target}, skipping")
                 continue

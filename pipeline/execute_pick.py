@@ -3,7 +3,7 @@
 
 Dry-run by default. Pass --execute only after filling camera_mount.yaml /
 hand_eye.yaml (placeholder: false) and bringing up the arms + move_group
-(scripts/openarm_pick.zsh).
+(scripts/openarm_pick.zsh). It moves only after a typed GO, never with OPENARM_NO_MOTION set.
 
 Examples:
   # Plan from an existing run (Cartesian + MoveIt if available)
@@ -218,6 +218,9 @@ def execute_plan(plan: Dict[str, Any], *, execute: bool) -> None:
         )
     if not selected or not best.get("trajectories"):
         raise RuntimeError("no MoveIt plan to execute; re-run with move_group up")
+    from pipeline.hand_go import go
+    if not go(f"The {selected} arm will run the whole pick: open, pregrasp, grasp, close, lift, place, open."):
+        raise RuntimeError("no GO, nothing was sent")
 
     import rclpy
     from moveit_msgs.action import ExecuteTrajectory
@@ -378,7 +381,8 @@ def _maybe_compute_grasp(args: argparse.Namespace) -> Path:
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     from pipeline.pickup_guard import blocked
-    if args.execute and blocked(args.arm):
+    from pipeline.hand_go import locked
+    if args.execute and (blocked(args.arm) or locked()):
         return 2
     if not (0.0 < args.speed <= 1.0):
         print(f"--speed must be in (0, 1], got {args.speed}", file=sys.stderr)

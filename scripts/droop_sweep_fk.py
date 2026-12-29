@@ -158,6 +158,9 @@ def main(argv=None) -> int:
     if args.execute == args.dry_run:
         print("pass exactly one of --dry-run or --execute", file=sys.stderr)
         return 2
+    from pipeline.hand_go import go, locked
+    if args.execute and locked():
+        return 2
 
     chain = ChainModel()
     model = GravityModel(model=chain)
@@ -190,10 +193,11 @@ def main(argv=None) -> int:
     import rclpy
 
     print(f"\nAbout to move the {args.arm} arm through {len(found)} poses at speed "
-          f"{args.speed}. Arm clear, e-stop in reach. Enter to start.")
+          f"{args.speed}. Arm clear.")
     from pipeline.table_guard import StaticScene, unmeasured_desk
     print(unmeasured_desk(StaticScene.load()), flush=True)
-    input()
+    if not go(f"The {args.arm} arm will move through {len(found)} poses."):
+        return 2
 
     rclpy.init()
     sweep = Sweep(arm=args.arm, settle=args.settle, velocity_scale=args.speed)

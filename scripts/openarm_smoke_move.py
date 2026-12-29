@@ -2,6 +2,7 @@
 """Small joint nudge to verify OpenArm + ROS 2 Lyrical controllers.
 
 Requires bringup already running (e.g. zsh scripts/openarm_pick.zsh).
+Moves only after a typed GO, never with OPENARM_NO_MOTION set.
 
 Examples:
   # Nudge right arm joint4 by +0.15 rad, then back
@@ -185,8 +186,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     import os
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pipeline.hand_go import go
     from pipeline.table_guard import StaticScene, unmeasured_desk
-    print(unmeasured_desk(StaticScene.load()), flush=True)   # first of all: this tool moves without asking for GO
+    print(unmeasured_desk(StaticScene.load()), flush=True)
+    if not go(f"The {' arm, then the '.join(sides)} arm will move joint {args.joint} by {args.delta:+.2f} rad and back, "
+              f"{args.duration:.0f} s each way{', then open and close the gripper' if args.gripper else ''}."):
+        return 2                                             # before the node exists; the joints are read after the GO
 
     rclpy.init()
     node = SmokeMove()

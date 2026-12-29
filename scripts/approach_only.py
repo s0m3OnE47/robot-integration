@@ -8,6 +8,7 @@ The trajectory carries the timing MoveIt planned at, so it is already scaled.
     python3 scripts/approach_only.py --run-dir outputs/grasp_runs/<ts> --dry-run
     python3 scripts/approach_only.py --run-dir outputs/grasp_runs/<ts> --execute
 
+Moves only after a typed GO, never with OPENARM_NO_MOTION set.
 Requires ros2_control up and move_group to have produced pick_plan.json.
 Ctrl-C stops the client; scripts/stop.sh cancels the accepted goal.
 """
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline.hand_go import go
 from pipeline.pickup_guard import require_trajectories
 
 import numpy as np
@@ -117,6 +119,8 @@ def main(argv=None) -> int:
         require_trajectories(best.get("arm"), [traj])
     except RuntimeError as exc:
         print(exc, file=sys.stderr)
+        return 2
+    if not go(f"The {best.get('arm')} arm will move to the pregrasp, {dur:.0f} s."):
         return 2
     rclpy.init()
     node = Approacher()

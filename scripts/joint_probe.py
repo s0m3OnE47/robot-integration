@@ -9,7 +9,7 @@ in motion at any time, so a wrong mapping is immediately attributable.
     python3 scripts/joint_probe.py --arm left --joints 2 --deg 10 --dry-run
 
 Requires the joint_trajectory_controller for that side. Aborts the walk on the
-first failed trajectory. Ctrl-C stops the client; scripts/stop.sh cancels the
+first failed trajectory. Moves only after a typed GO, never with OPENARM_NO_MOTION set. Ctrl-C stops the client; scripts/stop.sh cancels the
 accepted goal.
 """
 
@@ -113,8 +113,12 @@ def main(argv=None) -> int:
 
     import os
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from pipeline.hand_go import go
     from pipeline.table_guard import StaticScene, unmeasured_desk
-    print(unmeasured_desk(StaticScene.load()), flush=True)   # first of all: this tool moves without asking for GO
+    print(unmeasured_desk(StaticScene.load()), flush=True)
+    if not args.dry_run and not go(f"The {args.arm} arm will move joint {', '.join(map(str, args.joints))}, one after the other, "
+                                   f"{args.deg:+.0f} deg and back, {args.move:.0f} s each way."):
+        return 2                                             # before the node exists; the joints are read after the GO
 
     rclpy.init()
     node = Prober()

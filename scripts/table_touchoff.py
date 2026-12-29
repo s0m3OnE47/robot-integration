@@ -285,7 +285,10 @@ def main(argv=None) -> int:
     ap.add_argument("--plan-file", default=None, help="execute: plan.json from --plan in the last 2 h")
     a = ap.parse_args(argv)
 
+    from pipeline.hand_go import go, locked
     if a.execute:                                   # refusals first: a refused run writes nothing
+        if locked():
+            return 2
         if not a.user_present:
             print("REFUSING: --user-present not given (the user must be at the e-stop)")
             return 2
@@ -336,6 +339,10 @@ def main(argv=None) -> int:
         from pipeline.table_guard import unmeasured_desk
         scene = models(cam["top_z"])[1]
         log(unmeasured_desk(scene))                         # the height is from the camera session, not from now
+        if not go("The left gripper will close, then the left arm will touch the desk at "
+                  f"{len(P['plans'])} points."):
+            log("no GO: nothing moved")
+            return 2
         arm = LiveArm(P["gm"], scene, log=log)
         results = []
         try:

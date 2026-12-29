@@ -625,21 +625,21 @@ def test_hand_run_tools_say_which_desk_height_they_assume(tmp_path):
     assert "946" not in table_guard.unmeasured_desk(air.table(replace(StaticScene.load(), measured=True), 300))
     assert not re.search("STOP|REFUS|FAIL|GO ", said), "Studio reads these words as something else"
     for name, moves in dict(fold_arm="run_fold(executor, guard", bend_elbow="return run(Arm()", fiducial_calib="mc.run_collect(ex",
-                            goto_zero="node.send(side", droop_sweep="\n    input()", droop_sweep_fk="\n    input()",
-                            joint_probe="node.goto(args.arm", openarm_smoke_move="node.move_arm(side",
-                            table_touchoff="arm = LiveArm(P").items():
+                            goto_zero="if not go(", droop_sweep="if not go(", droop_sweep_fk="if not go(",
+                            joint_probe="and not go(", openarm_smoke_move="if not go(",
+                            table_touchoff="if not go(").items():
         code = (ROOT / f"scripts/{name}.py").read_text()
         assert code.index("(unmeasured_desk(") < code.index(moves), name
 
 
 @pytest.mark.parametrize("name, args", [("joint_probe", ["--arm", "left"]), ("openarm_smoke_move", ["--arm", "left"])])
-def test_tools_that_do_not_ask_for_go_say_it_first_of_all(monkeypatch, capsys, name, args):
-    """These two move as soon as they run, so the caution must be out before they even join the robot network."""
-    class Joined(Exception): pass
+def test_the_height_is_said_before_the_question_for_go(monkeypatch, capsys, name, args):
+    """And the question comes before they even join the robot network."""
+    class Asked(Exception): pass
 
-    def join(*_a, **_k):
+    def ask(*_a, **_k):
         assert "247 mm" in capsys.readouterr().out
-        raise Joined
+        raise Asked
 
     class Any(types.ModuleType):
         def __getattr__(self, n):
@@ -651,12 +651,15 @@ def test_tools_that_do_not_ask_for_go_say_it_first_of_all(monkeypatch, capsys, n
               "control_msgs", "control_msgs.msg", "control_msgs.action", "trajectory_msgs", "trajectory_msgs.msg",
               "action_msgs", "action_msgs.msg", "builtin_interfaces", "builtin_interfaces.msg"):
         monkeypatch.setitem(sys.modules, m, Any(m))
-    sys.modules["rclpy"].init = join
+    sys.modules["rclpy"].init = lambda *_a: pytest.fail("joined before GO")
+    monkeypatch.delenv("OPENARM_NO_MOTION")
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", ask)
     spec = importlib.util.spec_from_file_location(f"{name}_said", ROOT / f"scripts/{name}.py")
     tool = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, spec.name, tool)
     spec.loader.exec_module(tool)
-    with pytest.raises(Joined):
+    with pytest.raises(Asked):
         tool.main(args)
 
 

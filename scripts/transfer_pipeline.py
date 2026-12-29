@@ -16,7 +16,7 @@ This script owns the whole sequence and refuses to continue when any of that is
 true, so the state cannot silently drift.
 
     python3 scripts/transfer_pipeline.py --plan-only
-    python3 scripts/transfer_pipeline.py --execute          # needs a TTY
+    python3 scripts/transfer_pipeline.py --execute          # needs a TTY and a typed GO
 
 Exit codes: 0 ok, 2 precondition failed, 3 nothing planned, 4 clearance refused.
 """
@@ -121,8 +121,9 @@ def main(argv=None) -> int:
     ap.add_argument("--reuse-run", type=Path, default=None,
                     help="skip capture and use this run dir (must be fresh)")
     args = ap.parse_args(argv)
+    from pipeline.hand_go import locked
     from pipeline.pickup_guard import blocked
-    if args.execute and blocked(args.arm):
+    if args.execute and (blocked(args.arm) or locked()):
         return 2
     if args.execute == args.plan_only:
         print("pass exactly one of --plan-only or --execute", file=sys.stderr)
@@ -212,12 +213,11 @@ def main(argv=None) -> int:
             say("   REFUSING --execute without a terminal")
             return 2
         say("== 6. execute")
-        say("   Arm clear, e-stop in reach. Enter to run the transfer.")
-        input()
-        # run_plan.py refuses without --yes: the human already confirmed above
-        ex = run([str(ROOT / "scripts/run_plan.py"), "--plan", str(plan_json),
-                  "--arm", args.arm, "--yes"], env=env, timeout=900)
-        say(ex.stdout.strip()[-2000:] or ex.stderr.strip()[-2000:])
+        say("   run_plan.py asks for GO, then moves. Its messages are only on the screen, not in log.txt.")
+        # not captured, or its question would be invisible; no time limit here: it has one per leg, and the wait for GO is free
+        ex = subprocess.run([str(ROOT / "scripts/run_plan.py"), "--plan", str(plan_json),
+                  "--arm", args.arm, "--yes"], env=env)
+        say(f"   run_plan.py ended with code {ex.returncode}")
         return 0 if ex.returncode == 0 else 1
     finally:
         pub.terminate()
