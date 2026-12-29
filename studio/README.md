@@ -76,12 +76,14 @@ found when the air check starts.
   camera view check does not know a wrist camera, a holder or a cable loop.
 - **After a Stop with the arm raised nobody watches the desk height.** The page says so. Do not move the desk.
 - **Then use Lower after a Stop.** The desk stays low. The motors keep holding the arm: it sinks a little after each Stop and
-  then stays, so do not hold it, push it or switch anything off. Studio looks where the arm is now, searches a checked way
-  down, shows the closest gap and asks for one GO. If there is no checked way, nothing moves and Studio says how two people
-  bring the arm down by hand. Details: "Lower after a Stop" in `docs/AIR_OBSERVATION.md`.
+  then stays, so do not hold it, push it or switch anything off: **the arm falls if the robot software or the arm power
+  goes off.** Studio looks where the arm is now, searches a checked way down, shows the closest gap and asks for one GO. If
+  there is no checked way, nothing moves. Whenever it refuses with the arm raised, Studio says how two people bring the arm
+  down by hand. Afterwards the arm power stays off until the robot software is stopped, and Stop robot will probably refuse
+  because the last reading still says raised. Studio says what to do then. Details: "Lower after a Stop" in `docs/AIR_OBSERVATION.md`.
 - **Open left gripper** opens the empty left jaw to about 87 mm for the air check, slowly, with one GO, while both arms hang. Do
-  it after the robot software is started and leave the software on. Without power the jaw is limp. Details: "Open left
-  gripper" in `docs/AIR_OBSERVATION.md`.
+  it after the robot software is started and leave the software on. Without power the jaw is limp. The Stop
+  proof does not measure the fingers: a calculated push of up to 10 N may remain. Details: "Open left gripper" in `docs/AIR_OBSERVATION.md`.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
 
@@ -113,8 +115,8 @@ has ended, and both arms' held commands and measured joints stayed unchanged for
 and live motor-bus traffic. A reply, a cancel count or a shorter wait is never accepted as proof. Until that proof
 arrives, the page says "Stop not confirmed", keeps STOP and Esc available, refuses any new run or GO, and remembers the
 doubt in `stop_latch.json` across a Studio restart. Closing the browser tab, losing the Stop helper or losing the
-worker also triggers a Stop. If the controller stays silent, press **Stop robot** only when both arms hang or are
-supported; Studio clears the latch only if the controller's log proves that this shutdown switched off both arms. It is a software
+worker also triggers a Stop. If the controller stays silent, press **Stop robot** only when both arms hang;
+Studio clears the latch only if the controller's log proves that this shutdown switched off both arms. It is a software
 stop and does not replace the E-stop. Without power or bring-up a raised arm falls: lower it first.
 
 **Start robot** and **Stop robot** in the same window do only step 1. The robot software runs as its own background unit

@@ -29,11 +29,20 @@ REST_J1 = {"left": .878, "right": -.878}
 HANG_SHOULDER, HANG_ELBOW = .30, .45
 SWITCHED = re.compile(r"\[INFO\] \[(\d+)\.(\d{9})\] \[resource_manager\]: "
                       r"Successful '(activate|deactivate)' of hardware 'openarm_(left|right)_hardware_interface'")
+FALLS = "A raised arm falls if the robot software or the arm power goes off"
+# The only way down by hand. Studio says it in full wherever an arm of the air check stays raised.
+BY_HAND = ("It takes two people. One stands beside the arm, never under it, and carries it with both hands, one under the "
+           "upper arm and one under the forearm. If the other arm is raised too, a third person carries it the same way. "
+           "Only when they say they carry the full weight, another person switches the arm power off. The arm then goes limp. "
+           "They lower it slowly, clear of the desk and its edge, until it hangs. Leave the arm power off until the robot "
+           "software is stopped: press Stop robot. It will probably refuse, because without power the last reading still "
+           "says raised. If you see that both arms hang, then run zsh scripts/teardown.sh in a terminal in the "
+           "robot-integration folder. If Studio then still shows an open Stop, press Clear the open Stop")
 OFF_SENT = ("The robot software is off. Its controller sent the switch-off command to both arms. Whether the motors "
             "followed was not checked, and this says nothing about the arm power. Look before you reach in")
 UNCONFIRMED = ("Motors not confirmed off. The robot software ended, but there is no clear report from this shutdown that "
-               "its controller switched off both arms. They may still hold, or drop later. Stay clear and support a "
-               "raised arm. To clear this with the arm power on: start the robot software and stop it again with both "
+               "its controller switched off both arms. They may still hold, or drop later. Stay clear of a raised "
+               "arm. To clear this with the arm power on: start the robot software and stop it again with both "
                "arms hanging. If the arm power is already cut by hand, leave it off and use Clear the open Stop")
 
 
@@ -181,8 +190,9 @@ def arms_hang(say=print) -> None:
     up = raised(last_joints())
     if up:
         raise RuntimeError(f"The {' and '.join(up)} arm reads as raised and could fall. Nothing was stopped. "
-                           "Lower it first (Studio: Lower the arm, or Lower after a Stop when the desk is low). If it really hangs, its reading is old or wrong: "
-                           "run zsh scripts/teardown.sh yourself.")
+                           "Lower it first (Studio: Lower the arm, or Lower after a Stop when the desk is low). "
+                           "If you see that it really hangs, its reading is old or wrong. That is normal after it was lowered "
+                           "by hand with the arm power off: leave the power off and run zsh scripts/teardown.sh yourself.")
 
 
 def teardown(say=print) -> None:

@@ -217,7 +217,7 @@ const stopArm = async () => {
       new Promise((res) => setTimeout(() => res(null), 8000)),
     ]);
   } catch { r = null; } finally { clearTimeout(t); }
-  if (!r?.ok) toast('Stop not confirmed. Keep clear and press Stop again, or use the power switch only if safe');
+  if (!r?.ok) toast('Stop not confirmed. Keep clear and press Stop again, or use the power switch only if safe: a raised arm falls without power');
   else if (r.message) toast(r.message);
 };
 $('real').onclick = () => { if (!S) return; weighing = null; real(); $('rp').showModal(); };
@@ -249,7 +249,7 @@ const startReal = () => post('/api/real/start', { mode: mode(), step: weighing?.
   release_confirm: weighing?.step === 'release' ? {stationary: $('relStationary').checked, support: $('relSupport').checked} : undefined });
 $('robB').onclick = async () => {
   if (S.robot.state === 'off') { if (!checks().every((c) => c.checked)) return toast('Tick the three safety points first'); $('robB').disabled = true; await post('/api/robot/start', { confirm: yes() }); }
-  else if (confirm('Stop the robot software? Both arms go limp. Press OK only if both arms hang or are held.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
+  else if (confirm('Stop the robot software? Both arms go limp and a raised arm falls. Press OK only if both arms hang.')) { $('robB').disabled = true; await post('/api/robot/stop', { confirm: { held: true } }); }
 };
 $('offClear').onclick = async () => {
   const since = S.real.latch_since;

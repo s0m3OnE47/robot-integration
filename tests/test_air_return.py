@@ -105,16 +105,13 @@ def test_a_second_stop_moves_nothing_more_and_can_be_tried_again(mid, seen, even
 
 
 @corrected
-def test_an_arm_that_sank_too_near_the_desk_is_refused_with_the_way_by_hand(path, seen):
+def test_an_arm_that_sank_too_near_the_desk_is_refused(path, seen):
     """Each Stop at the lowest point lets the arm sink once more. Under 40 mm there is no way, and no limit gives in."""
     low = path[4].q[-1]
     assert down.bring_down(Down(stopped_at(low)))["result"] == "hanging"
     fake = Down(stopped_at(low, 3))
-    text = refused(fake, "No checked way down")
+    refused(fake, "No checked way down")                   # Studio adds the one way by hand to it
     assert "lower" not in fake.events and fake.up == 1
-    for words in ("motors keep holding", "Nobody moves the desk", "with both hands", "never under it",
-                  "switches the arm power off", "goes limp"):
-        assert words in text
 
 
 @corrected
@@ -129,7 +126,7 @@ def test_a_touched_or_held_arm_is_refused(mid, seen):
     push = mid.left.copy()
     push[3] += obs.HOLD_RAD * 1.2
     text = refused(Down(replace(mid, left=push)), "does not rest where its own weight")
-    assert "Let go of the arm" in text and "by hand" in text and not seen
+    assert "Let go of the arm" in text and not seen
 
 
 @corrected
@@ -159,8 +156,8 @@ def test_the_arm_that_moves_while_planning_is_refused(mid, seen, monkeypatch):
 @corrected
 @pytest.mark.parametrize("top", [247, 196.6, 152.1, 141.9, float("nan")])
 def test_a_desk_that_is_not_low_never_reaches_go(mid, seen, top):
-    text = refused(Down(mid, low=top), "desk is not confirmed at the low height")
-    assert "Nobody moves the desk" in text and not seen
+    refused(Down(mid, low=top), "desk is not confirmed at the low height")
+    assert not seen
 
 
 @corrected
@@ -369,7 +366,7 @@ def test_a_worker_that_ends_early_or_says_something_else_is_not_a_lowered_arm(lo
         assert go(lower)[0] == 200
         until(lambda: not lower.real.active() and not lower.busy)
         s = lower.real.state
-        assert s["phase"] == "failed" and s["raised"] and "supports it by hand" in s["message"], (act, s)
+        assert s["phase"] == "failed" and s["raised"] and s["message"].count(arm_release.BY_HAND) == 1, (act, s)
         lower.real._clear_latch()
 
 
@@ -407,8 +404,8 @@ def test_the_runner_treats_it_like_the_air_check():
 def test_the_page_says_what_the_arm_does_after_a_stop():
     page = (app.STATIC / "index.html").read_text()
     note = page[page.index('value="air_down"'):].split("</label>")[0]
-    for words in ("Lower after a Stop", "nobody moves it", "motors hold the arm", "sinks a little", "one GO", "by hand",
-                  "nothing moves"):
+    for words in ("Lower after a Stop", "nobody moves it", "motors hold the arm", "sinks a little", "one GO", "two people",
+                  "by hand", "nothing moves", "arm falls if the robot software or the arm power goes off"):
         assert words in note, words
     assert "use Lower after a Stop" in page[page.index('value="air"'):].split("</label>")[0]
 

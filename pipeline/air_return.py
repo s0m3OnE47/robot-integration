@@ -19,15 +19,10 @@ from .table_guard import GuardError, StaticScene
 # Stops of the route in the order of the way down, and the leg that ends there.
 STOPS = (("home", "return_home"), ("above_home", "return_up"), ("edge", "return_edge"),
          ("via", "return_behind"), ("hanging", "return_down"))
-BY_HAND = ("The arm stays where it is and the motors keep holding it. Nobody moves the desk. To bring it down by hand: one "
-           "person stands beside the arm, never under it, and carries it with both hands, one under the upper arm and one "
-           "under the forearm. Only when they say they carry the full weight, a second person switches the arm power off. "
-           "The arm then goes limp. They lower it slowly, clear of the desk and its edge, until it hangs. "
-           "Then press Stop robot and follow what it says")
 
 
 class NoWay(GuardError):
-    """No checked way down from here."""
+    """No checked way down from here. Studio adds how two people bring the arm down by hand."""
 
 
 def right_hangs(posture):
@@ -132,7 +127,6 @@ def bring_down(io):
     original = StaticScene.load()
     if model.correction is None or hand_correction.require_whole() != hand_correction.CORRECTED:
         raise GuardError("Need the complete left-hand correction")
-    up = False
 
     def check():
         if io.stopped():
@@ -166,7 +160,6 @@ def bring_down(io):
             evidence.update(result="already_hanging", hanging=True)
             save()
             return evidence
-        up = True
         io.raised()                                      # Studio treats the arm as raised from here, also after a restart
         right_hangs(start)
         normal, saved_low = obs.saved_heights(io)
@@ -209,6 +202,4 @@ def bring_down(io):
     except Exception as exc:
         evidence.update(result="incomplete", reason=str(exc))
         io.record(evidence)
-        if up and isinstance(exc, NoWay):
-            raise NoWay(f"{exc}. {BY_HAND}") from exc
         raise

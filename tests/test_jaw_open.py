@@ -221,6 +221,22 @@ def test_missing_desk_setup_and_an_incomplete_collision_check_refuse():
     refused(fake, "two-arm collision")
 
 
+def test_an_edge_that_is_not_confirmed_refuses(confirmed, monkeypatch):  # noqa: F811
+    """preflight refuses first, as for the other workers. If it were skipped, the collision world refuses as well."""
+    monkeypatch.setattr(StaticScene, "load", classmethod(confirmed))
+    assert not StaticScene.load().measured
+    fake = Jaw(0.)
+    refused(fake, "Need a measured table")
+    assert "open" not in fake.events and not fake.begun
+
+
+def test_the_page_says_what_a_stop_does_not_prove():
+    page = (app.STATIC / "index.html").read_text()
+    note = page[page.index('value="air_open"'):].split("</label>")[0]
+    for text in (note, real_pick.JAW_LEFT):
+        assert "does not measure the fingers" in text and "calculated push of up to 10 N may remain" in text
+
+
 def test_the_air_check_still_needs_84_mm():
     scene = StaticScene.load()
     for mm in (83.9, 88.1, 0.):

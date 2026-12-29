@@ -519,7 +519,21 @@ The desk stays where it is.
 1. One person stands beside the arm, never under it, and carries it with both hands: one under the upper arm, one under the forearm.
 2. Only when they say that they carry the full weight, the second person switches the arm power off. The arm goes limp.
 3. They lower it slowly, clear of the desk and its edge, until it hangs.
-4. Press Stop robot and follow what Studio says. If a Stop is still open, use "Clear the open Stop".
+4. Leave the arm power off until the robot software is stopped. With power back the motors answer again while the software
+   still commands the old raised pose. Whether they would then move is not tested.
+5. Press Stop robot. Expect it to refuse with "reads as raised": without power no motor answers, and the driver goes on
+   reporting the last angles, from before the arm was lowered. That refusal stays, because an old reading must not
+   count as proof that an arm hangs.
+6. Look: do both arms really hang? Then run `zsh scripts/teardown.sh` in a terminal in the robot-integration folder. It
+   does not look at the joints, so your own look is the check.
+7. If a Stop is still open, use "Clear the open Stop". Only now may the arm power come on again. If no Stop was open,
+   the page may go on saying "Arm raised" until Studio is restarted.
+
+If the right arm is raised too, a third person carries it in the same way before the power goes off: the arms go limp
+together. This is the way for every refusal with the arm raised, not only for a missing way down.
+
+Step 5 was checked offline with the installed CAN library and simulated motors: angles raised, answers cut, 2000 more
+control cycles, and the raised angle was still reported.
 
 This has not been practised. Try it once with the arm low and an empty hand before the first real run.
 

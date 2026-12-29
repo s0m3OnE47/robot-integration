@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from pipeline import pickup_guard
+from pipeline.arm_release import BY_HAND, FALLS
 from pipeline.pick_target import object_name
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,14 +32,15 @@ GO_S = 120              # an unanswered GO question ends the run without motion
 BLOCK_S = 900           # the same while measuring: the block has to be fetched and put in by hand
 AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
-UNWATCHED = (". The desk height is no longer watched. Nobody moves the desk while the arm is raised. To bring the arm down, "
-             "use Lower after a Stop, or one person supports it by hand before its power is switched off")
+UNWATCHED = (f". {FALLS}. The desk height is no longer watched. Nobody moves the desk while the arm is raised. To bring the arm "
+             "down, use Lower after a Stop, once Stop is confirmed. Only if that refuses, bring it down by hand. " + BY_HAND)
 CONFIRM = ("clear", "beside", "power")
 POWER_OFF = ("power_off", "both_hang_empty")            # the only two answers that recover an open Stop without the controller
 AIR_MODES = ("air", "air_down", "air_open")             # workers with the AIR protocol: camera on, desk low and watched
 DOWN = {"hanging": "The arm is down", "already_hanging": "The arm already hangs. Nothing moved"}
 OPEN = {"open": "The left jaw is open", "already_open": "The left jaw is already open. Nothing moved"}
-JAW_LEFT = ". The left jaw stays about where it stopped. Once Stop is confirmed, Open left gripper can be started again"
+JAW_LEFT = (". The left jaw stays about where it stopped. The proof of standstill does not measure the fingers: a calculated push "
+            "of up to 10 N may remain, so keep hands away. Once Stop is confirmed, Open left gripper can be started again")
 
 
 def pickup_args(mode: str, name: str) -> List[str]:
@@ -242,7 +244,7 @@ class RealPick:
                 self.state.update(latch=True, latch_reason=str(d.get("reason", "previous Stop not confirmed")),
                                   latch_since=d.get("since"), phase="failed",
                                   message="STOP WAS NOT CONFIRMED earlier. Press Stop again. If the controller stays "
-                                          "silent, stop the robot software and confirm both arms hang")
+                                          f"silent, stop the robot software and confirm both arms hang. {FALLS}")
                 goals = d.get("goals") if isinstance(d.get("goals"), list) else []
                 self.watched_open = {g for g in goals if isinstance(g, str) and len(g) == 32}
         except (OSError, ValueError):
@@ -494,7 +496,8 @@ class RealPick:
             if (not self.state.get("latch") or not self.stopped or getattr(self, "_stop_inflight", 0)
                     or not (self._helper_tripped and self._helper_proven)):
                 return
-            self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep its power and bring-up on"
+            self._clear_latch("Stop confirmed after a delay. The arm is standing still. Keep the arm power and the robot "
+                              "software on"
                               + self._unwatched())
             self.state.update(phase="stopped")
         self._discard_helper()
@@ -645,7 +648,7 @@ class RealPick:
     def fail(self, why: str) -> None:
         if not self.stopped:
             self.set(phase="failed", message=f"{why}. " + (
-                "Check the arm for standstill" if self.touched or self.state.get("latch") else "Nothing moved"))
+                "Check the arm for standstill" if self.touched or self.state.get("latch") else "Nothing moved") + self._unwatched())
 
     def bend(self) -> bool:
         """Take the elbow off its stop, if it rests there. True when the way is free for the real run."""
@@ -732,7 +735,8 @@ class RealPick:
                              "the robot software is stopped. Pickup remains locked.")
                 elif result in ("within_tolerance", "miss"):
                     code = 1
-                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm"
+                             + self._unwatched())
                 else:
                     code = 1
                     self.fail("Incomplete observation. Do not move the desk while the motors are on")
@@ -745,11 +749,11 @@ class RealPick:
                              "live joints. Do not move the desk until the robot software is stopped")
                 elif result in DOWN:
                     code = 1
-                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm"
+                             + self._unwatched())
                 else:
                     code = 1
-                    self.fail("The way down did not finish. Do not move the desk while the motors are on"
-                              + self._unwatched())
+                    self.fail("The way down did not finish. Do not move the desk while the motors are on")
             elif code == 0 and mode == "air_open":
                 result, jaw = self.state.get("result"), self.state.get("jaw_mm")
                 if result in OPEN and self.state.get("latch"):
@@ -760,7 +764,8 @@ class RealPick:
                              "the desk until the robot software is stopped")
                 elif result in OPEN and self.state.get("latch"):
                     code = 1
-                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm"
+                             + self._unwatched())
                 else:
                     code = 1
                     self.fail("The left jaw is not confirmed open. Do not move the desk while the motors are on")
@@ -911,10 +916,12 @@ class RealPick:
         return None
 
     def _unwatched(self) -> str:
-        """The live desk check ends with the arm script. Say so while the arm of the air check is raised."""
+        """What a raised arm needs. The live desk check ends with the arm script, so the air check says that as well."""
         if self.state["mode"] == "air_open" and self.touched and not self.state["raised"]:
             return JAW_LEFT
-        return UNWATCHED if self.state["mode"] in AIR_MODES and self.state["raised"] else ""
+        if not self.state["raised"]:
+            return ""
+        return UNWATCHED if self.state["mode"] in AIR_MODES else f". {FALLS}"
 
     def _verify_rest(self, timeout: float = 5.0) -> bool:
         if not self._helper_alive():
@@ -1032,7 +1039,8 @@ class RealPick:
                 self.watched_open.difference_update(ended.keys())
                 self._clear_latch()
                 self.state.update(phase="stopped", message=(why if why != "Stopped" and why.startswith("Stopped") else (
-                    "Stopped. The arm holds its position and is standing still. Keep its power and bring-up on"
+                    "Stopped. The arm holds its position and is standing still. Keep the arm power and the robot software "
+                    "on"
                     if self.touched or self.state["raised"] or had_latch else "Stopped. Nothing had moved"))
                     + self._unwatched())
             self._discard_helper()

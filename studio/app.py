@@ -269,7 +269,7 @@ def make_handler(eng: Engine):
                 yes = r.get("confirm") if isinstance(r.get("confirm"), dict) else {}
                 if self.path.endswith("stop"):
                     if yes.get("held") is not True:
-                        return self.js({"error": "confirm first that both arms hang or are held"}, 409)
+                        return self.js({"error": "confirm first that both arms hang"}, 409)
                     if desk:
                         desk.cancel("The robot software was stopped")
                     threading.Thread(target=eng.stop_robot, daemon=True).start()    # its result is in the state

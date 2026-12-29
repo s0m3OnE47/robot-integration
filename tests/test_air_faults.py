@@ -21,6 +21,7 @@ import pytest
 from pipeline import air_observation as obs, air_path as air, air_visibility as av, desk_verification as dv
 from pipeline import hand_correction as hc, scene_guard, table_guard, unfold
 from pipeline.air_collision import packages, run_checker
+from pipeline.arm_release import BY_HAND
 from pipeline.table_guard import DynamicTable, GuardError, StaticScene, fit_table
 from scripts import observe_in_air as worker, preflight, verify_desk
 from scripts.check_air_approach import START
@@ -510,14 +511,26 @@ def test_errors_of_the_watched_work_come_back_unchanged(tmp_path, monkeypatch):
     assert w.watched(lambda: 7) == 7
 
 
-@pytest.mark.parametrize("mode, raised, said", [("air", True, True), ("air", False, False), ("full", True, False)])
+@pytest.mark.parametrize("mode, raised, said", [("air", True, True), ("air", False, False), ("full", True, False), ("full", False, False)])
 def test_only_a_raised_arm_of_this_mode_gets_the_desk_warning(mode, raised, said):
     rp = real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: [])
     rp.state.update(mode=mode, raised=raised)
-    assert (rp._unwatched() != "") == said
-    if said:
-        text = rp._unwatched()
-        assert "desk height is no longer watched" in text and "Nobody moves the desk" in text and "supports it by hand" in text
+    text = rp._unwatched()
+    assert ("arm falls if the robot software or the arm power goes off" in text) == raised == bool(text)
+    assert ("desk height is no longer watched" in text and "Nobody moves the desk" in text and BY_HAND in text) == said
+
+
+def test_there_is_one_by_hand_way_and_it_takes_two_people():
+    """A Stop, a refusal and the docs must not say different things (review of 10b07f6, M2)."""
+    for words in ("two people", "never under it", "another person switches the arm power off", "Leave the arm power off until",
+                  "probably refuse", "both arms hang", "zsh scripts/teardown.sh", "Clear the open Stop"):
+        assert words in BY_HAND, words
+    for path in (*(ROOT / "studio").glob("*.py"), *(ROOT / "studio/static").glob("*.*"), *(ROOT / "pipeline").glob("air_*.py")):
+        assert "one person" not in path.read_text(errors="replace"), path
+    rp = real_pick.RealPick(lambda *_: None, lambda: None, checks=lambda: [])
+    rp.state.update(mode="air_down", raised=True)
+    rp.fail("The left jaw is under 84 mm")                   # any refusal in Studio itself, not only a missing way down
+    assert rp.state["message"].count(BY_HAND) == 1
 
 
 def test_the_stop_itself_puts_that_warning_on_the_page(monkeypatch):
@@ -531,6 +544,7 @@ def test_the_stop_itself_puts_that_warning_on_the_page(monkeypatch):
         rp.state.update(mode="air", raised=True, phase="waiting", latch=True)
         rp.stop()
         assert "desk height is no longer watched" in rp.state["message"], rp.state
+        assert rp.state["message"].count("arm falls if the robot software or the arm power goes off") == 1
         assert rp.state["phase"] == ("stopped" if confirmed else "failed")
 
 

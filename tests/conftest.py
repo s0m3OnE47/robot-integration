@@ -15,6 +15,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 import pytest
 
@@ -60,7 +62,31 @@ def live_guard():
 
 
 @pytest.fixture(autouse=True)
-def no_real_robot_commands(monkeypatch, tmp_path):
+def no_threads_left_behind():
+    """End what a fake run started. 2026-12-29: page, helper and GO-timer threads of one test outlived it and drove the
+    fake clock of a later one. It is set up before monkeypatch, so it cleans up after every stand-in is gone."""
+    before = set(threading.enumerate())
+    yield
+    new = [t for t in threading.enumerate() if t not in before]
+    for t in new:
+        if isinstance(t, threading.Timer):
+            t.cancel()
+        run = getattr(getattr(t, "_target", None), "__self__", None)
+        if hasattr(run, "_discard_helper"):                  # a RealPick: its helper and page watchers end by themselves
+            run.stopped = True
+            run._discard_helper()
+        for p in getattr(t, "_args", ()):                    # a reader of a helper process that nobody ended
+            if isinstance(p, subprocess.Popen) and p.poll() is None:
+                p.kill()
+                p.wait(timeout=3)
+    end = time.monotonic() + 3
+    for t in new:
+        if t is not threading.current_thread():
+            t.join(max(0., end - time.monotonic()))
+
+
+@pytest.fixture(autouse=True)
+def no_real_robot_commands(no_threads_left_behind, monkeypatch, tmp_path):
     monkeypatch.setenv("OPENARM_NO_MOTION", "1")  # motor_move refuses, also in its own process
     monkeypatch.setenv("OPENARM_STUDIO_LIVE", str(tmp_path / "studio_live"))  # never touch the live Studio files
     monkeypatch.setenv("OPENARM_DESK_STATE", str(tmp_path / "desk_state"))  # nor the saved desk initialisation
