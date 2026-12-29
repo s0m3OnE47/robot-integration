@@ -163,6 +163,15 @@ def test_the_route_keeps_its_room_for_every_near_edge_that_the_tape_allows(edge_
 
 
 @corrected
+@pytest.mark.parametrize("edge_mm", [40, 42, 45, 50, 75])
+def test_an_edge_near_the_robot_is_refused_with_the_arms_still_hanging(edge_mm):
+    """One of the tape readings puts the lip at 42 mm. The hanging arms are then too near to the desk, even when it is low."""
+    from scripts.check_air_approach import moved_edge
+    with pytest.raises(GuardError, match="Stationary right arm too close to the table"):
+        air.verify(moved_edge(_table(152), edge_mm), START, _legs(250, 178), lambda _scene, rows: len(rows), air=True)
+
+
+@corrected
 def test_a_changed_or_partial_round_trip_is_not_checked(shape):
     legs = _legs(250, 178)
     for bad in (legs[:5], [*legs[:9], replace(legs[9], q=legs[9].q + .01)]):

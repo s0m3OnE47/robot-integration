@@ -132,8 +132,9 @@ These cannot be produced or proved offline:
 3. **Near edge, lip and highest surface across both arm sweeps.** The
    camera sees nothing nearer than about 140 to 143 mm forward, so no live check can
    confirm the edge. `config/static_scene.yaml` has `x_near: 0.100` m with
-   `measured: false`: a provisional value from tape readings that put the lip at about
-   105 to 107 mm. preflight refuses until the reading is confirmed. The highest point
+   `measured: false`: a placeholder. The real edge is not known, because the tape readings
+   contradict each other (about 42 mm and about 105 mm). It is being measured again, and
+   preflight refuses until the reading is confirmed. The highest point
    along both arm sweeps must be measured too. With the edge at 100 mm the desk passes
    the hanging right arm with 22.7 mm of modeled room, below the 40 mm transit
    requirement, so the desk may travel only with the motors off, by hand, watched

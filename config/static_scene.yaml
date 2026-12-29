@@ -21,9 +21,11 @@ table:
                  # shoulder motor centre (z 0.697) 1396 mm. The camera pose of the left-hand correction sees this
                  # plane at 0.2471, so arm, camera and table change together: scripts/left_hand_correction.py.
                  # Was 0.2385 (2026-11-12, plane fit with the camera pose from before the correction).
-  x_near: 0.100  # PROVISIONAL, not confirmed: tape readings of 2026-12-29 put the lip at about 0.105 to 0.107 m,
-                 # rounded towards the robot. Was 0.161. x_far and y_* are not taped. At the normal desk height
-                 # the arm cannot unfold past this edge with the 40 mm transit clearance. The air check starts low.
+  x_near: 0.100  # PLACEHOLDER, the real edge is NOT KNOWN. The tape readings of 2026-12-29 contradict each other: one,
+                 # taken from the vertical rod that carries the torso (front face at x = 0.030 in the model), puts the
+                 # lip at about 0.042 m. The other two, from the shoulder motor centre line and from the left J8, put
+                 # it at about 0.105 m. It is being measured again. Was 0.161. x_far and y_* are not taped. At the
+                 # normal desk height the arm cannot unfold past an edge at 0.100 with the 40 mm transit clearance.
   x_far: 1.00
   y_min: -0.70
   y_max: 0.70

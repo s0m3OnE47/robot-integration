@@ -61,8 +61,10 @@ limits.
   At any other height, also the normal one, the first camera check refuses before the first prompt. Do not correct the
   height then: stop the robot software first. The static table config stays the fitted 247 mm value; any unrelated table
   height is refused as an unknown/mixed model.
-- The near desk edge in `config/static_scene.yaml` is confirmed (`measured: true`). **Today it is not:** `x_near: 0.100`
-  is provisional, so preflight refuses, and the path code refuses as well.
+- The near desk edge in `config/static_scene.yaml` is confirmed (`measured: true`). **Today it is not known at all.** The tape
+  readings of 29 December contradict each other: one, taken from the vertical rod that carries the torso, puts the edge at
+  about 42 mm from the robot's zero line, the other two at about 105 mm. It is being measured again. `x_near: 0.100` is only a
+  placeholder, so preflight refuses, and the path code refuses as well.
 
 ### The desk travel by hand is not checked by software
 
@@ -98,9 +100,9 @@ What stays open:
 
 - A camera turned by less than about 3 degrees, or shifted sideways by less than 10 mm, passes the tape check. In the model
   a turn of 3 degrees moves the remote by 9.9 mm.
-- The tape check uses the configured front edge at 100 mm from the robot. The tape reading of that edge was 105 to 107 mm.
-  Until the edge is confirmed, that alone puts 5 to 7 mm into the reading from the edge: an error above about 4 mm one way is
-  refused, and up to about 16 mm the other way is not. Nobody has checked the centre mark either.
+- The tape check uses the configured front edge at 100 mm from the robot, and the real edge is not known (see above). Every
+  millimetre of error in the edge goes straight into the reading from the edge, so this check means nothing until the edge is
+  confirmed. Preflight refuses the run until then. Nobody has checked the centre mark either.
 - The software cannot see whether the desk moved between switching the motors on and pressing Start, or whether the tape
   was really used before power. Only the operator's answers cover that.
 
@@ -248,7 +250,7 @@ not a blind arm.
 
 ## Offline result with the desk low from the start
 
-From `scripts/check_air_approach.py`: near edge 100 mm (**provisional**), the starting posture of 28 December and the
+From `scripts/check_air_approach.py`: near edge 100 mm (**a placeholder, the real edge is not known**), the starting posture of 28 December and the
 remote of capture 20261228_022056 moved down with the desk. No capture with the desk low and the remote on it exists yet.
 The smallest predicted room per leg in mm, lowest of fits A, B and AB, against the desk plus 5 mm:
 
@@ -280,6 +282,22 @@ heights and of all fits, in mm. Every value also passed the paired MoveIt check:
 | hanging right arm | 64.40 | 69.39 | 71.39 | 74.39 |
 
 The joint margins do not depend on the edge.
+
+**An edge nearer to the robot is refused.** At 40, 42, 45 and 50 mm the check ends with "Stationary right arm too close to the
+table", before any prompt for a GO. Predicted room in mm with the desk at 147 mm (checked against 152 mm), 40 mm needed:
+
+| edge | hanging right arm | hanging left arm | unfold, lower |
+|---|---:|---:|---:|
+| 40 mm | 5.5 | 20.5 | 18.9 |
+| 42 mm | 7.4 | 22.4 | 20.9 |
+| 45 mm | 10.4 | 25.4 | 23.9 |
+| 50 mm | 15.2 | 30.3 | 28.9 |
+| 75 mm | 39.9 | 54.0 | 53.9 |
+| 80 mm | 44.9 | 59.0 | 58.9 |
+
+The other legs keep more than 70 mm at every one of these edges. So with this posture the air check needs an edge at about
+76 mm or farther. **This refusal works only if the configuration holds the real edge.** With 100 mm configured and a real edge at
+42 mm, the software would show 58 mm more room there than there is. That is why nobody may set `measured: true` on a guess.
 
 ## Earlier result with the desk lowered during the run (replaced)
 
