@@ -75,6 +75,10 @@ found when the air check starts.
 - **Before the first GO you confirm the left hand is bare:** nothing sticks out 30 mm or more sideways, on either side. The
   camera view check does not know a wrist camera, a holder or a cable loop.
 - **After a Stop with the arm raised nobody watches the desk height.** The page says so. Do not move the desk.
+- **Then use Lower after a Stop.** The desk stays low. The motors keep holding the arm: it sinks a little after each Stop and
+  then stays, so do not hold it, push it or switch anything off. Studio looks where the arm is now, searches a checked way
+  down, shows the closest gap and asks for one GO. If there is no checked way, nothing moves and Studio says how two people
+  bring the arm down by hand. Details: "Lower after a Stop" in `docs/AIR_OBSERVATION.md`.
 
 Files, limits and what is checked: `docs/DESK_INITIALISATION.md`.
 

@@ -118,6 +118,23 @@ def from_capture(run: Path, observed_top_mm: float, scene=None):
     return target
 
 
+def waypoints(model, g):
+    """The fixed held commands of the way out: via, raised over the edge, above home, home."""
+    home = unfold.home_joints(model, HOME_XYZ)
+    above = None if home is None else unfold.above_home_joints(model, HOME_XYZ, home)
+    if above is None:
+        raise GuardError("Cannot solve home and above-home poses")
+    via, edge = (np.array(q) for q in dict(unfold.BACK_ROUTES)["back_two_via"])
+    raised = unfold._raised(g, edge, unfold.EDGE_VIA_RAISE_M[0])
+    if raised is None:
+        raise GuardError("No raised edge solution")
+    # Only the intermediate air waypoint. Keep the wrist off its measured
+    # negative stop, even with the Dec 28 hanging residual carried forward.
+    raised = raised.copy()
+    raised[6] += .04
+    return via, raised, above, home
+
+
 def plan(scene, posture, target):
     """No descent, gripping, automatic preparation or alternate side swing."""
     model = unfold.arm_model()
@@ -129,24 +146,13 @@ def plan(scene, posture, target):
     if not np.isfinite(target).all() or target[2, 3] < scene.table_top_z + STANDOFF:
         raise GuardError("Observation too low")
     g = GravityModel(model=model)
-    home = unfold.home_joints(model, HOME_XYZ)
-    above = None if home is None else unfold.above_home_joints(model, HOME_XYZ, home)
-    if above is None:
-        raise GuardError("Cannot solve home and above-home poses")
+    via, raised, above, home = waypoints(model, g)
     goal, _ = g.compensate(target, q0=home, orient=True)
     if goal is None or not is_normal_branch(goal):
         raise GuardError("No normal-branch observation solution")
     pose = model.tcp_pose(unfold.settled(model, goal))
     if np.linalg.norm(pose[:3, 3] - target[:3, 3]) > .001 or np.linalg.norm(pose[:3, :3]-target[:3, :3]) > .015:
         raise GuardError("Settled hand misses the target")
-    via, edge = (np.array(q) for q in dict(unfold.BACK_ROUTES)["back_two_via"])
-    raised = unfold._raised(g, edge, unfold.EDGE_VIA_RAISE_M[0])
-    if raised is None:
-        raise GuardError("No raised edge solution")
-    # Only the intermediate air waypoint. Keep the wrist off its measured
-    # negative stop, even with the Dec 28 hanging residual carried forward.
-    raised = raised.copy()
-    raised[6] += .04
     way = [posture.held, via, raised, above, home, goal]
     outward = [segment(name, a, b, scene.clearance.max_step_rad) for name, a, b in zip(NAMES, way, way[1:])]
     return outward + [leg.reverse(name) for name, leg in zip(BACK, reversed(outward))]
@@ -177,6 +183,61 @@ def desk_sweep(scene, posture, collision):
         raise GuardError("Desk sweep incomplete")
 
 
+def right_arm_room(scene, posture):
+    right = unfold.arm_model("right")
+    for q in (posture.right, posture.right_held):
+        r = check_trajectory(scene, right, [q])
+        if not r.ok or r.min_clearance_m < scene.clearance.transit_m:
+            raise GuardError("Stationary right arm too close to the table")
+
+
+def high(scene):
+    """The full transit room for every part of the hand, also where a pickup would allow less."""
+    room = scene.clearance.transit_m
+    return replace(scene, clearance=replace(scene.clearance, palm_m=room, fingertip_m=room))
+
+
+def check_leg(scene, model, g, posture, leg, residual, measured_start, air):
+    """Limits, speed and room of one leg. Returns its report and the poses for the two-arm check.
+
+    ``measured_start``: the measured joints the leg begins from. Feedback, never a command.
+    """
+    path = leg.q
+    if len(path) < 3 or not np.isfinite(leg.dt) or leg.dt <= 0:
+        raise GuardError("Invalid time base")
+    if (np.max(abs(np.diff(path, axis=0))) > scene.clearance.max_step_rad + 1e-10 or
+            np.any(abs(np.diff(path, axis=0)) > leg.dt * SPEED * np.array(MOVEIT_VEL_LIMITS)) or
+            np.any(abs(np.diff(path, n=2, axis=0)) > leg.dt**2 * SPEED * np.array(MOVEIT_ACC_LIMITS))):
+        raise GuardError("Step, speed or acceleration limit at " + leg.name)
+    cmd = bounds(scene, model, path)
+    resting = np.array([q - g.predict(q).dq for q in path])
+    read = bounds(scene, model, resting)
+    # Stress the whole route with the observed start residual as well.
+    # This is a sensitivity check, not a bound on tracking or hysteresis.
+    stress = resting + residual
+    stress_margin = bounds(scene, model, stress)
+    sensitivity = check_trajectory(scene, model, stress, name=leg.name + "_residual")
+    if not sensitivity.ok or set(sensitivity.room_m) != {"A", "B", "AB"}:
+        raise GuardError("Residual check refused " + leg.name)
+    readings = resting if measured_start is None else np.vstack([measured_start, resting])
+    report = check_trajectory(scene, model, readings, name=leg.name)
+    if not report.ok or set(report.room_m) != {"A", "B", "AB"}:
+        raise GuardError(report.reason or "Incomplete correction")
+    if air and min(report.room_m.values()) < scene.clearance.transit_m:
+        raise GuardError("Not enough room for a high observation")
+    rows = [(leg.name, posture.jaw_mm/2000, q, posture.right_jaw_mm/2000, posture.right_held) for q in path]
+    for q in np.vstack((readings, stress)):
+        for fit in model.correction.fits:
+            rows.append((leg.name+"_"+fit.name, posture.jaw_mm/2000, model.link_joints(q, fit),
+                         posture.right_jaw_mm/2000, posture.right))
+    return dict(stress_margin_rad=round(stress_margin, 6),
+                stress_room_mm=round(min(sensitivity.room_m.values())*1000, 2),
+                room_mm={k: round(v*1000, 2) for k, v in report.room_m.items()},
+                command_margin_rad=round(cmd, 6), settled_margin_rad=round(read, 6),
+                command_j3_max=round(float(path[:, 2].max()), 6),
+                settled_j3_max=round(float(resting[:, 2].max()), 6), samples=len(path)), rows
+
+
 def verify(scene, posture, legs, collision, *, air=False, stopped=lambda: False):
     """Check the joined path, both endpoints, every sample and both arms, including the return.
 
@@ -190,14 +251,9 @@ def verify(scene, posture, legs, collision, *, air=False, stopped=lambda: False)
         raise GuardError("Need the corrected, complete round trip")
     if any(not np.array_equal(x.q, y.q[::-1]) or x.dt != y.dt for x, y in zip(legs[:5], reversed(legs))):
         raise GuardError("Return is not the exact reverse")
-    right = unfold.arm_model("right")
-    for q in (posture.right, posture.right_held):
-        r = check_trajectory(scene, right, [q])
-        if not r.ok or r.min_clearance_m < scene.clearance.transit_m:
-            raise GuardError("Stationary right arm too close to the table")
+    right_arm_room(scene, posture)
     if air:
-        scene = replace(scene, clearance=replace(scene.clearance, palm_m=scene.clearance.transit_m,
-                                                  fingertip_m=scene.clearance.transit_m))
+        scene = high(scene)
     residual = posture.left - unfold.settled(model, posture.held)
     reports, rows = {}, []
     held, measured = posture.held, posture.left
@@ -214,41 +270,9 @@ def verify(scene, posture, legs, collision, *, air=False, stopped=lambda: False)
         if leg.name in BACK:
             reports[leg.name] = reports[NAMES[-1 - BACK.index(leg.name)]].copy()
             continue
-        if len(path) < 3 or not np.isfinite(leg.dt) or leg.dt <= 0:
-            raise GuardError("Invalid time base")
-        if (np.max(abs(np.diff(path, axis=0))) > scene.clearance.max_step_rad + 1e-10 or
-                np.any(abs(np.diff(path, axis=0)) > leg.dt * SPEED * np.array(MOVEIT_VEL_LIMITS)) or
-                np.any(abs(np.diff(path, n=2, axis=0)) > leg.dt**2 * SPEED * np.array(MOVEIT_ACC_LIMITS))):
-            raise GuardError("Step, speed or acceleration limit at " + leg.name)
-        cmd = bounds(scene, model, path)
-        resting = np.array([q - g.predict(q).dq for q in path])
-        read = bounds(scene, model, resting)
-        # Stress the whole route with the observed start residual as well.
-        # This is a sensitivity check, not a bound on tracking or hysteresis.
-        stress = resting + residual
-        stress_margin = bounds(scene, model, stress)
-        sensitivity = check_trajectory(scene, model, stress, name=leg.name + "_residual")
-        if not sensitivity.ok or set(sensitivity.room_m) != {"A", "B", "AB"}:
-            raise GuardError("Residual check refused " + leg.name)
-        # Interpret the measured first pose as feedback, never as a command.
-        readings = np.vstack([posture.left, resting]) if leg.name == NAMES[0] else resting
-        report = check_trajectory(scene, model, readings, name=leg.name)
-        if not report.ok or set(report.room_m) != {"A", "B", "AB"}:
-            raise GuardError(report.reason or "Incomplete correction")
-        if air and min(report.room_m.values()) < scene.clearance.transit_m:
-            raise GuardError("Not enough room for a high observation")
-        for q in path:
-            rows.append((leg.name, posture.jaw_mm/2000, q, posture.right_jaw_mm/2000, posture.right_held))
-        for q in np.vstack((readings, stress)):
-            for fit in model.correction.fits:
-                rows.append((leg.name+"_"+fit.name, posture.jaw_mm/2000, model.link_joints(q, fit),
-                             posture.right_jaw_mm/2000, posture.right))
-        reports[leg.name] = dict(stress_margin_rad=round(stress_margin, 6),
-                                 stress_room_mm=round(min(sensitivity.room_m.values())*1000, 2),
-                                 room_mm={k: round(v*1000, 2) for k, v in report.room_m.items()},
-                                 command_margin_rad=round(cmd, 6), settled_margin_rad=round(read, 6),
-                                 command_j3_max=round(float(path[:, 2].max()), 6),
-                                 settled_j3_max=round(float(resting[:, 2].max()), 6), samples=len(path))
+        reports[leg.name], checked = check_leg(scene, model, g, posture, leg, residual,
+                                               posture.left if leg.name == NAMES[0] else None, air)
+        rows += checked
     if stopped() or collision(scene, rows) != len(rows) or stopped():
         raise GuardError("Incomplete or interrupted two-arm collision check")
     return dict(legs=reports, paired_states=len(rows), speed=SPEED, table_mm=round(scene.table_top_z*1000, 2),

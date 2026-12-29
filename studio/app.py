@@ -26,7 +26,7 @@ import numpy as np
 from studio.desk import BUSY as DESK_BUSY
 from studio.desk_session import DeskError
 from studio.engine import LIVE, ROOT, STAGES, Engine, jsonable
-from studio.real_pick import CONFIRM, OBJECT, object_name
+from studio.real_pick import AIR_MODES, CONFIRM, OBJECT, object_name
 
 STATIC = Path(__file__).resolve().parent / "static"
 IMAGES = {"left": "left.png", "right": "right.png", "boxes": "sam31/boxes.png", "mask": "sam2/masks_overlay.png",
@@ -244,7 +244,7 @@ def make_handler(eng: Engine):
                 if eng.robot.status(True)["state"] == "stopping":
                     return self.js({"error": "the robot software is stopping. Wait until it is off"}, 409)
                 why = eng.real.refusal(r.get("mode"), r.get("confirm"), eng.run)
-                if not why and desk and r["mode"] == "air":
+                if not why and desk and r["mode"] in AIR_MODES:
                     why = desk.require()
                 if why:
                     return self.js({"error": why}, 409)

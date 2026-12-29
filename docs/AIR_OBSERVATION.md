@@ -345,6 +345,9 @@ bound on tracking during motion.
   picture tool, live and recorded, at each step from Start on, also when the answer was already being made at Start, and
   presses Stop meanwhile. With Chrome or Chromium installed it also checks the real page in two tabs: what a click had
   shown before Start is cleared, and the tools return after acceptance or Stop.
+- `tests/test_air_return.py`: Lower after a Stop from every part of the route, a second Stop at every step and the new try
+  after it, a hand on the arm, an arm sunk too low, desk not low or rising, lost camera, old readings, unconfirmed edge,
+  failed preflight, double click, second tab, page reload in a real browser.
 - `scripts/check_air_approach.py --checker <built guide_check>`: the numbers above
   (by default uses the branch worktree's openarm_ros2 as the package root).
 - Whole `observe()` state machine on a stand-in station: Stop at each prompt and each
@@ -390,8 +393,8 @@ bound on tracking during motion.
 - **After a Stop with the arm raised, Lower the arm refuses.** It plans for the normal 247 mm desk height. With the edge
   at 100 mm it finds no way down from any raised pose of this check, and at the approach stop the hand is already below
   that height. **After the Stop nothing watches the desk height any more**, because Stop also ends the program that did. The
-  page says so. Nobody moves the desk while the arm is raised. The arm keeps holding. The way out is by hand: one person supports the arm, then the arm power is switched
-  off (see "Stop, uncertainty and recovery"). A checked return for a low desk does not exist yet.
+  page says so. Nobody moves the desk while the arm is raised. The arm keeps holding. The way out is **Lower after a
+  Stop**, and by hand where that finds no way (see "Lower after a Stop" below).
 - At the normal desk height the edge at 100 mm also refuses the unfold of pickup and bench runs. Nothing was relaxed.
 - A passing result is one measurement at two poses with the arm stationary. It does
   not validate grasps, descent, loaded hand deflection or any pickup.
@@ -436,7 +439,8 @@ bound on tracking during motion.
   proof. The log shows the command, not the motors' answer or the arm power. Ended or killed
   software is no proof: the latch stays, and the way out is to start the robot
   software and stop it again with both arms hanging. Starting the robot software again switches the motors on where
-  the arms are. Do not cut arm power while an arm is raised: it goes limp and falls.
+  the arms are. Do not cut arm power while an arm is raised, unless two people bring it down as described in
+  "Lower after a Stop": it goes limp and falls.
 - **Arm power already off.** Only for power that was cut by hand. `POST
   /api/real/power_off` with exactly `{"confirm": {"power_off": true,
   "both_hang_empty": true}, "since": <real.latch_since>}` clears that one Stop.
@@ -456,6 +460,65 @@ bound on tracking during motion.
   cancel-all, uses the action-status QoS profile and waits for the same proof
   before reporting success. A non-zero exit means "not confirmed", not "nothing to
   cancel".
+
+## Lower after a Stop
+
+A separate choice in Studio (`scripts/lower_in_air.py`, `pipeline/air_return.py`) for one case: First approach in the air
+stopped, the left arm is raised, and the desk is low. It opens or closes no gripper and never asks for desk travel. It has never run on the robot.
+
+### What the arm does between Stop and the next GO
+
+| Situation | What the motors do | What the arm does | What the person does |
+| --- | --- | --- | --- |
+| Stop, robot software keeps running | hold where the arm was measured at the Stop | sinks once more by the amount of its own weight, then stays | watches. Does not hold, push or switch anything off |
+| Another Stop later, during a move | the same again | sinks once more | the same |
+| Another Stop while nothing moves | go on holding | stays | the same |
+| Robot software or arm power off | nothing | **goes limp and falls** | only with the arm carried, see below. Studio refuses Stop robot while the arm reads as raised |
+| Motors on again | hold where the arm is at that moment | does not go back up or to zero | keeps clear. Studio then sees the arm where it is |
+
+Read from the controller and driver code and from the droop model, not measured on the robot. How far the arm sinks depends
+on the pose. At the approach stop the model says the hand loses about 27 mm of room with one Stop.
+
+### Steps
+
+1. If Studio says that Stop is not confirmed, press Stop until it is. While a Stop is open this choice is refused. It clears no Stop itself.
+2. Leave the desk, the arm and the robot software as they are. Choose **Lower after a Stop**, tick the three safety points, press Start.
+3. The program runs the start checks of the air check: CAN, joints, model, camera place, collision world and a **confirmed
+   near edge**. Then it reads both arms at rest, reads five new desk heights and compares them with the saved low height. From here on every
+   live picture must show the desk low, while it plans, while it waits for GO and on every leg.
+4. It plans from the joints and the held command read just now, never from the last command of the stopped run. It goes on
+   along the known route: home, above home, over the edge, behind the robot, hanging. If the direct way does not pass, it tries
+   to begin with a step back up. Each way is checked as in the air check: 40 mm room for all three hand fits, joint
+   limits, hold tolerance, both arms against each other and the desk, and the camera view of the desk.
+5. The page shows the closest gap of every part and asks for **one GO** and the tick that nothing sticks out of the left hand. That one GO covers the
+   whole way down. The joints and the gap are compared again after every part.
+6. It ends as "Hanging confirmed" only when the live joints say so. Then stop the robot software before anybody moves the desk.
+
+Stop works all the time. The page that pressed Start must stay open: when it is closed or reloaded, Studio stops the run after
+about two seconds. After a second Stop the arm holds again and the same choice can be started again. Refusals before GO send
+the arm nothing, so it does not sink from them.
+
+### When it refuses
+
+It refuses, and nothing moves, when: the edge is not confirmed or another start check fails; the desk is not low, moves, or the camera is lost; joint readings are old; the right arm does
+not hang; the left arm does not rest within 0.02 rad (1.1 degrees) of where its own weight would leave it (somebody or something touches it); the left jaw is
+under 84 mm; or no checked way exists.
+
+Offline, with the remote at its last measured place, the desk at 152 mm (147 mm plus drift) and an edge at 100 mm, 45 places on the route, nine on each part,
+were tried after one Stop. Two of them still hang, the other 43 have a checked way, with the real two-arm collision check and the
+camera view included. The smallest room was 47.7 mm, at the lowest point. **A second Stop at the lowest point is
+refused** (the hand has sunk to under 40 mm of room), and so is a third one half way down. An edge nearer than about 76 mm refuses at Start.
+
+### By hand, with two people, when there is no checked way
+
+The desk stays where it is.
+
+1. One person stands beside the arm, never under it, and carries it with both hands: one under the upper arm, one under the forearm.
+2. Only when they say that they carry the full weight, the second person switches the arm power off. The arm goes limp.
+3. They lower it slowly, clear of the desk and its edge, until it hangs.
+4. Press Stop robot and follow what Studio says. If a Stop is still open, use "Clear the open Stop".
+
+This has not been practised. Try it once with the arm low and an empty hand before the first real run.
 
 ## Installing this change safely (after approval only)
 

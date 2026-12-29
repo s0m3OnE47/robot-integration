@@ -22,7 +22,7 @@ import numpy as np
 
 from studio import power_off
 from studio.desk import BUSY as DESK_BUSY, DeskControl
-from studio.real_pick import POWER_OFF, RealPick, dry_run_ok, hardware
+from studio.real_pick import AIR_MODES, POWER_OFF, RealPick, dry_run_ok, hardware
 from studio.robot import Robot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -470,10 +470,10 @@ class Engine:
             if mode == "weigh":
                 self.weight.run()
                 return
-            if mode == "air":
+            if mode in AIR_MODES:
                 # No automatic activation, elbow bend, dry pickup or service restart.
                 if self.services["camera"]["state"] != "ready":
-                    raise RuntimeError("First approach needs the live Studio camera already running")
+                    raise RuntimeError("This needs the live Studio camera already running")
                 if any(not row["ok"] for row in real.checks()):
                     raise RuntimeError("Both arms must already be held")
                 if desk is not None and (why := desk.require()):

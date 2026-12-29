@@ -258,6 +258,7 @@ $('offClear').onclick = async () => {
   $('offClear').disabled = true;
   try { await post('/api/real/power_off', { confirm: { power_off: true, both_hang_empty: true }, since }); } finally { $('offClear').disabled = false; }
 };
+const HAND = ['home', 'lower'];                  // GOs that also confirm a clear left hand
 const landmarks = ['outer', 'inner', 'motor'], place = ['from_edge', 'left'];
 $('rpGo').onclick = async () => {
   const a = S.real.air;
@@ -265,7 +266,7 @@ $('rpGo').onclick = async () => {
   if (a) {
     let data = {go: true};
     if (a.stage === 'desk') data = {low_before_power: true};
-    if (a.stage === 'home') {
+    if (HAND.includes(a.stage)) {
       if (!$('handYes').checked) return toast('Confirm that nothing sticks out of the left hand. If something does, press Stop');
       data = {go: true, left_hand_clear: true};
     }
@@ -287,12 +288,13 @@ $('rpAgain').onclick = () => { $('rpAgain').disabled = true; post('/api/real/go'
 const gripText = () => { const n = +$('gripN').value; $('gripT').textContent = `About ${n} N per finger, like the weight of ${num(n / 10, 1)} kg. Calculated, not measured. Used the next time the gripper closes.`; };
 $('gripN').value = localStorage.getItem('grip') || 20; $('gripN').oninput = () => { localStorage.setItem('grip', $('gripN').value); gripText(); }; gripText();
 $('rp').onchange = () => real();
+const AIR = ['air', 'air_down'];                // moves that need the desk low, watched by the camera
 function deskRow() {                          // the air check uses the saved desk setup, the server checks it again
-  if (mode() !== 'air' || !S.desk) return [];
+  if (!AIR.includes(mode()) || !S.desk) return [];
   return [{ ok: S.desk.saved.state === 'valid', text: 'Desk initialized at 946 and 846 mm', fix: 'Do this once: close this window and press Initialize desk' }];
 }
 function real() {
-  const r = S.real, low = ['lower', 'weigh', 'air'].includes(mode()), req = [...r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), ...deskRow()], can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
+  const r = S.real, low = ['lower', 'weigh', ...AIR].includes(mode()), req = [...r.requirements.slice(0, low || mode() === 'marker' ? 3 : 9), ...deskRow()], can = (x) => x.ok || (x.auto && !low), ok = req.every(can), go = r.phase === 'waiting_go';
   const isWeight = r.active ? r.mode === 'weigh' : !!weighing;
   ['pickTitle','pickOptions','pickInfo','robB'].forEach(id => $(id).hidden = isWeight);
   $('weighTitle').hidden = $('weighInfo').hidden = !isWeight;
@@ -311,20 +313,20 @@ function real() {
   const releaseOk = !releasing || ($('relStationary').checked && $('relSupport').checked);
   const h = req.map((x) => `<li class="${x.ok ? 'ok' : can(x) ? 'auto' : 'bad'}">${esc(x.text)}${x.ok ? '' : `<small>${esc(x.auto && low ? 'The robot software is off, so no motor holds the arm.' : x.fix)}</small>`}</li>`).join(''); if ($('req').innerHTML !== h) $('req').innerHTML = h;
   const bad = badStop(), stopOn = r.active || r.latch || bad;
-  $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? r.mode === 'air' && !r.active ? 'Arm raised, holding. Desk height not watched' : 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
+  $('safe').textContent = bad && !r.active ? 'Stop not confirmed' : { moving: 'ARM IS MOVING', waiting_go: 'Waiting for GO', stopping: 'Stopping, waiting for proof' }[r.phase] || (r.raised ? AIR.includes(r.mode) && !r.active ? 'Arm raised, holding. Desk height not watched' : 'Arm raised, holding' : r.active ? 'Real run, arm not moving' : 'Arm not moving'); $('safe').classList.toggle('hot', r.phase === 'moving' || r.raised || stopOn);
   $('stop').hidden = !needStop(); $('rpStop').hidden = !stopOn; $('rpForm').hidden = r.active || stopOn; $('rpClose').hidden = r.active; $('rpStart').hidden = r.active; $('rpStart').disabled = !ok || S.desk?.active || !releaseOk || S.busy || r.latch || bad || !checks().every((c) => c.checked);
   $('grip').hidden = (r.active ? r.mode : mode()) !== 'marker';
   $('rpGo').hidden = !go; if (!go || real.asked !== r.message) $('rpGo').disabled = $('rpAgain').disabled = false; real.asked = r.message; $('rpAgain').hidden = !go || !r.again;
   const a = go && r.air;
   $('rpAir').hidden = !a;
-  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Yes, it was lowered with the motors off' : a?.stage === 'place' ? 'Compare readings' : a?.prediction_mm ? 'Save readings' : 'GO, move the arm';
+  $('rpGo').textContent = isWeight ? 'GO · confirm this step' : a?.stage === 'desk' ? 'Yes, it was lowered with the motors off' : a?.stage === 'place' ? 'Compare readings' : a?.prediction_mm ? 'Save readings' : a?.stage === 'lower' ? 'GO, lower the arm' : 'GO, move the arm';
   if (a && real.token !== a.token) {
     real.token = a.token;
     [...landmarks, ...place].forEach(k => { $(k).value = ''; });
     $('tapeYes').checked = false;
     $('handYes').checked = false;
     $('airPlace').hidden = a.stage !== 'place';
-    $('airHand').hidden = a.stage !== 'home';
+    $('airHand').hidden = !HAND.includes(a.stage);
     $('airRuler').hidden = !a.prediction_mm;
     $('airRoom').textContent = a.stage === 'place' ? 'The readings are compared with the camera. They must agree within 10 mm. If they do not, this run ends and you measure again.' : a.legs ? 'Predicted closest hand gap in mm, lowest of all fits. ' +
       Object.entries(a.legs).map(([k,v]) => k.replaceAll('_', ' ') + ' ' + Math.min(...Object.values(v.room_mm), v.stress_room_mm).toFixed(1)).join(' · ') :

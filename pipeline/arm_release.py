@@ -23,7 +23,7 @@ CONTROL = re.compile(r"^\S*/ros2_control_node( |$)")
 STACK = re.compile(r"^\S*/(ros2_control_node|move_group)( |$)|^\S*python\S* \S*/ros2 launch openarm")
 JOBS = re.compile(r"^\S*python\S* (?:-\S+ )*(?:\S*/)?(auto_session|run_instruction|run_plan|fold_arm|goto_zero|approach_only"
                   r"|pick_place_trials|table_touchoff|fiducial_calib|transfer_pipeline|joint_probe|openarm_smoke_move|bend_elbow"
-                  r"|droop_sweep|droop_sweep_fk|exercise_moveit_executor|eval_unfold|observe_in_air)\.py( |$)")
+                  r"|droop_sweep|droop_sweep_fk|exercise_moveit_executor|eval_unfold|observe_in_air|lower_in_air)\.py( |$)")
 # Hanging, whatever the twist joints do: shoulder near its rest angle and elbow nearly straight.
 REST_J1 = {"left": .878, "right": -.878}
 HANG_SHOULDER, HANG_ELBOW = .30, .45
@@ -181,7 +181,7 @@ def arms_hang(say=print) -> None:
     up = raised(last_joints())
     if up:
         raise RuntimeError(f"The {' and '.join(up)} arm reads as raised and could fall. Nothing was stopped. "
-                           "Lower it first (Studio: Lower the arm). If it really hangs, its reading is old or wrong: "
+                           "Lower it first (Studio: Lower the arm, or Lower after a Stop when the desk is low). If it really hangs, its reading is old or wrong: "
                            "run zsh scripts/teardown.sh yourself.")
 
 

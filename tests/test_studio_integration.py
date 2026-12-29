@@ -436,7 +436,7 @@ def test_weigh_go_is_plain_go_even_with_grip_value_and_release_ok_is_captured(mo
 
 
 def test_all_modes_have_labels_and_page_ids_exist():
-    assert set(real_pick.MODES) == {"air", "approach", "full", "lower", "weigh", "marker"}
+    assert set(real_pick.MODES) == {"air", "air_down", "approach", "full", "lower", "weigh", "marker"}
     assert all(isinstance(v[0], str) and isinstance(v[1], list) for v in real_pick.MODES.values())
     js, html = Path("studio/static/app.js").read_text(), Path("studio/static/index.html").read_text()
     used = set(re.findall(r"\$\('([A-Za-z0-9_-]+)'\)", js))

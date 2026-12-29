@@ -11,7 +11,7 @@ from .desk_verification import gate_frames, summarize
 from .table_guard import GuardError, StaticScene, check_trajectory
 
 POINTS = ("outer", "inner", "motor")
-MOTION = {"home", "approach", "return"}
+MOTION = {"home", "approach", "return", "lower"}
 # The operator statement the camera cannot replace: low, and lowered with the motors off.
 LOW_ANSWER = {"low_before_power": True}
 # Before the arm moves for the first time. The camera view check draws the hand without a wrist camera or cables.
@@ -60,6 +60,11 @@ def saved_heights(io):
     return setup["normal"], setup["low"]
 
 
+def upper_top_mm(low):
+    """The low desk at its upper observed height plus the drift that the live check allows."""
+    return max(low[k]["median"]+low[k]["radius"] for k in ("table_mm", "local_mm")) + DESK_DRIFT_MM
+
+
 def low_start(frames, normal, saved_low):
     """The desk must already be low: 80 to 120 mm under the saved normal height, and at the saved low height."""
     try:
@@ -102,8 +107,8 @@ def compare(expected, values):
 
 
 def valid_go(stage, data):
-    """Every move needs its own GO. The first one also needs the operator's word about the left hand."""
-    want = HOME_ANSWER if stage == "home" else {"go": True}
+    """Every move needs its own GO. The first one of a run also needs the operator's word about the left hand."""
+    want = HOME_ANSWER if stage in ("home", "lower") else {"go": True}
     return isinstance(data, dict) and set(data) == set(want) and all(x is True for x in data.values())
 
 
@@ -146,6 +151,27 @@ def unchanged(start, now, held, reference):
             or np.max(abs(now.right - start.right)) > STILL_RAD
             or abs(now.jaw_mm - start.jaw_mm) > 1 or abs(now.right_jaw_mm - start.right_jaw_mm) > 1):
         raise GuardError("Held command, resting pose or jaw travel changed")
+
+
+def fly(io, world, model, start, legs, last, read, check, note):
+    """One leg after the other, each from a new resting reading, and with the live joints compared after each."""
+    for leg in legs:
+        check()
+        now = read()
+        unchanged(start, now, leg.q[0], last.left)
+        check()
+        io.follow(leg)
+        check()
+        last = read()
+        unchanged(start, last, leg.q[-1], last.left)
+        predicted = unfold.settled(model, leg.q[-1])
+        if np.max(abs(last.left - predicted)) > HOLD_RAD:
+            raise GuardError("Resting joints disagree with prediction")
+        guard = check_trajectory(world, model, [last.left], name=leg.name)
+        if not guard.ok or min(guard.room_m.values()) < world.clearance.transit_m:
+            raise GuardError("Measured clearance too small")
+        note(leg, last)
+    return last
 
 
 def observe(io: Station):
@@ -193,25 +219,8 @@ def observe(io: Station):
         return answer
 
     def follow(legs, last):
-        for leg in legs:
-            check()
-            now = read()
-            unchanged(start, now, leg.q[0], last.left)
-            check()
-            io.follow(leg)
-            check()
-            last = read()
-            unchanged(start, last, leg.q[-1], last.left)
-            predicted = unfold.settled(model, leg.q[-1])
-            if np.max(abs(last.left - predicted)) > HOLD_RAD:
-                raise GuardError("Resting joints disagree with prediction")
-            guard = check_trajectory(world, model, [last.left], name=leg.name)
-            if not guard.ok or min(guard.room_m.values()) < world.clearance.transit_m:
-                raise GuardError("Measured clearance too small")
-            evidence["completed"].append(leg.name)
-            evidence["feedback"].append(snapshot(last))
-            save()
-        return last
+        return fly(io, world, model, start, legs, last, read, check, lambda leg, now: (
+            evidence["completed"].append(leg.name), evidence["feedback"].append(snapshot(now)), save()))
 
     def ruler(stage, p):
         d = sample(desk, low)
@@ -267,8 +276,7 @@ def observe(io: Station):
         save()
         unchanged(start, read(), start.held, start.left)
         # Guard the low desk at its upper observed height plus allowed drift.
-        high = max(low[k]["median"]+low[k]["radius"] for k in ("table_mm", "local_mm")) + DESK_DRIFT_MM
-        world = air.table(scene, high)
+        world = air.table(scene, upper_top_mm(low))
 
         def prepare():
             legs = air.plan(scene, start, target)

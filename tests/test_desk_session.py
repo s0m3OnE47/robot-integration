@@ -33,13 +33,17 @@ class Camera:
         self.display, self.offset_mm, self.seq = 946., 0., 0
         self.controls = dict(CONTROLS)
         self.hook = lambda: None
+        self.others = set(threading.enumerate()) - {threading.current_thread()}
         live.mkdir()
         self.alive()
 
     def alive(self):
         (self.live / 'info.json').write_text('{}')
 
-    def publish(self, _=0):
+    def publish(self, seconds=0):
+        """In place of every time.sleep. Threads that an earlier test left behind just sleep."""
+        if threading.current_thread() in self.others:
+            return REAL_SLEEP(seconds)
         self.hook()
         REAL_SLEEP(.002)
         self.seq += 1

@@ -32,9 +32,13 @@ BLOCK_S = 900           # the same while measuring: the block has to be fetched 
 AGAIN = "To hold the block again first, type AGAIN."      # as pipeline/marker_calib.py writes it; the page has a button
 NOT_HELD = "The robot software is off, so no motor holds the arm and there is nothing to lower."
 UNWATCHED = (". The desk height is no longer watched. Nobody moves the desk while the arm is raised. To bring the arm down, "
-             "one person supports it by hand before its power is switched off")
+             "use Lower after a Stop, or one person supports it by hand before its power is switched off")
 CONFIRM = ("clear", "beside", "power")
 POWER_OFF = ("power_off", "both_hang_empty")            # the only two answers that recover an open Stop without the controller
+AIR_MODES = ("air", "air_down")                         # workers with the AIR protocol: camera on, desk low and watched
+DOWN = {"hanging": "The arm is down", "already_hanging": "The arm already hangs. Nothing moved"}
+
+
 def pickup_args(mode: str, name: str) -> List[str]:
     name = object_name(name)
     return ["scripts/auto_session.py", "--studio-pick", "--instruction", f"pick up the {name}",
@@ -45,6 +49,7 @@ def pickup_args(mode: str, name: str) -> List[str]:
 ELBOW = ["scripts/bend_elbow.py"]
 MODES = {
     "air": ("First approach in the air", ["scripts/observe_in_air.py"]),
+    "air_down": ("Lower after a Stop", ["scripts/lower_in_air.py"]),
     "approach": ("Approach only", []),
     "full": ("Full pickup", []),
     "lower": ("Lower the arm", ["scripts/fold_arm.py", "--speed", "0.05"]),
@@ -333,7 +338,7 @@ class RealPick:
     def requirements(self, run: Dict[str, Any], mode: str = "full") -> List[Dict[str, Any]]:
         if time.time() - self._hw[0] > 1.5:
             self._hw = (time.time(), self.checks())
-        if mode in ("lower", "marker", "weigh", "air"):
+        if mode in ("lower", "marker", "weigh", *AIR_MODES):
             return self._hw[1]
         rows = self._hw[1] + [dry_run_ok(run, name=self.name)]
         if why := pickup_guard.refusal():
@@ -354,7 +359,7 @@ class RealPick:
             return "confirm all three safety points first"
         self._hw = (0.0, [])                                 # look again, not at the cached answer
         rows = self.requirements(run, mode)
-        if mode in ("lower", "weigh", "air") and any(r.get("auto") and not r["ok"] for r in rows):
+        if mode in ("lower", "weigh", *AIR_MODES) and any(r.get("auto") and not r["ok"] for r in rows):
             return NOT_HELD
         return next((r["fix"] for r in rows if not r["ok"] and not r.get("auto")), None)
 
@@ -728,6 +733,20 @@ class RealPick:
                 else:
                     code = 1
                     self.fail("Incomplete observation. Do not move the desk while the motors are on")
+            elif code == 0 and mode == "air_down":
+                result = self.state.get("result")
+                if result in DOWN and self.state.get("latch"):
+                    self._verify_rest(timeout=6.5)
+                if result in DOWN and not self.state.get("latch"):
+                    self.set(phase="done", raised=False, air=None, message=DOWN[result] + ". Hanging confirmed from the "
+                             "live joints. Do not move the desk until the robot software is stopped")
+                elif result in DOWN:
+                    code = 1
+                    self.set(phase="failed", message="Stop was not confirmed. Do not move the desk, check the arm")
+                else:
+                    code = 1
+                    self.fail("The way down did not finish. Do not move the desk while the motors are on"
+                              + self._unwatched())
             elif code == 0 and mode == "elbow":
                 self.set(phase="starting", message="The elbow is inside its usable range")
             elif code == 0:
@@ -779,8 +798,11 @@ class RealPick:
             time.sleep(.1)
 
     def _line(self, line: str) -> None:
-        if self.state["mode"] == "air":
+        if self.state["mode"] in AIR_MODES:
             if self.stopped:
+                return
+            if line == "AIR_RAISED":
+                self.set(raised=True)
                 return
             if line.startswith("AIR "):
                 request = json.loads(line[4:])
@@ -842,7 +864,7 @@ class RealPick:
         moving = stage in MOTION
         if moving:
             if not valid_go(stage, data):
-                return ("confirm that nothing sticks out of the left hand, then press GO" if stage == "home" else
+                return ("confirm that nothing sticks out of the left hand, then press GO" if stage in ("home", "lower") else
                         "explicit GO required for this leg")
         elif stage == "desk":
             if not isinstance(data, dict) or set(data) != {"low_before_power"} or data["low_before_power"] is not True:
@@ -868,7 +890,7 @@ class RealPick:
 
     def _unwatched(self) -> str:
         """The live desk check ends with the arm script. Say so while the arm of the air check is raised."""
-        return UNWATCHED if self.state["mode"] == "air" and self.state["raised"] else ""
+        return UNWATCHED if self.state["mode"] in AIR_MODES and self.state["raised"] else ""
 
     def _verify_rest(self, timeout: float = 5.0) -> bool:
         if not self._helper_alive():
@@ -900,7 +922,7 @@ class RealPick:
             bad = next((r["fix"] for r in self.checks() if not r["ok"]), None)
             if bad:
                 return bad
-            if self.state["mode"] == "air":
+            if self.state["mode"] in AIR_MODES:
                 from pipeline.air_observation import MOTION
                 stage = (self.state.get("air") or {}).get("stage")
                 if stage in MOTION and not self._helper_alive():

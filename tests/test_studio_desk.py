@@ -158,7 +158,8 @@ def test_desk_only_blocks_stale_pages_but_keeps_setup_cancel_and_stop(studio, mo
     eng = studio(desk_only=True)
     for path in ("/api/run", "/api/weight", "/api/real/start", "/api/real/go", "/api/robot/start",
                  "/api/robot/stop", "/api/robot/start?force=1", "/api/new-control"):
-        assert eng.ask(path, {"confirm": SAFE, "mode": "air"})[0] == 403
+        for mode in real_pick.AIR_MODES:
+            assert eng.ask(path, {"confirm": SAFE, "mode": mode})[0] == 403
     assert eng.jobs.empty() and eng.robot.started == 0
     assert eng.ask("/api/start")[0] == 409
     eng.services["camera"]["state"] = "off"

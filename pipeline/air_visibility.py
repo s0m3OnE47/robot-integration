@@ -246,18 +246,39 @@ def check(camera, shape, low, posture, legs, *, stopped=lambda: False):
 
     The way back is the exact reverse of the way out, which is checked here again, so the same pictures cover it.
     """
-    model = unfold.arm_model()
     if tuple(leg.name for leg in legs) != NAMES + BACK or any(
             not np.array_equal(a.q, b.q[::-1]) for a, b in zip(legs[:5], reversed(legs))):
         raise GuardError("Need the complete round trip to check the camera view")
     if not all(np.isfinite(q).all() for q in (posture.left, posture.held, posture.jaw_mm, *(leg.q for leg in legs))):
         raise GuardError("The arm pose is not a number, so the camera view cannot be checked")
+    # The approach first: it is the leg that depends on where the remote lies.
     view = View(camera, shape, low, posture.jaw_mm)
+    samples, poses = _samples(view, posture, reversed(legs[:5]), legs[0], stopped,
+                              "The arm would hide the desk from the camera on the way to the remote", ADVICE)
+    return dict(samples=samples, poses=poses, covers_return=True, margin_mm=_margins())
+
+
+def check_way(view, posture, legs, *, stopped=lambda: False):
+    """The same check for a way that is flown once, from the live joints down to hanging."""
+    if not all(np.isfinite(q).all() for q in (posture.left, posture.held, posture.jaw_mm, *(leg.q for leg in legs))):
+        raise GuardError("The arm pose is not a number, so the camera view cannot be checked")
+    samples, poses = _samples(view, posture, legs, legs[0], stopped,
+                              "The arm would hide the desk from the camera on the way down", "Nothing has moved")
+    return dict(samples=samples, poses=poses, margin_mm=_margins())
+
+
+def _margins():
+    return {k: round(1000 * v, 1) for k, v in MARGIN_M.items()}
+
+
+def _samples(view, posture, legs, first, stopped, refused, advice):
+    """Every sample at rest, with and without the start offset, for every fit. The first leg also from the live joints."""
+    model = unfold.arm_model()
     residual = posture.left - unfold.settled(model, posture.held)
     report, poses = {}, 0
-    for leg in reversed(legs[:5]):           # the approach first: it is the leg that depends on where the remote lies
+    for leg in legs:
         rest = [unfold.settled(model, q) for q in leg.q]
-        if leg.name == NAMES[0]:
+        if leg is first:
             rest.insert(0, posture.left)
         for i, q in enumerate(rest):
             if stopped():
@@ -270,9 +291,6 @@ def check(camera, shape, low, posture, legs, *, stopped=lambda: False):
                     poses += 1
                     reason = view.refusal(frames, MARGIN_M[fit])
                     if reason:
-                        raise GuardError(
-                            f"The arm would hide the desk from the camera on the way to the remote (leg {leg.name}, "
-                            f"{100 * i // len(rest)} percent: {reason}). {ADVICE}")
+                        raise GuardError(f"{refused} (leg {leg.name}, {100 * i // len(rest)} percent: {reason}). {advice}")
         report[leg.name] = len(rest)
-    return dict(samples=report, poses=poses, covers_return=True,
-                margin_mm={k: round(1000 * v, 1) for k, v in MARGIN_M.items()})
+    return report, poses

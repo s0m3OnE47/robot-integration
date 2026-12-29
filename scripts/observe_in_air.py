@@ -19,12 +19,18 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from pipeline import air_observation as obs, air_path as air, air_visibility, desk_verification, scene_guard
 from pipeline.air_collision import packages, paired
+from pipeline.arm_release import raised
 from pipeline.supervised_goal import FD
 from pipeline.table_guard import GuardError, StaticScene
 from scripts import preflight, verify_desk
 
 CHECKER = ROOT / "build/air/guide_check"
 LIVE = Path(os.environ.get("OPENARM_STUDIO_LIVE", "/dev/shm/openarm_studio"))
+
+
+def say_raised():
+    """Tell Studio what the live joints say. It may have been restarted since the arm went up."""
+    print("AIR_RAISED", flush=True)
 
 
 def trajectory(leg):
@@ -230,6 +236,9 @@ class StudioStation:
             desk_verification.check_low_frame(measured, low)
             self._low_seq = meta.get("frame_seq")
 
+    def raised(self):
+        say_raised()
+
     def ask(self, stage, text, details):
         token = secrets.token_hex(16)
         print("AIR " + json.dumps(dict(stage=stage, text=text, token=token, **details), allow_nan=False), flush=True)
@@ -337,6 +346,11 @@ class StudioStation:
 
 
 def main():
+    supervised(obs.observe)
+
+
+def supervised(job):
+    """Run one job behind every start check. The other Studio workers with this protocol come through here as well."""
     if (os.environ.get("OPENARM_NO_MOTION") or FD not in os.environ or len(sys.argv) != 1 or
             not stat.S_ISFIFO(os.fstat(sys.stdin.fileno()).st_mode) or
             not stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)):
@@ -349,6 +363,8 @@ def main():
         raise GuardError("Need a current two-arm collision checker")
     preflight.check_can()
     pos = preflight.check_joint_states()
+    if "left" in raised(pos):                    # Studio may have been restarted since: a refusal below must know it
+        say_raised()
     for side in ("left", "right"):
         preflight.check_joint_limits(pos, side)
     preflight.check_robot_model()
@@ -362,16 +378,20 @@ def main():
     executor = MoveItExecutor(arm="left", velocity_scale=air.SPEED, acceleration_scale=air.SPEED)
     try:
         station = StudioStation(executor)
-        result = obs.observe(station)
+        result = job(station)
         station.done.set()
         print("AIR_END " + result["result"], flush=True)
     finally:
         executor.shutdown()
 
 
-if __name__ == "__main__":
+def run(entry):
     try:
-        main()
+        entry()
     except Exception as exc:
         print(f"STOP: {exc}. Do not move the desk while the motors are on. Pickup remains locked.", flush=True)
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    run(main)
